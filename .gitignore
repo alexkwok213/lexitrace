@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Next.js
+.next/
+out/
+build/
+
+# Local private data & secrets (NEVER commit personal notes or API keys!)
+data/
+.env
+.env.local
+.env.*.local
+*.tsbuildinfo
+.DS_Store
+
+# OS & Logs
+.DS_Store
+*.log
+npm-debug.log*
