@@ -84,8 +84,6 @@ const DEVICE_SETTINGS_KEY = "lexitrace.deviceAISettings.v1";
 const LEGACY_SETTINGS_PREFIX = "lexitrace.aiSettings.v1:";
 const GUEST_SCOPE = "guest";
 const SESSION_SNAPSHOT_KEY = "lexitrace.cloudSnapshot.v1";
-const SESSION_SNAPSHOT_MAX_AGE = 30 * 60 * 1000;
-
 function getUnflushedScopeKey(meta: StorageMeta): string {
   if (meta.storage === "supabase" && meta.userId) {
     return `unflushed:supabase:${meta.userId}`;
@@ -285,6 +283,7 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true);
   const [hydratedOnce, setHydratedOnce] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [pulling, setPulling] = useState(false);
   const [syncStatus, setSyncStatus] = useState<"saved" | "saving" | "error">("saved");
 
   const [activeTab, setActiveTab] = useState<NavTab>("home");
@@ -626,10 +625,11 @@ export default function HomePage() {
     const run = (async (): Promise<boolean> => {
       const seq = ++loadSeqRef.current;
       const startRevision = localRevisionRef.current;
+      setPulling(true);
       if (!opts?.silent) setLoading(true);
       setLoadError(null);
       try {
-        const res = await fetch("/api/state", { cache: "no-store" });
+        const res = await fetch("/api/state?catalog=1", { cache: "no-store" });
         const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
         if (seq !== loadSeqRef.current) return false;
 
@@ -779,28 +779,6 @@ export default function HomePage() {
           setActiveTab("read");
         }
 
-        if (meta.storage === "supabase") {
-          try {
-            window.sessionStorage.setItem(
-              SESSION_SNAPSHOT_KEY,
-              JSON.stringify({
-                at: Date.now(),
-                meta: {
-                  storage: meta.storage,
-                  configured: meta.configured,
-                  durable: meta.durable,
-                  userEmail: meta.userEmail,
-                  username: meta.username,
-                  userId: meta.userId,
-                },
-                state: { ...next, settings: { ...next.settings, apiKey: "" } },
-              })
-            );
-          } catch {
-            // ignore quota errors
-          }
-        }
-
         if (meta.storage === "supabase" && meta.userId) {
           if (profilesPulledUserRef.current !== meta.userId) {
             profilesPulledUserRef.current = meta.userId;
@@ -816,7 +794,7 @@ export default function HomePage() {
         setLoadError("网络连接异常，暂时无法加载数据。");
         return false;
       } finally {
-        if (seq === loadSeqRef.current) setLoading(false);
+        if (seq === loadSeqRef.current) { setLoading(false); setPulling(false); }
       }
     })();
 
@@ -865,71 +843,8 @@ export default function HomePage() {
       initialUrlAppliedRef.current = true;
     }
 
-    // Show last cloud snapshot from this tab session immediately, then revalidate quietly
-    let usedSnapshot = false;
-    try {
-      const rawSnap = window.sessionStorage.getItem(SESSION_SNAPSHOT_KEY);
-      if (rawSnap) {
-        const parsed = JSON.parse(rawSnap) as {
-          at?: number;
-          meta?: StorageMeta;
-          state?: Record<string, unknown>;
-        };
-        if (
-          parsed.at &&
-          Date.now() - parsed.at < SESSION_SNAPSHOT_MAX_AGE &&
-          parsed.meta &&
-          parsed.meta.storage === "supabase" &&
-          parsed.state &&
-          Array.isArray(parsed.state.documents)
-        ) {
-          const cachedMeta: StorageMeta = {
-            storage: "supabase",
-            configured: Boolean(parsed.meta.configured),
-            durable: parsed.meta.durable !== false,
-            userEmail: parsed.meta.userEmail || null,
-            username: parsed.meta.username || null,
-            userId: parsed.meta.userId,
-          };
-          const next = normalizeServerState(parsed.state, stateRef.current);
-          next.settings = { ...next.settings, ...(readDeviceSettings() || {}) };
-          storageMetaRef.current = cachedMeta;
-          setStorageMeta(cachedMeta);
-          stateRef.current = next;
-          setState(next);
-
-          const firstId =
-            (docParam && next.documents.some((d) => d.id === docParam) ? docParam : null) ||
-            (activeDocIdRef.current && next.documents.some((d) => d.id === activeDocIdRef.current)
-              ? activeDocIdRef.current
-              : next.documents[0]?.id || null);
-          activeDocIdRef.current = firstId;
-          setActiveDocId(firstId);
-          if (docParam && next.documents.some((d) => d.id === docParam)) {
-            docParam = null;
-          }
-
-          pendingSnapshotRef.current = null;
-          setSyncStatus("saved");
-          setHydratedOnce(true);
-          setLoading(false);
-          usedSnapshot = true;
-        }
-      }
-    } catch {
-      // ignore invalid session snapshot
-    }
     pendingDocParamRef.current = docParam;
-
-    if (usedSnapshot) {
-      void loadState({ silent: true, force: true }).then(() => {
-        loadAIProfilesStore(stateRef.current.settings);
-      });
-    } else {
-      void loadState().then(() => {
-        loadAIProfilesStore(stateRef.current.settings);
-      });
-    }
+    void loadState().then(() => loadAIProfilesStore(stateRef.current.settings));
 
     try {
       const seen = window.localStorage.getItem("lexitrace.lastSeenVersion");
@@ -1001,36 +916,6 @@ export default function HomePage() {
       void pullAIProfilesFromCloud({ applyActive: false });
     }
   }, [settingsOpen, storageMeta.storage, storageMeta.userId, pullAIProfilesFromCloud]);
-
-  // Keep session snapshot fresh so revisits render instantly
-  useEffect(() => {
-    if (!hydratedOnce || loading || storageMeta.storage !== "supabase") return;
-    const timer = setTimeout(() => {
-      try {
-        const curMeta = storageMetaRef.current;
-        const curState = stateRef.current;
-        if (curMeta.storage !== "supabase") return;
-        window.sessionStorage.setItem(
-          SESSION_SNAPSHOT_KEY,
-          JSON.stringify({
-            at: Date.now(),
-            meta: {
-              storage: curMeta.storage,
-              configured: curMeta.configured,
-              durable: curMeta.durable,
-              userEmail: curMeta.userEmail,
-              username: curMeta.username,
-              userId: curMeta.userId,
-            },
-            state: { ...curState, settings: { ...curState.settings, apiKey: "" } },
-          })
-        );
-      } catch {
-        // ignore quota errors
-      }
-    }, 1200);
-    return () => clearTimeout(timer);
-  }, [state, hydratedOnce, loading, storageMeta.storage]);
 
   // Track non-cloud snapshots continuously so login flow can offer merging
   useEffect(() => {
@@ -2158,10 +2043,38 @@ export default function HomePage() {
   }, []);
 
   // Derived data
-  const activeDoc = useMemo(
+  const selectedDoc = useMemo(
     () => state.documents.find((d) => d.id === activeDocId) || state.documents[0] || null,
     [state.documents, activeDocId]
   );
+
+  // Keep only the open cloud book in memory, outside the sync queue.
+  const bookId = activeTab === "read" && selectedDoc?.bodyDeferred ? selectedDoc.id : null;
+  const [body, setBody] = useState<{ id: string; userId: string; paragraphs: string[] } | null>(null);
+  const [bodyError, setBodyError] = useState(false);
+  const [retryBody, setRetryBody] = useState(0);
+  const userId = storageMeta.userId;
+  useEffect(() => {
+    setBody(null);
+    setBodyError(false);
+    if (!bookId || !userId) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    fetch("/api/state?book=" + encodeURIComponent(bookId), { cache: "no-store", signal })
+      .then(async res => {
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        if (data.userId !== userId || !Array.isArray(data.paragraphs)) throw new Error();
+        if (!signal.aborted) setBody({ id: bookId, userId, paragraphs: data.paragraphs });
+      })
+      .catch(() => { if (!signal.aborted) setBodyError(true); });
+    return () => controller.abort();
+  }, [bookId, userId, retryBody]);
+  const activeDoc = useMemo(() => {
+    if (!selectedDoc?.bodyDeferred) return selectedDoc;
+    if (body?.id !== selectedDoc.id || body.userId !== userId) return null;
+    return { ...selectedDoc, bodyDeferred: undefined, paragraphs: body.paragraphs };
+  }, [selectedDoc, body, userId]);
 
   const dueCount = useMemo(
     () => state.vocabCards.filter((v) => isDueForReview(v.nextReviewAt)).length,
@@ -2277,7 +2190,9 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* Quiet sync error banner */}
+        {hydratedOnce && pulling && (
+          <div role="status" className="text-xs text-center py-1 text-[#6e6e73]">正在同步云端文库…</div>
+        )}
         {syncStatus === "error" && (
           <div className="mx-4 mt-2 px-3.5 py-2 rounded-xl bg-white border border-black/[0.08] text-[12px] text-[#3a3a3e] flex items-center justify-between gap-3 shadow-xs z-10 shrink-0">
             <span>更改尚未保存成功。</span>
@@ -2303,7 +2218,7 @@ export default function HomePage() {
           {loading && !hydratedOnce ? (
             <div className="flex-1 flex flex-col items-center justify-center gap-2.5 text-[12.5px] text-[#86868b]">
               <Loader2 className="w-4 h-4 animate-spin" />
-              <span>正在加载内容…</span>
+              <span>正在加载文库目录…</span>
             </div>
           ) : loadError && !hydratedOnce ? (
             <div className="flex-1 flex items-center justify-center p-4">
@@ -2351,7 +2266,12 @@ export default function HomePage() {
             />
           )}
 
-          {activeTab === "read" && (
+          {activeTab === "read" && bookId && !activeDoc && (
+            <div role="status" className="flex-1 flex items-center justify-center gap-3 text-sm">
+              {bodyError ? <>正文加载失败<button className="apple-btn" onClick={() => setRetryBody(n => n + 1)}>重试</button></> : "正在加载本书正文…"}
+            </div>
+          )}
+          {activeTab === "read" && (!bookId || activeDoc) && (
             <ReaderView
               pdfScope={getUnflushedScopeKey(storageMeta)}
               documents={state.documents}

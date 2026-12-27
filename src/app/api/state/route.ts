@@ -39,13 +39,23 @@ function safeLocalSummary() {
 }
 
 export async function GET(request: Request) {
+  const params = new URL(request.url).searchParams;
+  const book = params.get("book");
   const configured = isSupabaseConfigured();
 
   if (configured) {
     try {
       const { supabase, user } = await getAuthenticatedUser(request, { skipUsernameLookup: true });
       if (supabase && user) {
-        const { data: cloudData, profileUsername } = await readCloudKnowledgeWithProfile(supabase, user.id);
+        if (book) {
+          const { data, error } = await supabase.from("documents").select("paragraphs")
+            .eq("user_id", user.id).eq("id", book).single();
+          if (error || !Array.isArray(data?.paragraphs)) throw new Error("读取正文失败");
+          return NextResponse.json({ userId: user.id, paragraphs: data.paragraphs }, { headers: JSON_NO_STORE });
+        }
+        const { data: cloudData, profileUsername } = await readCloudKnowledgeWithProfile(
+          supabase, user.id, params.get("catalog") === "1"
+        );
         return NextResponse.json(
           {
             ...cloudData,
@@ -75,6 +85,8 @@ export async function GET(request: Request) {
       );
     }
   }
+
+  if (book) return NextResponse.json({ error: "请重新登录" }, { status: 401 });
 
   // On hosted deployments without an authenticated Supabase session, persistence belongs in the visitor's browser.
   if (isHostedDeployment()) {

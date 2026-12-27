@@ -20,10 +20,34 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.11.3";
+export const APP_VERSION = "1.13.0";
 export const APP_RELEASE_DATE = "2026-12-27";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.13.0",
+    date: "2026-12-27",
+    dateLabel: "2026年12月27日",
+    summary: "云端大书按需打开，合并伴读侧栏、主页和词汇更新。",
+    sections: [{ category: "文库与阅读", items: [
+      { title: "先加载文库目录，打开书籍时再加载正文。自动导入 PDF 时检查重复文件。" },
+      { title: "更新伴读侧栏与主页，单词、短语分开查看。" },
+    ] }],
+  },
+  {
+    version: "1.12.0",
+    date: "2026-12-27",
+    dateLabel: "2026年12月27日",
+    summary: "PDF 可以在精读与原版之间切换，原版按原文件页码翻页。",
+    sections: [{
+      category: "PDF 阅读",
+      items: [
+        { title: "原版支持缩放、翻页，在能对应精读段落的文字上可点词和划线。" },
+        { title: "原文件保存在当前浏览器。旧书或换设备后，点「原版」关联原 PDF 即可保留已有精读笔记。" },
+        { title: "新导入的精读内容改进了双语标题、插图与断词处理。" },
+      ],
+    }],
+  },
   {
     version: "1.11.3",
     date: "2026-12-27",

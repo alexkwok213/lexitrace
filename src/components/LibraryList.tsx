@@ -97,7 +97,7 @@ export function LibraryList({ docs, categories, progress, marks, sort, ascending
                 <div className={styles.sub}>
                   <span>{label}</span>
                   {source && <span className="truncate" title={source}>{source}</span>}
-                  <span className={styles.size}>{doc.paragraphs.length} 段{countText ? ` · ${countText} 处标注` : ""}</span>
+                  <span className={styles.size}>{doc.bodyDeferred && !doc.meta?.paragraphCount ? "按需加载" : `${doc.meta?.paragraphCount ?? doc.paragraphs.length} 段`}{countText ? ` · ${countText} 处标注` : ""}</span>
                   <span className={styles.mobileStatus}>{status}</span>
                   {label === "网页" && <a href={doc.sourceUrl} target="_blank" rel="noreferrer" title="打开原始网页" aria-label="打开原始网页" onClick={e => e.stopPropagation()}><ExternalLink size={12} /></a>}
                 </div>

@@ -208,7 +208,7 @@ export function computeReaderStats(state: KnowledgeState): ReaderStats {
     else articleCount++;
 
     const prog = state.readingProgress[doc.id];
-    const wc = countEnglishWordsInParagraphs(doc.paragraphs);
+    const wc = doc.bodyDeferred ? doc.meta?.wordCount ?? 0 : countEnglishWordsInParagraphs(doc.paragraphs);
     docWordCounts.set(doc.id, wc);
 
     const pct =

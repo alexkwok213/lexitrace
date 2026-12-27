@@ -348,7 +348,7 @@ export function ReaderView({
 }: ReaderViewProps) {
   // 流利说双 Tab：原文 vs 讲解
   const [readerMode, setReaderMode] = useState<"original" | "guide" | "pdf">("original");
-  const [originalPage, setOriginalPage] = useState(1);
+  const [originalPage, setOriginalPage] = useState({ page: 1, index: 0, visit: 0 });
   const isPdf = !!activeDoc && (/^doc-(book|pdf)-/.test(activeDoc.id) || !!activeDoc.meta?.pdfPages);
   // 扇贝阅读外观配置：纸色 + 字号 + 标注开关 + 单击查词开关
   const [theme, setTheme] = useState<ReaderTheme>("white");
@@ -2451,7 +2451,10 @@ export function ReaderView({
 
   const jumpToTocItem = (entry: TocItem) => {
     if (readerMode === "pdf") {
-      setOriginalPage(entry.pageStart ?? sourcePage(activeDoc, entry.paragraphIndex));
+      setOriginalPage(prev => ({
+        page: entry.pageStart ?? sourcePage(activeDoc, entry.paragraphIndex),
+        index: entry.paragraphIndex, visit: prev.visit + 1,
+      }));
       if (window.innerWidth < 1024) setMobileTocOpen(false);
       return;
     }
@@ -3081,7 +3084,7 @@ export function ReaderView({
                 if (scrollThrottleRef.current) clearTimeout(scrollThrottleRef.current);
                 scrollThrottleRef.current = null;
                 const current = scrollParaIdx;
-                setOriginalPage(sourcePage(activeDoc, current));
+                setOriginalPage({ page: sourcePage(activeDoc, current), index: current, visit: 0 });
                 setReaderMode("pdf");
               }}>原版</button>}
             <button
@@ -3407,8 +3410,8 @@ export function ReaderView({
         )}
 
         {readerMode === "pdf" && isPdf ? (
-          <PdfOriginal key={pdfScope + activeDoc.id + ":" + originalPage} sourceKey={pdfScope + ":" + activeDoc.id}
-            doc={activeDoc} startPage={originalPage} startIndex={scrollParaIdx} highlights={showMarks ? docHighlights : []} notice={showToast}
+          <PdfOriginal key={pdfScope + activeDoc.id + ":" + originalPage.visit} sourceKey={pdfScope + ":" + activeDoc.id}
+            doc={activeDoc} startPage={originalPage.page} startIndex={originalPage.index} highlights={showMarks ? docHighlights : []} notice={showToast}
             onPosition={(_, index) => {
               if (index === undefined || index < 0 || index === scrollParaIdx) return;
               revealPage(index);

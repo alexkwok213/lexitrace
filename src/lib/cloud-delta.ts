@@ -13,8 +13,12 @@ function changedEntries<T>(previous: Record<string, T>, current: Record<string, 
 
 // Omissions never mean deletions. The existing explicit tombstones travel alongside the delta.
 export function cloudDelta(previous: KnowledgeState, current: KnowledgeState): KnowledgeState {
+  const oldDocs = new Map(previous.documents.map(d => [d.id, d]));
   return {
-    documents: changedRows(previous.documents, current.documents),
+    documents: changedRows(previous.documents, current.documents).map(d =>
+      d.id.startsWith("doc-book-") && oldDocs.get(d.id)?.paragraphs === d.paragraphs
+        ? { ...d, bodyDeferred: true, paragraphs: [] } : d
+    ),
     highlights: changedRows(previous.highlights, current.highlights),
     concepts: changedRows(previous.concepts, current.concepts),
     lookupHistory: changedRows(previous.lookupHistory, current.lookupHistory),

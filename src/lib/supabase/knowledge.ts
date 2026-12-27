@@ -194,6 +194,7 @@ function mapBundleRows(bundle: RawBundleRows): CloudKnowledgeData {
     status: r.status,
     bookmarked: r.bookmarked,
     tags: r.tags || [],
+    ...(r.paragraphs === undefined ? { bodyDeferred: true } : {}),
     paragraphs: Array.isArray(r.paragraphs) ? r.paragraphs : [],
     summary: r.summary ?? undefined,
     studyGuide: r.study_guide ?? undefined,
@@ -340,9 +341,10 @@ function mapBundleRows(bundle: RawBundleRows): CloudKnowledgeData {
 
 async function fetchBundleRows(
   supabase: SupabaseClient,
-  userId: string
+  userId: string,
+  catalog = false
 ): Promise<RawBundleRows> {
-  try {
+  if (!catalog) try {
     const { data, error } = await supabase.rpc("get_knowledge_bundle");
     if (!error && data && typeof data === "object") {
       const b = data as Record<string, unknown>;
@@ -368,7 +370,10 @@ async function fetchBundleRows(
     // network or function lookup error: fall back to parallel REST queries
   }
 
+  const docs = supabase.from("documents").select("*").eq("user_id", userId)
+    .order("sort_order", { ascending: true }).order("updated_at", { ascending: false });
   const [
+    booksRes,
     docsRes,
     vocabRes,
     hlRes,
@@ -380,12 +385,10 @@ async function fetchBundleRows(
     skillsRes,
     profileRes,
   ] = await Promise.all([
-    supabase
-      .from("documents")
-      .select("*")
-      .eq("user_id", userId)
-      .order("sort_order", { ascending: true })
-      .order("updated_at", { ascending: false }),
+    catalog ? supabase.from("documents")
+      .select("id,title,subtitle,author,source_url,kind,status,bookmarked,tags,summary,study_guide,meta,sort_order,created_at,updated_at")
+      .eq("user_id", userId).like("id", "doc-book-%") : null,
+    catalog ? docs.not("id", "like", "doc-book-%") : docs,
     supabase
       .from("vocab_cards")
       .select("*")
@@ -427,6 +430,7 @@ async function fetchBundleRows(
   ]);
 
   const errors = [
+    booksRes?.error,
     docsRes.error,
     vocabRes.error,
     hlRes.error,
@@ -443,7 +447,9 @@ async function fetchBundleRows(
   }
 
   return {
-    documents: (docsRes.data || []) as DocumentRow[],
+    documents: [...(docsRes.data || []), ...(booksRes?.data || [])].sort(
+      (a, b) => a.sort_order - b.sort_order || b.updated_at.localeCompare(a.updated_at)
+    ) as DocumentRow[],
     vocab_cards: (vocabRes.data || []) as VocabCardRow[],
     highlights: (hlRes.data || []) as HighlightRow[],
     concepts: (conceptsRes.data || []) as ConceptRow[],
@@ -466,9 +472,10 @@ export async function readCloudKnowledge(
 
 export async function readCloudKnowledgeWithProfile(
   supabase: SupabaseClient,
-  userId: string
+  userId: string,
+  catalog = false
 ): Promise<{ data: CloudKnowledgeData; profileUsername: string | null }> {
-  const bundle = await fetchBundleRows(supabase, userId);
+  const bundle = await fetchBundleRows(supabase, userId, catalog);
   const profileUsername =
     bundle.profile && typeof bundle.profile.username === "string" && bundle.profile.username.trim()
       ? bundle.profile.username
@@ -821,6 +828,9 @@ export async function writeCloudKnowledge(
   const nowIso = new Date().toISOString();
   // A delta may contain a new highlight or progress row without retransmitting the book.
   const nextMaps = buildCloudTableMaps(userId, state, dbDocIds, documentOrder);
+  for (const d of state.documents) {
+    if (d.bodyDeferred && !dbDocIds.includes(d.id)) nextMaps.documents.delete(d.id);
+  }
   const plan = planSafeDocumentMerge({
     incomingRows: Array.from(nextMaps.documents.values()) as unknown as DocRowLike[],
     dbDocIds,
@@ -859,7 +869,16 @@ export async function writeCloudKnowledge(
 
   // 3. Upsert surviving documents (stale rows never overwrite newer DB rows, tombstoned never revive).
   const docUpserts = plan.docRowsToUpsert as unknown as DocumentRow[];
-  await upsertRows(supabase, "documents", docUpserts, "user_id,id");
+  // A catalog entry has no body. Never upsert it or overwrite the stored text.
+  const partial = new Set(state.documents.filter(d => d.bodyDeferred).map(d => d.id));
+  await upsertRows(supabase, "documents", docUpserts.filter(r => !partial.has(r.id)), "user_id,id");
+  for (const row of docUpserts) {
+    if (!partial.has(row.id)) continue;
+    const { paragraphs, user_id, id, ...patch } = row;
+    const { error } = await supabase.from("documents").update(patch)
+      .eq("user_id", userId).eq("id", id).select("id").single();
+    if (error) throw new Error("书籍信息未保存，请重新同步");
+  }
 
   // 4. Explicit document deletions (DB foreign keys cascade child rows / null concept links).
   await deleteByIds(supabase, "documents", userId, "id", plan.docIdsToDelete);

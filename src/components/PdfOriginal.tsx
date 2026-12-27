@@ -30,6 +30,7 @@ export function PdfOriginal({ doc, sourceKey, startPage, startIndex, highlights,
   const pane = useRef<HTMLDivElement>(null);
   const paper = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const lastPage = useRef<number | null>(null);
   const position = useRef(onPosition);
   position.current = onPosition;
 
@@ -55,7 +56,10 @@ export function PdfOriginal({ doc, sourceKey, startPage, startIndex, highlights,
       // Older imports only saved a chapter range. Locate the current passage inside that range.
       if (!doc.meta?.pdfPages && startIndex > 0) {
         const key = (s: string) => s.normalize("NFKC").replace(/\s/g, "");
-        const sample = key((doc.paragraphs[startIndex] ?? "").replace(/^#{1,3} /, "")).slice(0, 24);
+        // Short titles often occur twice, first in the printed table of contents.
+        const nearby = doc.paragraphs.slice(startIndex, startIndex + 4);
+        const passage = nearby.find(p => p.length >= 36 && !p.startsWith("#") && !p.startsWith("[图片]"));
+        const sample = key((passage ?? nearby[0] ?? "").replace(/^#{1,3} /, "")).slice(0, 32);
         const end = doc.meta?.chapters?.find(c => c.pageStart === target)?.pageEnd ?? target;
         for (let n = target; sample.length >= 8 && n <= Math.min(end, opened.numPages, target + 30); n++) {
           if (cancelled) return;
@@ -118,7 +122,11 @@ export function PdfOriginal({ doc, sourceKey, startPage, startIndex, highlights,
       sheet.cleanup();
       const mapped = mapPdfText(doc, page, layer.textContent ?? "");
       setPoints(mapped);
-      position.current(page, mapped.find(Boolean)?.index ?? doc.meta?.pdfPages?.findIndex(n => n === page));
+      if (lastPage.current !== page) {
+        if (lastPage.current !== null) pane.current?.scrollTo(0, 0);
+        lastPage.current = page;
+        position.current(page, mapped.find(Boolean)?.index ?? doc.meta?.pdfPages?.findIndex(n => n === page));
+      }
     }
     draw().catch(() => { if (!stopped) setMessage("本页加载失败，请翻页或重新关联 PDF。"); });
     return () => { stopped = true; render?.cancel(); text?.cancel(); };

@@ -191,6 +191,11 @@ export function sanitizeDocumentMeta(raw: unknown): DocumentMeta {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const obj = raw as Record<string, unknown>;
   const meta: DocumentMeta = {};
+  if (typeof obj.pdfHash === "string" && /^[a-f0-9]{64}$/.test(obj.pdfHash)) meta.pdfHash = obj.pdfHash;
+  for (const key of ["paragraphCount", "wordCount"] as const) {
+    const n = obj[key];
+    if (typeof n === "number" && Number.isSafeInteger(n) && n >= 0) meta[key] = n;
+  }
   if (Array.isArray(obj.pdfPages) && obj.pdfPages.every(n => Number.isSafeInteger(n) && n > 0)) {
     meta.pdfPages = obj.pdfPages;
   }

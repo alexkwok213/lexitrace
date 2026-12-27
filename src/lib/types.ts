@@ -55,6 +55,9 @@ export interface Revision {
 }
 
 export interface DocumentMeta {
+  pdfHash?: string;
+  paragraphCount?: number;
+  wordCount?: number;
   pdfPages?: number[];
   revisions?: Revision[];
   htmlFileName?: string;
@@ -91,6 +94,7 @@ export interface DocumentItem {
   status: DocStatus;
   bookmarked: boolean;
   tags: string[];
+  bodyDeferred?: boolean;
   /** Paragraph-split content so every highlight/word card can jump to exact paragraph + offset */
   paragraphs: string[];
   summary?: string;

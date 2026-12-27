@@ -1,5 +1,6 @@
 "use client";
 
+import { countEnglishWordsInParagraphs } from "@/lib/reader-stats";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Plus,
@@ -581,6 +582,11 @@ export function LibraryView({
     }
   };
 
+  const fingerprint = async (file: File) => {
+    const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+    return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+  };
+
   const handleSelectPdfManual = async (file: File) => {
     setImportError(null);
     setPdfBook(null);
@@ -627,6 +633,7 @@ export function LibraryView({
     setShowImport(false); // close modal immediately; progress lives in a lightweight top banner
     autoCancelRef.current = false;
 
+    const known = [...documents].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     let importedCount = 0;
     let firstInfo = "";
     let firstOpenedId = "";
@@ -650,6 +657,13 @@ export function LibraryView({
       });
 
       try {
+        const pdfHash = await fingerprint(file);
+        const previous = known.find(d => d.meta?.pdfHash === pdfHash);
+        const legacy = known.find(d => !d.meta?.pdfHash && d.id.startsWith("doc-book-") && d.title === stem);
+        if (previous || (legacy && !window.confirm("文库已有同名旧书。若是不同版本，点确定另行导入。点取消打开已有书籍。"))) {
+          firstOpenedId ||= (previous || legacy)!.id;
+          continue;
+        }
         const extracted = await extractPdfInBrowser(
           file,
           (done, total) => {
@@ -729,6 +743,9 @@ export function LibraryView({
           nowIso: new Date().toISOString(),
         });
 
+        book.meta = { ...book.meta, pdfHash, paragraphCount: book.paragraphs.length,
+          wordCount: countEnglishWordsInParagraphs(book.paragraphs) };
+        known.unshift(book);
         if (!await onImportPdf([book], file)) throw new Error("保存未确认，请在文库重试保存，暂勿重复导入");
         importedCount++;
         totalCloudImages += cloudImages;
@@ -747,6 +764,10 @@ export function LibraryView({
 
     if (lastError) {
       setImportError(`自动导入未完成：${lastError}`);
+    }
+    if (!importedCount && firstOpenedId && !lastError) {
+      flashBanner("文库已有这本书，已跳过重复导入");
+      onOpenDoc(firstOpenedId);
     }
     if (importedCount > 0 && !lastError) {
       const cloudNote = totalCloudImages > 0 ? ` · ${totalCloudImages} 张插画已存云端` : "";
@@ -795,6 +816,19 @@ export function LibraryView({
         id: `doc-book-${nowBase}-${Math.random().toString(36).slice(2, 6)}`,
         nowIso: new Date(nowBase).toISOString(),
       });
+      if (manualPdf.current && chosen.length === pdfChapters.length) {
+        const pdfHash = await fingerprint(manualPdf.current);
+        const previous = documents.find(d => d.meta?.pdfHash === pdfHash);
+        if (previous) {
+          setShowImport(false);
+          setPdfBook(null);
+          manualPdf.current = undefined;
+          onOpenDoc(previous.id);
+          return;
+        }
+        book.meta = { ...book.meta, pdfHash, paragraphCount: book.paragraphs.length,
+          wordCount: countEnglishWordsInParagraphs(book.paragraphs) };
+      }
       if (!await saveSelectedPdf([book])) return;
       setShowImport(false);
       setPdfBook(null);
@@ -1255,7 +1289,7 @@ export function LibraryView({
                         {isBook
                           ? chapterCount > 0
                             ? `共 ${chapterCount} 章`
-                            : `共 ${doc.paragraphs.length} 段`
+                            : doc.bodyDeferred && !doc.meta?.paragraphCount ? "按需加载" : `共 ${doc.meta?.paragraphCount ?? doc.paragraphs.length} 段`
                           : `${doc.paragraphs.length} 段`}
                         {hlCounts.words > 0 ? ` · ${hlCounts.words} 生词` : ""}
                       </span>

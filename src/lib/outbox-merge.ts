@@ -45,7 +45,7 @@ export function mergeUnflushedOutbox(
     if (isStarterDocId(d.id)) continue;
     if (excludedIds.has(d.id)) continue;
     if (serverIds.has(d.id) || seenNewIds.has(d.id)) continue;
-    if (!Array.isArray(d.paragraphs)) continue;
+    if (d.bodyDeferred || !Array.isArray(d.paragraphs)) continue;
     const titleKey = (d.title || "").trim();
     if (titleKey && (serverTitles.has(titleKey) || seenNewTitles.has(titleKey))) continue;
     seenNewIds.add(d.id);
