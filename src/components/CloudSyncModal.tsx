@@ -383,7 +383,7 @@ export function CloudSyncModal({
                 </p>
               )}
 
-              <div className="apple-segmented w-full">
+              <div className="apple-segmented w-full flex">
                 <button
                   type="button"
                   className="flex-1"

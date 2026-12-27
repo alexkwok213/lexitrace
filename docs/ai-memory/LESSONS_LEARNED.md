@@ -6,6 +6,12 @@
 
 ---
 
+### [2026-12-27 / v1.13.10] `globals.css` 未包 `@layer components` 与 `.apple-segmented > button` 缺 flex 导致全站菜单错位
+- **现象**：① 单词页 `[牛津词典 | 原文语境 (1)]` 图标顶在左上角、文字掉到第二行；② 设置弹窗 `apple-segmented w-full grid` 的 `grid` 不生效，顶部标签缩在左侧；③ `hover:bg-*` 等工具类被无层 `.apple-*` 覆盖。
+- **根因**：① Tailwind v4 默认 `svg { display: block; }`，而 `.apple-segmented > button` 缺少 `display: inline-flex; align-items: center; justify-content: center; gap: 6px;`；② `globals.css` 中 `.apple-*` 未放入 `@layer components`，按 CSS Cascade Layers 规则无层样式永远高于 `@layer utilities`。
+- **铁律**：① 所有自定义组件类必须放在 `@layer components { ... }` 内；② 任何可承载图标+文字的按钮组件（如 `.apple-segmented > button`）必须默认 `display: inline-flex; align-items: center; justify-content: center;`；③ 遇到一处排版错位，必须 AST 扫描全站同源组件一次性根治。
+- **验证与文件**：见 `src/app/globals.css`、`src/components/VocabView.tsx`、`src/components/SettingsModal.tsx`、`src/components/CloudSyncModal.tsx`。
+
 ### [2026-12-27 / v1.13.7] 首屏包误打入 `parse5` 膨胀 52 KB
 - **现象**：新增 `doc-cleanup.ts` 接入 `/app/page.tsx` 后，`next build` 显示 `/app` First Load JS 从 `309 kB` 暴涨至 `361 kB`（+52 KB）。
 - **根因**：`doc-cleanup.ts` 从 `html-import.ts` 导入了 `findTrailingBoilerplateCutIndex`，顺带把静态引入的 `parse5` HTML 解析器打包进了客户端首屏 chunk。

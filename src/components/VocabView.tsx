@@ -1084,7 +1084,7 @@ export function VocabView({
             </div>
 
             {/* Layer 3: Segmented Tabs [权威词典 | 原文语境 (N)] */}
-            <div className="apple-segmented w-full !grid grid-cols-2">
+            <div className="apple-segmented w-full grid grid-cols-2 p-1 rounded-xl">
               <button
                 type="button"
                 data-active={detailTab === "dict"}
@@ -1092,9 +1092,9 @@ export function VocabView({
                   detailTabManualRef.current = activeCard.id;
                   setDetailTab("dict");
                 }}
-                className="justify-center !py-2 !text-[13px] font-medium gap-1.5"
+                className="py-2 text-[13px] font-medium gap-1.5"
               >
-                <BookOpen className="w-3.5 h-3.5" />
+                <BookOpen className="w-4 h-4 shrink-0" />
                 <span>{activeOxford ? "牛津词典" : "权威词典"}</span>
               </button>
               <button
@@ -1104,9 +1104,9 @@ export function VocabView({
                   detailTabManualRef.current = activeCard.id;
                   setDetailTab("context");
                 }}
-                className="justify-center !py-2 !text-[13px] font-medium gap-1.5 tabular-nums"
+                className="py-2 text-[13px] font-medium gap-1.5 tabular-nums"
               >
-                <Quote className="w-3.5 h-3.5" />
+                <Quote className="w-4 h-4 shrink-0" />
                 <span>原文语境（{occurrences.length}）</span>
               </button>
             </div>

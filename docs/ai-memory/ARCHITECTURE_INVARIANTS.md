@@ -39,6 +39,7 @@
 - 桌面端左侧统一为单栏 `[导航 | 目录 | 标注]`（支持右边缘拖拽调宽 `208px–400px`），左栏展开时顶栏隐藏重复的目录/标注图标（`lg:hidden`）。
 - 桌面端右侧栏默认显示 `伴读`，仅在选中正文词句时切至 `词句`，清空选区自动回 `伴读`（纯状态机见 `src/lib/reader-panel.ts`）。
 - **禁止拼接动态 Tailwind 前缀**（如 ``lg:${ts.muted}``）：Tailwind 静态扫描无法识别动态拼接类，必须写完整静态字面量类名。
+- **Tailwind v4 分层约束**：`src/app/globals.css` 中的 `.apple-*` 组件类必须位于 `@layer components` 内，绝不可裸露在无层顶层覆盖 `@layer utilities`；所有可能承载图标+文字的按钮（含 `.apple-segmented > button`）必须具备 `display: inline-flex; align-items: center; justify-content: center;`。
 
 ## 8. 网页/HTML 安全与双语解析底线
 - 所有外部网页与本地 HTML 经 `parse5` 转为纯数据段落，绝不把原始 HTML 写入 DOM；本地 HTML 严禁外链加载远程图片（防隐私探测）。

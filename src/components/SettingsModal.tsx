@@ -783,7 +783,7 @@ export function SettingsModal({
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3">
                           <div className="rounded-xl bg-[#F5F5F7] p-3 space-y-2">
                             <div className="text-[12px] text-[#3a3a3e] font-medium">伴读与讲解</div>
-                            <div className="apple-segmented w-full">
+                            <div className="apple-segmented w-full flex">
                               <button
                                 type="button"
                                 className="flex-1"
@@ -804,7 +804,7 @@ export function SettingsModal({
                           </div>
                           <div className="rounded-xl bg-[#F5F5F7] p-3 space-y-2">
                             <div className="text-[12px] text-[#3a3a3e] font-medium">划词查词</div>
-                            <div className="apple-segmented w-full">
+                            <div className="apple-segmented w-full flex">
                               <button
                                 type="button"
                                 className="flex-1"

@@ -20,10 +20,22 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.13.9";
+export const APP_VERSION = "1.13.10";
 export const APP_RELEASE_DATE = "2026-12-27";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.13.10",
+    date: "2026-12-27",
+    dateLabel: "2026年12月27日",
+    summary: "修复全站分段菜单与按钮排版对齐问题：规范 Tailwind v4 组件分层并统一分段按钮居中弹性布局。",
+    sections: [{
+      category: "界面修复",
+      items: [
+        { title: "修复单词页「牛津词典 / 原文语境」图标与文字换行错位，以及设置弹窗、登录弹窗、导入弹窗等全站分段栏的网格/对齐覆盖问题。" },
+      ],
+    }],
+  },
   {
     version: "1.13.9",
     date: "2026-12-27",
