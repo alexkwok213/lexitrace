@@ -32,3 +32,49 @@ export function describeNextReview(currentStage: number, remembered: boolean): s
 export function isDueForReview(nextReviewAt: string): boolean {
   return new Date(nextReviewAt).getTime() <= Date.now();
 }
+
+/**
+ * Keeps manual mastery overrides in VocabView strictly consistent with ReviewView's SRS schedule,
+ * so marking a card "mastered" never immediately pops back up in due review.
+ */
+export function applyManualVocabStatus(
+  currentStage: number,
+  nextStatus: "new" | "learning" | "mastered",
+  nowMs = Date.now()
+): { status: "new" | "learning" | "mastered"; srsStage: number; nextReviewAt: string } {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  if (nextStatus === "mastered") {
+    return {
+      status: "mastered",
+      srsStage: SRS_INTERVAL_DAYS.length,
+      nextReviewAt: new Date(nowMs + 30 * DAY_MS).toISOString(),
+    };
+  }
+  if (nextStatus === "learning") {
+    const stage = Math.max(1, Math.min(currentStage || 1, SRS_INTERVAL_DAYS.length - 1));
+    return {
+      status: "learning",
+      srsStage: stage,
+      nextReviewAt: new Date(nowMs + DAY_MS).toISOString(),
+    };
+  }
+  return {
+    status: "new",
+    srsStage: 0,
+    nextReviewAt: new Date(nowMs).toISOString(),
+  };
+}
+
+export function describeReviewSchedule(
+  nextReviewAt: string,
+  status: "new" | "learning" | "mastered",
+  nowMs = Date.now()
+): string {
+  const dueMs = new Date(nextReviewAt).getTime();
+  if (!Number.isFinite(dueMs) || dueMs <= nowMs) {
+    return status === "mastered" ? "待复查" : "今日待复习";
+  }
+  const diffDays = Math.max(1, Math.ceil((dueMs - nowMs) / (24 * 60 * 60 * 1000)));
+  if (diffDays === 1) return "明天复习";
+  return `${diffDays} 天后复习`;
+}

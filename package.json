@@ -1,6 +1,6 @@
 {
   "name": "lexitrace",
-  "version": "1.13.8",
+  "version": "1.13.9",
   "description": "LexiTrace — Open-source AI-native intensive English reader & personal knowledge base with contextual word tracing and local CLI support.",
   "private": true,
   "scripts": {

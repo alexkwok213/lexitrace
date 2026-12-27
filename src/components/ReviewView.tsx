@@ -15,6 +15,7 @@ import {
   describeNextReview,
   isDueForReview,
 } from "@/lib/srs";
+import { isPhraseEntry } from "@/lib/vocab-kind";
 import type { DocumentItem, HighlightItem, VocabCard } from "@/lib/types";
 
 interface ReviewViewProps {
@@ -36,12 +37,17 @@ function getDueIds(cards: VocabCard[]): string[] {
   return cards.filter((c) => isDueForReview(c.nextReviewAt)).map((c) => c.id);
 }
 
-function speakWord(text: string) {
+function speakText(text: string, lang: "en-GB" | "en-US" = "en-US", rate = 0.92) {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
   window.speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = "en-US";
-  u.rate = 0.92;
+  u.lang = lang;
+  u.rate = rate;
+  const voices = window.speechSynthesis.getVoices();
+  const match =
+    voices.find((v) => v.lang.toLowerCase() === lang.toLowerCase()) ||
+    voices.find((v) => v.lang.toLowerCase().startsWith(lang.toLowerCase()));
+  if (match) u.voice = match;
   window.speechSynthesis.speak(u);
 }
 
@@ -102,6 +108,9 @@ export function ReviewView({
 
   const handleGrade = (remembered: boolean) => {
     if (!currentCard) return;
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
     const next = computeNextReview(currentCard.srsStage, remembered);
     onUpdateVocab(currentCard.id, {
       ...next,
@@ -112,6 +121,14 @@ export function ReviewView({
     setRevealed(false);
     setCursor((c) => c + 1);
   };
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -189,22 +206,54 @@ export function ReviewView({
 
             <div className="apple-surface p-6 sm:p-9 shadow-[0_4px_24px_rgba(0,0,0,0.04)] space-y-6">
               <div className="flex flex-col items-center text-center space-y-2.5 pt-2">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap justify-center">
                   <h2 className="font-serif-reading text-[34px] sm:text-[40px] font-semibold tracking-[-0.02em] text-[#1d1d1f]">
                     {currentCard.word}
                   </h2>
-                  <button
-                    onClick={() => speakWord(currentCard.word)}
-                    className="apple-icon-btn mt-1"
-                    title="发音"
-                    aria-label="朗读单词"
-                  >
-                    <Volume2 className="w-4 h-4" />
-                  </button>
+                  {isPhraseEntry(currentCard) && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#0071E3]/10 text-[#0071E3] text-[11.5px] font-medium">
+                      词组
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 flex-wrap justify-center">
+                  {isPhraseEntry(currentCard) ? (
+                    <button
+                      type="button"
+                      onClick={() => speakText(currentCard.word, "en-US")}
+                      className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 bg-[#F2F2F5] hover:bg-[#0071E3]/12 hover:text-[#0071E3] text-[12px] font-medium text-[#1d1d1f] transition-colors cursor-pointer"
+                      aria-label="朗读词组"
+                    >
+                      <Volume2 className="w-3.5 h-3.5" /> 朗读词组
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => speakText(currentCard.word, "en-GB")}
+                        className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 bg-[#F2F2F5] hover:bg-[#0071E3]/12 hover:text-[#0071E3] text-[12px] font-medium text-[#1d1d1f] transition-colors cursor-pointer"
+                        aria-label="英式发音"
+                      >
+                        <Volume2 className="w-3.5 h-3.5" /> 英音
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => speakText(currentCard.word, "en-US")}
+                        className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 bg-[#F2F2F5] hover:bg-[#0071E3]/12 hover:text-[#0071E3] text-[12px] font-medium text-[#1d1d1f] transition-colors cursor-pointer"
+                        aria-label="美式发音"
+                      >
+                        <Volume2 className="w-3.5 h-3.5" /> 美音
+                      </button>
+                    </>
+                  )}
                 </div>
                 <div className="text-[13px] text-[#86868b] flex items-center gap-2 flex-wrap justify-center">
-                  {currentCard.phonetic && <span>/{currentCard.phonetic.replace(/^\/|\/$/g, "")}/</span>}
-                  {currentCard.pos && <span className="text-[#0071E3]">{currentCard.pos}</span>}
+                  {!isPhraseEntry(currentCard) && currentCard.phonetic && (
+                    <span>/{currentCard.phonetic.replace(/^\/|\/$/g, "")}/</span>
+                  )}
+                  {!isPhraseEntry(currentCard) && currentCard.pos && (
+                    <span className="text-[#0071E3]">{currentCard.pos}</span>
+                  )}
                 </div>
                 <span className="apple-pill-tag text-[10px]">
                   第 {Math.min(currentCard.srsStage, 5) + 1} 阶段
@@ -239,6 +288,12 @@ export function ReviewView({
                     <p className="text-[15px] text-[#1d1d1f] leading-relaxed font-medium whitespace-pre-line">
                       {currentCard.meaning}
                     </p>
+                    {currentCard.personalNote && (
+                      <div className="rounded-xl bg-amber-50/80 border border-amber-200/70 px-3.5 py-2.5 text-[13px] text-[#5c4813] leading-relaxed whitespace-pre-line">
+                        <span className="font-semibold text-amber-800 mr-1.5">记忆备注</span>
+                        {currentCard.personalNote}
+                      </div>
+                    )}
                     {currentCard.collocations && currentCard.collocations.length > 0 && (
                       <div className="flex flex-wrap gap-1.5 pt-1">
                         {currentCard.collocations.slice(0, 6).map((col) => (
@@ -252,25 +307,35 @@ export function ReviewView({
 
                   {contextHl && (
                     <div className="rounded-xl bg-[#F5F5F7] p-3.5 space-y-2">
-                      <div className="flex items-center justify-between text-[11px] text-[#86868b]">
+                      <div className="flex items-center justify-between text-[11px] text-[#86868b] gap-2">
                         <span className="truncate">
                           {docMap.get(contextHl.documentId)?.title || "原文语境"}
                         </span>
-                        {docMap.get(contextHl.documentId) && (
+                        <div className="flex items-center gap-2.5 shrink-0">
                           <button
-                            onClick={() =>
-                              onJumpToSource(
-                                contextHl.documentId,
-                                contextHl.paragraphIndex,
-                                contextHl.id,
-                                contextHl.selectedText.slice(0, 24)
-                              )
-                            }
-                            className="inline-flex items-center gap-0.5 text-[#0071E3] hover:underline shrink-0 ml-2"
+                            type="button"
+                            onClick={() => speakText(contextHl.contextSentence, "en-US", 0.92)}
+                            className="inline-flex items-center gap-1 text-[#6e6e73] hover:text-[#0071E3] cursor-pointer"
+                            title="朗读原句"
                           >
-                            原文 <ArrowUpRight className="w-3 h-3" />
+                            <Volume2 className="w-3 h-3" /> 听原句
                           </button>
-                        )}
+                          {docMap.get(contextHl.documentId) && (
+                            <button
+                              onClick={() =>
+                                onJumpToSource(
+                                  contextHl.documentId,
+                                  contextHl.paragraphIndex,
+                                  contextHl.id,
+                                  contextHl.selectedText.slice(0, 24)
+                                )
+                              }
+                              className="inline-flex items-center gap-0.5 text-[#0071E3] hover:underline"
+                            >
+                              原文 <ArrowUpRight className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                       <p className="text-[13px] text-[#3a3a3e] leading-relaxed">
                         {contextHl.contextSentence}

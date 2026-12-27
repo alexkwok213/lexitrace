@@ -20,10 +20,24 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.13.8";
+export const APP_VERSION = "1.13.9";
 export const APP_RELEASE_DATE = "2026-12-27";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.13.9",
+    date: "2026-12-27",
+    dateLabel: "2026年12月27日",
+    summary: "全面重构单词卡页与复习页联动：完整接入牛津词典与英美真人发音，改版阅读优先的个人释义/记忆备注卡，打通掌握状态与 SRS 调度。",
+    sections: [{
+      category: "单词本与复习",
+      items: [
+        { title: "单词页完整接入牛津词典（高阶 10 / 美式 / 商务 / 搭配 / 习语等）与英美双发音胶囊（优先播放牛津真人录音，自动降级双口音朗读），支持原句一键听读。" },
+        { title: "取消裸露的单行「闪卡释义 / 我的备注」输入框，改为阅读优先的「我的释义 + 记忆备注」卡片，点编辑展开多行保存并支持从词典或原文语境一键设为我的释义。" },
+        { title: "单词页新增「权威词典 / 原文语境」双视图切换与掌握度直调（同步更新 SRS 复习计划），复习页翻面同步展示「记忆备注」与英美发音。" },
+      ],
+    }],
+  },
   {
     version: "1.13.8",
     date: "2026-12-27",

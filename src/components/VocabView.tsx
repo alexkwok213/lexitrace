@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   Search,
   Volume2,
+  Square,
   ArrowUpRight,
   Bookmark,
   ArrowLeft,
@@ -17,12 +18,26 @@ import {
   ChevronUp,
   ChevronLeft,
   X,
+  Pencil,
+  Check,
+  Plus,
+  BookOpen,
+  Quote,
 } from "lucide-react";
 import type { LocalDictResult } from "@/lib/local-dictionary";
+import type { OxfordEntry } from "@/lib/hkoup";
+import {
+  extractOxfordVocabFields,
+  oxfordMediaUrl,
+  pickOxfordAccentAudio,
+  resolveDefaultVocabDetailTab,
+} from "@/lib/oxford-ui";
+import { applyManualVocabStatus, describeReviewSchedule } from "@/lib/srs";
 import type { AISettings, DocumentItem, HighlightItem, VocabCard } from "@/lib/types";
 import { isPhraseEntry } from "@/lib/vocab-kind";
-
+import { OxfordEntryPanel } from "./OxfordEntryPanel";
 import { useConfirm } from "./ConfirmDialog";
+
 interface VocabViewProps {
   vocabCards: VocabCard[];
   highlights: HighlightItem[];
@@ -51,12 +66,15 @@ interface VocabViewProps {
   } | null;
 }
 
-function speak(text: string) {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-  window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = "en-US";
-  window.speechSynthesis.speak(u);
+function pickPreferredVoice(lang: "en-GB" | "en-US"): SpeechSynthesisVoice | null {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
+  const voices = window.speechSynthesis.getVoices();
+  if (!voices.length) return null;
+  const exact = voices.find((v) => v.lang.toLowerCase() === lang.toLowerCase());
+  if (exact) return exact;
+  const prefix = voices.find((v) => v.lang.toLowerCase().startsWith(lang.toLowerCase()));
+  if (prefix) return prefix;
+  return voices.find((v) => v.lang.toLowerCase().startsWith("en")) || null;
 }
 
 function renderSentenceWithTargetHighlight(sentence: string, target: string) {
@@ -76,6 +94,15 @@ function renderSentenceWithTargetHighlight(sentence: string, target: string) {
       <React.Fragment key={i}>{p}</React.Fragment>
     )
   );
+}
+
+function cleanIpaDisplay(raw?: string): string {
+  const s = (raw || "").replace(/^\/+|\/+$/g, "").trim();
+  return s ? `/${s}/` : "";
+}
+
+function extractContextMeaningCandidate(occ: HighlightItem): string {
+  return (occ.phraseMeaning || occ.translation || "").trim();
 }
 
 export function VocabView({
@@ -111,11 +138,35 @@ export function VocabView({
       setStatusFilter("all");
       setQuery("");
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialBandFilter?.nonce]);
+
   const [mobileShowDetail, setMobileShowDetail] = useState(false);
   const [dictCache, setDictCache] = useState<Record<string, LocalDictResult>>({});
   const [dictLoading, setDictLoading] = useState(false);
+  const [activeOxford, setActiveOxford] = useState<OxfordEntry | null>(null);
   const [showAllSenses, setShowAllSenses] = useState(false);
+  const [showBriefSupplement, setShowBriefSupplement] = useState(false);
+  const [detailTab, setDetailTab] = useState<"dict" | "context">("dict");
+  const detailTabManualRef = useRef<string | null>(null);
+
+  // Reading-first memory editor state
+  const [editingMemory, setEditingMemory] = useState(false);
+  const [draftMeaning, setDraftMeaning] = useState("");
+  const [draftNote, setDraftNote] = useState("");
+  const [saveFeedback, setSaveFeedback] = useState("");
+  const noteInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const saveFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Unified audio controller (Oxford MP3 + UK/US TTS + sentence TTS)
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playingKey, setPlayingKey] = useState("");
+  const [audioError, setAudioError] = useState("");
+
+  // Oxford illustration lightbox
+  const [lightboxImage, setLightboxImage] = useState<{ url: string; alt: string } | null>(null);
+
+  // Context AI explain state
   const [explainingOccId, setExplainingOccId] = useState<string | null>(null);
   const [explainError, setExplainError] = useState<{
     occId: string;
@@ -123,9 +174,89 @@ export function VocabView({
     aiMissing?: boolean;
   } | null>(null);
 
+  const stopAllAudio = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.src = "";
+      audioRef.current = null;
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setPlayingKey("");
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      stopAllAudio();
+      if (saveFeedbackTimerRef.current) clearTimeout(saveFeedbackTimerRef.current);
+    };
+  }, [stopAllAudio]);
+
+  const flashSaved = useCallback((msg: string) => {
+    setSaveFeedback(msg);
+    if (saveFeedbackTimerRef.current) clearTimeout(saveFeedbackTimerRef.current);
+    saveFeedbackTimerRef.current = setTimeout(() => setSaveFeedback(""), 2200);
+  }, []);
+
+  const playOxfordAudio = useCallback(
+    (key: string) => {
+      const wasSame = playingKey === key;
+      stopAllAudio();
+      if (wasSame) return;
+      setAudioError("");
+      const audio = new Audio(oxfordMediaUrl(key));
+      audioRef.current = audio;
+      setPlayingKey(key);
+      audio.onended = () => {
+        if (audioRef.current === audio) {
+          audioRef.current = null;
+          setPlayingKey("");
+        }
+      };
+      audio.onerror = () => {
+        if (audioRef.current === audio) {
+          audioRef.current = null;
+          setPlayingKey("");
+          setAudioError("牛津录音暂时无法播放，请重试。");
+        }
+      };
+      audio.play().catch(() => {
+        if (audioRef.current === audio) {
+          audioRef.current = null;
+          setPlayingKey("");
+          setAudioError("录音播放受阻，请重试。");
+        }
+      });
+    },
+    [playingKey, stopAllAudio]
+  );
+
+  const speakWithAccent = useCallback(
+    (text: string, lang: "en-GB" | "en-US", key: string, rate = 0.94) => {
+      const wasSame = playingKey === key;
+      stopAllAudio();
+      if (wasSame) return;
+      setAudioError("");
+      if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+        setAudioError("当前浏览器不支持语音朗读。");
+        return;
+      }
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = lang;
+      u.rate = rate;
+      const voice = pickPreferredVoice(lang);
+      if (voice) u.voice = voice;
+      setPlayingKey(key);
+      u.onend = () => setPlayingKey((cur) => (cur === key ? "" : cur));
+      u.onerror = () => setPlayingKey((cur) => (cur === key ? "" : cur));
+      window.speechSynthesis.speak(u);
+    },
+    [playingKey, stopAllAudio]
+  );
+
   const docMap = useMemo(() => new Map(documents.map((d) => [d.id, d])), [documents]);
 
-  // Precompute occurrence counts by lemma once per highlights change (no O(N*M) per row).
   const occCountByLemma = useMemo(() => {
     const m = new Map<string, number>();
     for (const h of highlights) {
@@ -175,48 +306,22 @@ export function VocabView({
       return (
         v.word.toLowerCase().includes(q) ||
         v.lemma.toLowerCase().includes(q) ||
-        v.meaning.toLowerCase().includes(q)
+        v.meaning.toLowerCase().includes(q) ||
+        (v.personalNote || "").toLowerCase().includes(q)
       );
     });
   }, [vocabCards, entryKindFilter, bandWordSet, statusFilter, query]);
 
-  // activeCard is always inside the visible filtered list; never leaks an unrelated card.
   const activeCard = useMemo(() => {
     const sel = (selectedLemma || "").toLowerCase();
     return (
       filtered.find(
-        (v) =>
-          v.lemma.toLowerCase() === sel || v.word.toLowerCase() === sel
+        (v) => v.lemma.toLowerCase() === sel || v.word.toLowerCase() === sel
       ) ||
       filtered[0] ||
       null
     );
   }, [filtered, selectedLemma]);
-
-  useEffect(() => {
-    if (!activeCard) return;
-    const key = activeCard.word.toLowerCase();
-    setShowAllSenses(false);
-    if (dictCache[key]) return;
-
-    let cancelled = false;
-    setDictLoading(true);
-    fetch(`/api/dictionary?word=${encodeURIComponent(activeCard.word)}`)
-      .then((r) => r.json())
-      .then((data: LocalDictResult) => {
-        if (!cancelled) setDictCache((prev) => ({ ...prev, [key]: data }));
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setDictLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [activeCard, dictCache]);
-
-  const activeDict = activeCard ? dictCache[activeCard.word.toLowerCase()] : undefined;
 
   const occurrences = useMemo(() => {
     if (!activeCard) return [];
@@ -231,6 +336,154 @@ export function VocabView({
       )
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }, [activeCard, highlights]);
+
+  const activeWordKey = activeCard ? activeCard.word.toLowerCase() : "";
+  const activeDict = activeWordKey ? dictCache[activeWordKey] : undefined;
+
+  // Reset per-card UI states cleanly on card switch
+  useEffect(() => {
+    stopAllAudio();
+    setAudioError("");
+    setShowAllSenses(false);
+    setShowBriefSupplement(false);
+    setEditingMemory(false);
+    setSaveFeedback("");
+    detailTabManualRef.current = null;
+    if (!activeCard) {
+      setActiveOxford(null);
+      return;
+    }
+    const cached = dictCache[activeCard.word.toLowerCase()];
+    setActiveOxford(cached?.oxford || null);
+    setDetailTab(
+      resolveDefaultVocabDetailTab(
+        isPhraseEntry(activeCard),
+        Boolean(cached?.found || cached?.oxford),
+        occurrences.length > 0
+      )
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCard?.id]);
+
+  // Fetch full dictionary entry (including Oxford HKOUP when authorized) with AbortController
+  useEffect(() => {
+    if (!activeCard) return;
+    const key = activeCard.word.toLowerCase();
+    const cached = dictCache[key];
+    if (cached) {
+      setDictLoading(false);
+      setActiveOxford((prev) => prev || cached.oxford || null);
+      return;
+    }
+
+    const controller = new AbortController();
+    setDictLoading(true);
+    fetch(`/api/dictionary?word=${encodeURIComponent(activeCard.word)}&full=1`, {
+      signal: controller.signal,
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: LocalDictResult | null) => {
+        if (controller.signal.aborted || !data) return;
+        setDictCache((prev) => ({ ...prev, [key]: data }));
+        setActiveOxford(data.oxford || null);
+        if (detailTabManualRef.current !== activeCard.id) {
+          setDetailTab(
+            resolveDefaultVocabDetailTab(
+              isPhraseEntry(activeCard),
+              Boolean(data.found || data.oxford),
+              occurrences.length > 0
+            )
+          );
+        }
+      })
+      .catch((err) => {
+        if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+          return;
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setDictLoading(false);
+      });
+
+    return () => {
+      controller.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCard?.id, activeCard?.word]);
+
+  const isPhrase = activeCard ? isPhraseEntry(activeCard) : false;
+  const oxfordAudio = useMemo(
+    () => pickOxfordAccentAudio(activeOxford?.audio || activeDict?.oxford?.audio),
+    [activeOxford, activeDict]
+  );
+
+  const brPhonetic = cleanIpaDisplay(
+    activeOxford?.brPhonetic || activeDict?.brPhonetic
+  );
+  const amPhonetic = cleanIpaDisplay(
+    activeOxford?.amPhonetic || activeDict?.amPhonetic || (!brPhonetic ? activeCard?.phonetic : "")
+  );
+
+  const suggestedDictMeaning = useMemo(() => {
+    if (!activeCard) return "";
+    return extractOxfordVocabFields(activeOxford || activeDict?.oxford, activeDict, activeCard.word)
+      .meaning;
+  }, [activeCard, activeOxford, activeDict]);
+
+  const handlePlayAccent = (accent: "uk" | "us") => {
+    if (!activeCard) return;
+    const oxfordKey = accent === "uk" ? oxfordAudio.uk : oxfordAudio.us;
+    if (oxfordKey) {
+      playOxfordAudio(oxfordKey);
+      return;
+    }
+    if (accent === "uk" && !oxfordAudio.uk && !oxfordAudio.us && oxfordAudio.fallback) {
+      playOxfordAudio(oxfordAudio.fallback);
+      return;
+    }
+    speakWithAccent(
+      activeCard.word,
+      accent === "uk" ? "en-GB" : "en-US",
+      `tts:${accent}:${activeCard.id}`
+    );
+  };
+
+  const openMemoryEditor = (focusNote = false) => {
+    if (!activeCard) return;
+    setDraftMeaning(activeCard.meaning || "");
+    setDraftNote(activeCard.personalNote || "");
+    setEditingMemory(true);
+    if (focusNote) {
+      setTimeout(() => noteInputRef.current?.focus(), 30);
+    }
+  };
+
+  const saveMemoryEditor = () => {
+    if (!activeCard) return;
+    const nextMeaning = draftMeaning.trim() || activeCard.meaning;
+    const nextNote = draftNote.trim();
+    const patch: Partial<VocabCard> = {};
+    if (nextMeaning !== activeCard.meaning) patch.meaning = nextMeaning;
+    if (nextNote !== (activeCard.personalNote || "")) patch.personalNote = nextNote || undefined;
+    if (Object.keys(patch).length > 0) {
+      onUpdateVocab(activeCard.id, patch);
+      flashSaved("已保存并同步");
+    }
+    setEditingMemory(false);
+  };
+
+  const handleStatusChange = (nextStatus: "new" | "learning" | "mastered") => {
+    if (!activeCard || activeCard.status === nextStatus) return;
+    const patch = applyManualVocabStatus(activeCard.srsStage, nextStatus);
+    onUpdateVocab(activeCard.id, patch);
+    flashSaved(
+      nextStatus === "mastered"
+        ? "已标为已掌握（30 天后复查）"
+        : nextStatus === "learning"
+        ? "已标为学习中（明天复习）"
+        : "已重置为新词（今日待复习）"
+    );
+  };
 
   const handleExplainOccurrence = async (occ: HighlightItem) => {
     if (explainingOccId) return;
@@ -281,6 +534,15 @@ export function VocabView({
     setMobileShowDetail(true);
   };
 
+  const latestOcc = occurrences[0];
+  const latestDoc = latestOcc ? docMap.get(latestOcc.documentId) : undefined;
+  const ukPlaying =
+    (oxfordAudio.uk && playingKey === oxfordAudio.uk) ||
+    (activeCard && playingKey === `tts:uk:${activeCard.id}`);
+  const usPlaying =
+    (oxfordAudio.us && playingKey === oxfordAudio.us) ||
+    (activeCard && playingKey === `tts:us:${activeCard.id}`);
+
   return (
     <div className="flex-1 flex h-full min-h-0 bg-[#F5F5F7] overflow-hidden">
       {/* Left List */}
@@ -308,7 +570,7 @@ export function VocabView({
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索单词、词组或释义…"
+              placeholder="搜索单词、词组、释义或备注…"
               className="apple-input !pl-8 !py-1.5 !text-[12.5px] !bg-[#F5F5F7] !border-transparent focus:!bg-white"
             />
           </div>
@@ -373,32 +635,34 @@ export function VocabView({
 
         <div className="flex-1 overflow-y-auto divide-y divide-black/[0.05]">
           {filtered.map((card) => {
-            const occCount =
-              occCountByLemma.get(card.lemma.toLowerCase()) || 0;
+            const occCount = occCountByLemma.get(card.lemma.toLowerCase()) || 0;
             const isSelected = activeCard?.id === card.id;
-            const isPhrase = isPhraseEntry(card);
+            const cardIsPhrase = isPhraseEntry(card);
             return (
               <button
                 key={card.id}
                 onClick={() => selectCardOnMobile(card)}
-                className={`w-full text-left px-4 py-3 transition-colors ${
-                  isSelected
-                    ? "bg-[#0071E3]/[0.08]"
-                    : "hover:bg-[#F7F7F9]"
+                className={`w-full text-left px-4 py-3 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0071E3]/40 ${
+                  isSelected ? "bg-[#0071E3]/[0.08]" : "hover:bg-[#F7F7F9]"
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span
-                      className={`text-[14px] font-semibold truncate ${
+                      className={`text-[14.5px] font-semibold truncate ${
                         isSelected ? "text-[#0071E3]" : "text-[#1d1d1f]"
                       }`}
                     >
                       {card.word}
                     </span>
-                    {isPhrase && (
+                    {cardIsPhrase && (
                       <span className="px-1.5 py-0.5 rounded bg-[#0071E3]/10 text-[#0071E3] text-[10px] font-medium shrink-0">
                         词组
+                      </span>
+                    )}
+                    {card.status === "mastered" && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-700 text-[10px] font-medium shrink-0">
+                        已掌握
                       </span>
                     )}
                   </div>
@@ -412,7 +676,7 @@ export function VocabView({
                     <ChevronLeft className="w-3.5 h-3.5 rotate-180 text-[#c7c7cc] lg:hidden" />
                   </div>
                 </div>
-                <p className="text-[12px] text-[#6e6e73] mt-0.5 line-clamp-1">{card.meaning}</p>
+                <p className="text-[12.5px] text-[#6e6e73] mt-0.5 line-clamp-1">{card.meaning}</p>
               </button>
             );
           })}
@@ -451,7 +715,7 @@ export function VocabView({
         } lg:flex flex-1 min-w-0 overflow-y-auto px-4 sm:px-8 py-5 sm:py-7 flex-col`}
       >
         {activeCard ? (
-          <div className="max-w-3xl w-full mx-auto space-y-5 pb-16">
+          <div className="max-w-3xl w-full mx-auto space-y-4 pb-16">
             <div className="flex items-center justify-between lg:hidden mb-1">
               <button
                 onClick={() => setMobileShowDetail(false)}
@@ -466,53 +730,97 @@ export function VocabView({
               )}
             </div>
 
-            <div className="apple-surface p-5 sm:p-7 space-y-5">
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    <h2 className="font-serif-reading text-[32px] sm:text-[36px] font-semibold tracking-[-0.02em] text-[#1d1d1f]">
+            {/* Layer 1 + Layer 2: Headword, Audio, Mastery & Personal Memory Anchor */}
+            <div className="apple-surface p-5 sm:p-6 space-y-5">
+              {/* Top row: Headword + Actions */}
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="min-w-0 flex-1 space-y-2.5">
+                  <div className="flex items-baseline gap-2.5 flex-wrap">
+                    <h2 className="font-serif-reading text-[32px] sm:text-[36px] font-semibold tracking-[-0.02em] text-[#1d1d1f] leading-tight">
                       {activeCard.word}
                     </h2>
-                    <button
-                      onClick={() => speak(activeCard.word)}
-                      className="apple-icon-btn"
-                      title="发音"
-                      aria-label="发音"
-                    >
-                      <Volume2 className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-[13px] text-[#6e6e73]">
-                    {isPhraseEntry(activeCard) ? (
-                      <span className="px-2 py-0.5 rounded-full bg-[#0071E3]/10 text-[#0071E3] text-[11.5px] font-medium">
+                    {isPhrase ? (
+                      <span className="px-2 py-0.5 rounded-full bg-[#0071E3]/10 text-[#0071E3] text-[12px] font-medium">
                         词组
                       </span>
                     ) : (
-                      (activeDict?.posSummary || activeCard.pos) && (
-                        <span className="font-medium text-[#0071E3]">
-                          {activeDict?.posSummary || activeCard.pos}
+                      (activeOxford?.posSummary || activeDict?.posSummary || activeCard.pos) && (
+                        <span className="text-[13.5px] font-medium text-[#0071E3]">
+                          {activeOxford?.posSummary || activeDict?.posSummary || activeCard.pos}
                         </span>
                       )
                     )}
-                    {!isPhraseEntry(activeCard) && activeDict?.brPhonetic && (
-                      <span>英 /{activeDict.brPhonetic.replace(/^\/|\/$/g, "")}/</span>
-                    )}
-                    {!isPhraseEntry(activeCard) && activeDict?.amPhonetic && (
-                      <span>美 /{activeDict.amPhonetic.replace(/^\/|\/$/g, "")}/</span>
-                    )}
-                    {!isPhraseEntry(activeCard) &&
-                      !activeDict?.brPhonetic &&
-                      !activeDict?.amPhonetic &&
-                      activeCard.phonetic && <span>{activeCard.phonetic}</span>}
-                    <span className="text-[#98989f]">复习 {activeCard.reviewCount} 次</span>
                   </div>
 
+                  {/* Prominent clickable pronunciation capsules */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isPhrase ? (
+                      <button
+                        type="button"
+                        onClick={() => handlePlayAccent("us")}
+                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-colors cursor-pointer ${
+                          usPlaying
+                            ? "bg-[#0071E3] text-white"
+                            : "bg-[#F2F2F5] text-[#1d1d1f] hover:bg-[#0071E3]/12 hover:text-[#0071E3]"
+                        }`}
+                        title="朗读词组"
+                      >
+                        {usPlaying ? (
+                          <Square className="w-3.5 h-3.5 fill-current" />
+                        ) : (
+                          <Volume2 className="w-3.5 h-3.5" />
+                        )}
+                        <span>朗读词组</span>
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handlePlayAccent("uk")}
+                          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-colors cursor-pointer ${
+                            ukPlaying
+                              ? "bg-[#0071E3] text-white"
+                              : "bg-[#F2F2F5] text-[#1d1d1f] hover:bg-[#0071E3]/12 hover:text-[#0071E3]"
+                          }`}
+                          title={oxfordAudio.uk ? "播放牛津真人英音" : "朗读英音"}
+                        >
+                          {ukPlaying ? (
+                            <Square className="w-3.5 h-3.5 fill-current" />
+                          ) : (
+                            <Volume2 className="w-3.5 h-3.5" />
+                          )}
+                          <span>英 {brPhonetic || "音"}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handlePlayAccent("us")}
+                          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-colors cursor-pointer ${
+                            usPlaying
+                              ? "bg-[#0071E3] text-white"
+                              : "bg-[#F2F2F5] text-[#1d1d1f] hover:bg-[#0071E3]/12 hover:text-[#0071E3]"
+                          }`}
+                          title={oxfordAudio.us ? "播放牛津真人美音" : "朗读美音"}
+                        >
+                          {usPlaying ? (
+                            <Square className="w-3.5 h-3.5 fill-current" />
+                          ) : (
+                            <Volume2 className="w-3.5 h-3.5" />
+                          )}
+                          <span>美 {amPhonetic || "音"}</span>
+                        </button>
+                      </>
+                    )}
+                    {audioError && (
+                      <span className="text-[11.5px] text-red-500">{audioError}</span>
+                    )}
+                  </div>
+
+                  {/* Frequency / Exam tags */}
                   {activeDict &&
                     (activeDict.oxford3000 ||
                       (activeDict.collinsStars || 0) > 0 ||
                       (activeDict.examTags && activeDict.examTags.length > 0)) && (
-                      <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                         {activeDict.oxford3000 && (
                           <span className="apple-pill-tag">牛津核心词</span>
                         )}
@@ -530,61 +838,347 @@ export function VocabView({
                     )}
                 </div>
 
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    onClick={() =>
-                      onUpdateVocab(activeCard.id, { bookmarked: !activeCard.bookmarked })
-                    }
-                    className="apple-icon-btn"
-                    title={activeCard.bookmarked ? "取消收藏" : "收藏"}
-                    aria-label="收藏单词"
-                  >
-                    <Bookmark
-                      className={`w-4 h-4 ${
-                        activeCard.bookmarked ? "text-[#0071E3]" : "text-[#86868b]"
-                      }`}
-                      fill={activeCard.bookmarked ? "currentColor" : "none"}
-                    />
-                  </button>
-                  <button
-                    onClick={async () => {
-                      const label = isPhraseEntry(activeCard) ? "词组卡" : "单词卡";
-                      const ok = await confirm({
-                        title: `删除${label}「${activeCard.word}」？`,
-                        message: "原文中对应的标注也会一并移除。",
-                        confirmLabel: `删除${label}`,
-                      });
-                      if (ok) {
-                        onDeleteVocab(activeCard.id);
-                        setMobileShowDetail(false);
+                {/* Right column: Mastery toggle + Bookmark / Delete */}
+                <div className="flex flex-col items-end gap-2 shrink-0">
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() =>
+                        onUpdateVocab(activeCard.id, { bookmarked: !activeCard.bookmarked })
                       }
-                    }}
-                    className="apple-icon-btn hover:!text-red-500"
-                    title="删除"
-                    aria-label="删除单词卡"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                      className="apple-icon-btn"
+                      title={activeCard.bookmarked ? "取消收藏" : "收藏"}
+                      aria-label="收藏单词"
+                    >
+                      <Bookmark
+                        className={`w-4 h-4 ${
+                          activeCard.bookmarked ? "text-[#0071E3]" : "text-[#86868b]"
+                        }`}
+                        fill={activeCard.bookmarked ? "currentColor" : "none"}
+                      />
+                    </button>
+                    <button
+                      onClick={async () => {
+                        const label = isPhrase ? "词组卡" : "单词卡";
+                        const ok = await confirm({
+                          title: `删除${label}「${activeCard.word}」？`,
+                          message: "原文中对应的标注也会一并移除。",
+                          confirmLabel: `删除${label}`,
+                        });
+                        if (ok) {
+                          stopAllAudio();
+                          onDeleteVocab(activeCard.id);
+                          setMobileShowDetail(false);
+                        }
+                      }}
+                      className="apple-icon-btn hover:!text-red-500"
+                      title="删除"
+                      aria-label="删除单词卡"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="inline-flex items-center rounded-xl bg-[#F2F2F5] p-0.5 text-[11.5px]">
+                    {(
+                      [
+                        ["new", "新词"],
+                        ["learning", "学习中"],
+                        ["mastered", "已掌握"],
+                      ] as const
+                    ).map(([st, label]) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => handleStatusChange(st)}
+                        className={`px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer ${
+                          activeCard.status === st
+                            ? st === "mastered"
+                              ? "bg-emerald-600 text-white shadow-xs"
+                              : "bg-white text-[#1d1d1f] shadow-xs"
+                            : "text-[#6e6e73] hover:text-[#1d1d1f]"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="text-[11.5px] text-[#86868b] tabular-nums">
+                    复习 {activeCard.reviewCount} 次 ·{" "}
+                    {describeReviewSchedule(activeCard.nextReviewAt, activeCard.status)}
+                  </div>
                 </div>
               </div>
 
-              {/* Offline Dictionary / Phrase Meaning */}
-              <div className="rounded-2xl bg-[#F5F5F7] p-4 space-y-3">
-                <div className="flex items-center justify-between text-[12px] text-[#6e6e73]">
-                  <span className="font-medium">
-                    {isPhraseEntry(activeCard) && !activeDict?.found ? "词组释义" : "词典释义"}
-                  </span>
-                  {dictLoading && (
-                    <span className="inline-flex items-center gap-1 text-[#98989f]">
-                      <Loader2 className="w-3 h-3 animate-spin" /> 查询中
+              {/* Layer 2: Personal Memory Card (Reading-first, edit on demand) */}
+              <div className="rounded-2xl bg-[#F8F9FB] border border-black/[0.06] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-[12.5px] font-semibold text-[#1d1d1f]">我的释义</span>
+                    <span className="text-[11.5px] text-[#86868b] truncate">
+                      用于左侧列表与复习翻面
                     </span>
-                  )}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {saveFeedback && (
+                      <span className="inline-flex items-center gap-1 text-[11.5px] text-emerald-600 font-medium">
+                        <Check className="w-3 h-3" /> {saveFeedback}
+                      </span>
+                    )}
+                    {!editingMemory && (
+                      <button
+                        type="button"
+                        onClick={() => openMemoryEditor(false)}
+                        className="inline-flex items-center gap-1 text-[12px] text-[#0071E3] hover:underline font-medium cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3" /> 编辑
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                {activeDict?.found ? (
-                  <div className="space-y-3 text-[13.5px]">
+                {!editingMemory ? (
+                  <div className="space-y-2.5">
+                    {activeCard.meaning ? (
+                      <p
+                        onDoubleClick={() => openMemoryEditor(false)}
+                        title="双击或点右上角编辑"
+                        className="text-[15px] text-[#1d1d1f] font-medium leading-[1.65] whitespace-pre-line break-words"
+                      >
+                        {activeCard.meaning}
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2 text-[13px] text-[#86868b]">
+                        <span>暂无个人释义</span>
+                        {suggestedDictMeaning && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onUpdateVocab(activeCard.id, { meaning: suggestedDictMeaning });
+                              flashSaved("已填入词典核心义");
+                            }}
+                            className="text-[#0071E3] font-medium hover:underline cursor-pointer"
+                          >
+                            一键填入词典释义
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {activeCard.personalNote ? (
+                      <div
+                        onDoubleClick={() => openMemoryEditor(true)}
+                        className="rounded-xl bg-amber-50/80 border border-amber-200/70 px-3.5 py-2.5 text-[13px] text-[#5c4813] leading-relaxed whitespace-pre-line"
+                      >
+                        <span className="font-semibold text-amber-800 mr-1.5">记忆备注</span>
+                        {activeCard.personalNote}
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openMemoryEditor(true)}
+                        className="inline-flex items-center gap-1 text-[12px] text-[#6e6e73] hover:text-[#0071E3] transition-colors cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> 添加记忆备注（易混词、场景联想…）
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[11.5px] font-medium text-[#5e5e63]">
+                          核心释义（复习卡背面展示）
+                        </label>
+                        {suggestedDictMeaning &&
+                          suggestedDictMeaning !== draftMeaning.trim() && (
+                            <button
+                              type="button"
+                              onClick={() => setDraftMeaning(suggestedDictMeaning)}
+                              className="text-[11.5px] text-[#0071E3] hover:underline cursor-pointer"
+                            >
+                              填入词典核心义
+                            </button>
+                          )}
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={draftMeaning}
+                        onChange={(e) => setDraftMeaning(e.target.value)}
+                        placeholder="写下你最想记住的释义…"
+                        className="apple-input !bg-white !text-[13.5px] leading-relaxed"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11.5px] font-medium text-[#5e5e63] block mb-1">
+                        记忆备注（复习翻面时同步展示，可选）
+                      </label>
+                      <textarea
+                        ref={noteInputRef}
+                        rows={2}
+                        value={draftNote}
+                        onChange={(e) => setDraftNote(e.target.value)}
+                        placeholder="记一下易混词、工程语境或个人联想…"
+                        className="apple-input !bg-white !text-[13px] leading-relaxed"
+                      />
+                    </div>
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingMemory(false)}
+                        className="apple-btn !py-1.5 !px-3 !text-[12px]"
+                      >
+                        取消
+                      </button>
+                      <button
+                        type="button"
+                        onClick={saveMemoryEditor}
+                        disabled={!draftMeaning.trim()}
+                        className="apple-btn-primary !py-1.5 !px-3.5 !text-[12px]"
+                      >
+                        保存
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Quick source preview strip */}
+                {latestOcc && (
+                  <div className="pt-2.5 border-t border-black/[0.06] flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#6e6e73]">
+                    <span className="truncate min-w-0">
+                      最近出处：{latestDoc ? `《${latestDoc.title}》` : "原文章"} 第{" "}
+                      {latestOcc.paragraphIndex + 1} 段
+                    </span>
+                    <div className="flex items-center gap-3 shrink-0">
+                      {detailTab !== "context" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            detailTabManualRef.current = activeCard.id;
+                            setDetailTab("context");
+                          }}
+                          className="text-[#0071E3] hover:underline font-medium cursor-pointer"
+                        >
+                          查看全部 {occurrences.length} 处语境
+                        </button>
+                      )}
+                      {latestDoc && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onJumpToSource(
+                              latestOcc.documentId,
+                              latestOcc.paragraphIndex,
+                              latestOcc.id,
+                              latestOcc.selectedText
+                            )
+                          }
+                          className="inline-flex items-center gap-0.5 text-[#0071E3] hover:underline font-medium cursor-pointer"
+                        >
+                          原文 <ArrowUpRight className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Layer 3: Segmented Tabs [权威词典 | 原文语境 (N)] */}
+            <div className="apple-segmented w-full !grid grid-cols-2">
+              <button
+                type="button"
+                data-active={detailTab === "dict"}
+                onClick={() => {
+                  detailTabManualRef.current = activeCard.id;
+                  setDetailTab("dict");
+                }}
+                className="justify-center !py-2 !text-[13px] font-medium gap-1.5"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>{activeOxford ? "牛津词典" : "权威词典"}</span>
+              </button>
+              <button
+                type="button"
+                data-active={detailTab === "context"}
+                onClick={() => {
+                  detailTabManualRef.current = activeCard.id;
+                  setDetailTab("context");
+                }}
+                className="justify-center !py-2 !text-[13px] font-medium gap-1.5 tabular-nums"
+              >
+                <Quote className="w-3.5 h-3.5" />
+                <span>原文语境（{occurrences.length}）</span>
+              </button>
+            </div>
+
+            {detailTab === "dict" ? (
+              <div className="apple-surface p-5 sm:p-6 space-y-5">
+                {dictLoading && !activeDict ? (
+                  <div className="py-10 flex items-center justify-center gap-2 text-[13px] text-[#86868b]">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#0071E3]" />
+                    <span>正在加载完整词典词条…</span>
+                  </div>
+                ) : activeOxford && activeDict?.oxford ? (
+                  <>
+                    <OxfordEntryPanel
+                      initialEntry={activeDict.oxford}
+                      entry={activeOxford}
+                      playingKey={playingKey}
+                      onPlayAudio={playOxfordAudio}
+                      onEntryChange={setActiveOxford}
+                      onOpenImage={(url, alt) => setLightboxImage({ url, alt })}
+                    />
+
+                    {/* Optional collocations + collapsible brief ECDICT supplement */}
+                    {((activeCard.collocations && activeCard.collocations.length > 0) ||
+                      (activeDict.englishDefinitions && activeDict.englishDefinitions.length > 0)) && (
+                      <div className="pt-4 border-t border-black/[0.06] space-y-3">
+                        {activeCard.collocations && activeCard.collocations.length > 0 && (
+                          <div>
+                            <div className="text-[11.5px] text-[#86868b] mb-1.5">阅读中记录的搭配</div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {activeCard.collocations.map((c) => (
+                                <span key={c} className="apple-pill-tag !text-[12px] !py-1">
+                                  {c}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {activeDict.englishDefinitions && activeDict.englishDefinitions.length > 0 && (
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => setShowBriefSupplement((v) => !v)}
+                              className="inline-flex items-center gap-1 text-[12px] text-[#6e6e73] hover:text-[#1d1d1f] cursor-pointer"
+                            >
+                              {showBriefSupplement ? (
+                                <ChevronUp className="w-3.5 h-3.5" />
+                              ) : (
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              )}
+                              <span>简明英英释义补充</span>
+                            </button>
+                            {showBriefSupplement && (
+                              <div className="mt-2 space-y-1 text-[12.5px] text-[#5e5e63] leading-relaxed">
+                                {activeDict.englishDefinitions.slice(0, 6).map((d, i) => (
+                                  <div key={i}>• {d}</div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
+                ) : activeDict?.found ? (
+                  <div className="space-y-4 text-[13.5px]">
+                    <div className="flex items-center justify-between text-[12px] text-[#86868b]">
+                      <span>{activeDict.sourceLabel || "内置词典释义"}</span>
+                    </div>
+
                     {activeDict.chineseMeanings && activeDict.chineseMeanings.length > 0 && (
-                      <div className="space-y-1">
+                      <div className="space-y-1.5">
                         {activeDict.chineseMeanings.map((line, i) => (
                           <div key={i} className="text-[#1d1d1f] font-medium leading-relaxed">
                             {line}
@@ -594,10 +1188,10 @@ export function VocabView({
                     )}
 
                     {activeDict.englishDefinitions && activeDict.englishDefinitions.length > 0 && (
-                      <div className="space-y-1 pt-2.5 border-t border-black/[0.06]">
-                        <div className="text-[11px] text-[#86868b]">英文释义</div>
+                      <div className="space-y-1 pt-3 border-t border-black/[0.06]">
+                        <div className="text-[11.5px] text-[#86868b]">英文释义</div>
                         {activeDict.englishDefinitions.slice(0, 6).map((d, i) => (
-                          <div key={i} className="text-[12.5px] text-[#5e5e63] leading-relaxed">
+                          <div key={i} className="text-[13px] text-[#5e5e63] leading-relaxed">
                             • {d}
                           </div>
                         ))}
@@ -605,13 +1199,13 @@ export function VocabView({
                     )}
 
                     {activeDict.senses.some((s) => s.examples.length > 0) && (
-                      <div className="space-y-2 pt-2.5 border-t border-black/[0.06]">
+                      <div className="space-y-2.5 pt-3 border-t border-black/[0.06]">
                         <div className="flex items-center justify-between">
-                          <span className="text-[11px] text-[#86868b]">义项与例句</span>
-                          {activeDict.senses.length > 2 && (
+                          <span className="text-[11.5px] text-[#86868b]">义项与例句</span>
+                          {activeDict.senses.length > 3 && (
                             <button
                               onClick={() => setShowAllSenses((v) => !v)}
-                              className="text-[11.5px] text-[#0071E3] hover:underline inline-flex items-center gap-0.5"
+                              className="text-[12px] text-[#0071E3] hover:underline inline-flex items-center gap-0.5 cursor-pointer"
                             >
                               {showAllSenses ? "收起" : `全部 ${activeDict.senses.length} 条`}
                               {showAllSenses ? (
@@ -622,9 +1216,9 @@ export function VocabView({
                             </button>
                           )}
                         </div>
-                        {(showAllSenses ? activeDict.senses : activeDict.senses.slice(0, 2)).map(
+                        {(showAllSenses ? activeDict.senses : activeDict.senses.slice(0, 3)).map(
                           (s, sIdx) => (
-                            <div key={sIdx} className="space-y-1 text-[12px]">
+                            <div key={sIdx} className="space-y-1 text-[12.5px]">
                               <div className="text-[#3a3a3e] leading-relaxed">
                                 <span className="font-semibold text-[#0071E3] mr-1.5">
                                   {s.marker}
@@ -644,183 +1238,217 @@ export function VocabView({
                         )}
                       </div>
                     )}
-                  </div>
-                ) : isPhraseEntry(activeCard) && activeCard.meaning ? (
-                  <p className="text-[13.5px] font-medium text-[#1d1d1f] leading-relaxed">
-                    {activeCard.meaning}
-                  </p>
-                ) : (
-                  <p className="text-[12.5px] text-[#6e6e73]">
-                    {dictLoading ? "正在查词典…" : "离线词典暂未收录，可参考下方释义。"}
-                  </p>
-                )}
-              </div>
 
-              {activeCard.collocations && activeCard.collocations.length > 0 && (
-                <div>
-                  <div className="text-[11.5px] text-[#86868b] mb-1.5">常见搭配</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {activeCard.collocations.map((c) => (
-                      <span key={c} className="apple-pill-tag !text-[12px] !py-1">
-                        {c}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Local-edit inputs saved on blur */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-black/[0.06]">
-                <div>
-                  <div className="text-[11.5px] text-[#86868b] mb-1">闪卡释义（失焦保存）</div>
-                  <input
-                    key={`m-${activeCard.id}`}
-                    defaultValue={activeCard.meaning}
-                    onBlur={(e) => {
-                      const v = e.target.value.trim();
-                      if (v && v !== activeCard.meaning) {
-                        onUpdateVocab(activeCard.id, { meaning: v });
-                      } else if (!v) {
-                        e.target.value = activeCard.meaning;
-                      }
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-                    }}
-                    className="apple-input"
-                  />
-                </div>
-                <div>
-                  <div className="text-[11.5px] text-[#86868b] mb-1">我的备注（失焦保存）</div>
-                  <input
-                    key={`n-${activeCard.id}`}
-                    defaultValue={activeCard.personalNote || ""}
-                    onBlur={(e) => {
-                      const v = e.target.value.trim();
-                      if (v !== (activeCard.personalNote || "")) {
-                        onUpdateVocab(activeCard.id, { personalNote: v || undefined });
-                      }
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-                    }}
-                    placeholder="记一下易混点或场景…"
-                    className="apple-input"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Context occurrences */}
-            <div className="space-y-3 pt-1">
-              <div className="flex items-center justify-between">
-                <h3 className="text-[14px] font-semibold text-[#1d1d1f]">
-                  原文语境（{occurrences.length}）
-                </h3>
-              </div>
-
-              {occurrences.map((occ) => {
-                const doc = docMap.get(occ.documentId);
-                const isExplaining = explainingOccId === occ.id;
-                const occErr = explainError?.occId === occ.id ? explainError : null;
-
-                return (
-                  <div key={occ.id} className="apple-surface p-5 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-[12px] text-[#86868b] truncate">
-                        {doc ? doc.title : "文章已删除"} · 第 {occ.paragraphIndex + 1} 段
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          onClick={() => handleExplainOccurrence(occ)}
-                          disabled={isExplaining}
-                          className="apple-btn !py-1 !px-3 !text-[12px]"
-                        >
-                          {isExplaining ? (
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                          ) : (
-                            <Sparkles className="w-3 h-3 text-[#0071E3]" />
-                          )}
-                          {occ.explainNote ? "重新解释" : "解释语境"}
-                        </button>
-                        {doc && (
-                          <button
-                            onClick={() =>
-                              onJumpToSource(
-                                occ.documentId,
-                                occ.paragraphIndex,
-                                occ.id,
-                                occ.selectedText
-                              )
-                            }
-                            className="apple-btn !py-1 !px-3 !text-[12px] !text-[#0071E3]"
-                          >
-                            原文 <ArrowUpRight className="w-3 h-3" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    <p className="font-serif-reading text-[16px] text-[#1d1d1f] leading-[1.65]">
-                      {renderSentenceWithTargetHighlight(occ.contextSentence, occ.selectedText)}
-                    </p>
-
-                    {occErr && (
-                      <div className="rounded-xl bg-[#F5F5F7] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#3a3a3e]">
-                        <span>{occErr.message}</span>
-                        {occErr.aiMissing && onOpenSettings && (
-                          <button
-                            onClick={onOpenSettings}
-                            className="text-[#0071E3] font-medium hover:underline"
-                          >
-                            打开设置
-                          </button>
-                        )}
+                    {activeCard.collocations && activeCard.collocations.length > 0 && (
+                      <div className="pt-3 border-t border-black/[0.06]">
+                        <div className="text-[11.5px] text-[#86868b] mb-1.5">常见搭配</div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {activeCard.collocations.map((c) => (
+                            <span key={c} className="apple-pill-tag !text-[12px] !py-1">
+                              {c}
+                            </span>
+                          ))}
+                        </div>
                       </div>
                     )}
-
-                    <div className="space-y-2 text-[12.5px]">
-                      {occ.phrase && (
-                        <div className="text-[#0071E3]">
-                          搭配：{occ.phrase}
-                          {occ.phraseMeaning ? `（${occ.phraseMeaning}）` : ""}
-                        </div>
-                      )}
-                      {occ.translation && (
-                        <p className="text-[#3a3a3e] leading-relaxed">{occ.translation}</p>
-                      )}
-                      {occ.grammarNote && (
-                        <div className="p-3 rounded-xl bg-[#F5F5F7] text-[#5e5e63] leading-relaxed">
-                          {occ.grammarNote}
-                        </div>
-                      )}
-                      {occ.explainNote && (
-                        <div className="p-3.5 rounded-xl bg-[#F5F5F7] text-[#1d1d1f] ai-markdown">
-                          <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                            {occ.explainNote}
-                          </ReactMarkdown>
-                        </div>
-                      )}
-                    </div>
                   </div>
-                );
-              })}
+                ) : (
+                  <div className="py-6 text-center space-y-2.5">
+                    <p className="text-[13px] text-[#6e6e73]">
+                      {isPhrase
+                        ? "该词组暂未收录于离线词典，建议结合原文语境记忆。"
+                        : "词典暂未收录该词条，可参考上方「我的释义」与原文语境。"}
+                    </p>
+                    {occurrences.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          detailTabManualRef.current = activeCard.id;
+                          setDetailTab("context");
+                        }}
+                        className="apple-btn !text-[12.5px]"
+                      >
+                        查看 {occurrences.length} 处原文语境
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {occurrences.map((occ) => {
+                  const doc = docMap.get(occ.documentId);
+                  const isExplaining = explainingOccId === occ.id;
+                  const occErr = explainError?.occId === occ.id ? explainError : null;
+                  const sentKey = `sent:${occ.id}`;
+                  const sentPlaying = playingKey === sentKey;
+                  const candidateMeaning = extractContextMeaningCandidate(occ);
+                  const isAlreadyMeaning =
+                    Boolean(candidateMeaning) &&
+                    candidateMeaning === activeCard.meaning.trim();
 
-              {occurrences.length === 0 && (
-                <div className="apple-surface p-6 text-center text-[12.5px] text-[#98989f]">
-                  暂无关联原文位置。阅读时点选该词并加入生词即可自动记录原句。
-                </div>
-              )}
-            </div>
+                  return (
+                    <div key={occ.id} className="apple-surface p-5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-[12px] text-[#86868b] truncate">
+                          {doc ? doc.title : "文章已删除"} · 第 {occ.paragraphIndex + 1} 段
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              speakWithAccent(occ.contextSentence, "en-US", sentKey, 0.92)
+                            }
+                            className={`apple-btn !py-1 !px-2.5 !text-[12px] ${
+                              sentPlaying ? "!bg-[#0071E3] !text-white" : ""
+                            }`}
+                            title={sentPlaying ? "停止朗读" : "朗读原句"}
+                          >
+                            {sentPlaying ? (
+                              <Square className="w-3 h-3 fill-current" />
+                            ) : (
+                              <Volume2 className="w-3 h-3" />
+                            )}
+                            {sentPlaying ? "停止" : "听原句"}
+                          </button>
+                          <button
+                            onClick={() => handleExplainOccurrence(occ)}
+                            disabled={isExplaining}
+                            className="apple-btn !py-1 !px-2.5 !text-[12px]"
+                          >
+                            {isExplaining ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Sparkles className="w-3 h-3 text-[#0071E3]" />
+                            )}
+                            {occ.explainNote ? "重新解释" : "解释语境"}
+                          </button>
+                          {doc && (
+                            <button
+                              onClick={() =>
+                                onJumpToSource(
+                                  occ.documentId,
+                                  occ.paragraphIndex,
+                                  occ.id,
+                                  occ.selectedText
+                                )
+                              }
+                              className="apple-btn !py-1 !px-2.5 !text-[12px] !text-[#0071E3]"
+                            >
+                              原文 <ArrowUpRight className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <p className="font-serif-reading text-[16px] text-[#1d1d1f] leading-[1.65]">
+                        {renderSentenceWithTargetHighlight(occ.contextSentence, occ.selectedText)}
+                      </p>
+
+                      {occErr && (
+                        <div className="rounded-xl bg-[#F5F5F7] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#3a3a3e]">
+                          <span>{occErr.message}</span>
+                          {occErr.aiMissing && onOpenSettings && (
+                            <button
+                              onClick={onOpenSettings}
+                              className="text-[#0071E3] font-medium hover:underline"
+                            >
+                              打开设置
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="space-y-2 text-[12.5px]">
+                        {occ.phrase && (
+                          <div className="text-[#0071E3]">
+                            搭配：{occ.phrase}
+                            {occ.phraseMeaning ? `（${occ.phraseMeaning}）` : ""}
+                          </div>
+                        )}
+                        {occ.translation && (
+                          <p className="text-[#3a3a3e] leading-relaxed">{occ.translation}</p>
+                        )}
+                        {candidateMeaning && (
+                          <div>
+                            <button
+                              type="button"
+                              disabled={isAlreadyMeaning}
+                              onClick={() => {
+                                onUpdateVocab(activeCard.id, { meaning: candidateMeaning });
+                                flashSaved("已设为我的释义");
+                              }}
+                              className={`inline-flex items-center gap-1 text-[11.5px] font-medium ${
+                                isAlreadyMeaning
+                                  ? "text-emerald-600 cursor-default"
+                                  : "text-[#0071E3] hover:underline cursor-pointer"
+                              }`}
+                            >
+                              <Check className="w-3 h-3" />
+                              {isAlreadyMeaning ? "当前已作为我的释义" : "将此语境义设为我的释义"}
+                            </button>
+                          </div>
+                        )}
+                        {occ.grammarNote && (
+                          <div className="p-3 rounded-xl bg-[#F5F5F7] text-[#5e5e63] leading-relaxed">
+                            {occ.grammarNote}
+                          </div>
+                        )}
+                        {occ.explainNote && (
+                          <div className="p-3.5 rounded-xl bg-[#F5F5F7] text-[#1d1d1f] ai-markdown">
+                            <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                              {occ.explainNote}
+                            </ReactMarkdown>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {occurrences.length === 0 && (
+                  <div className="apple-surface p-8 text-center text-[13px] text-[#86868b]">
+                    暂无关联的原文语境。在阅读页选词保存后，原句会自动沉淀到这里。
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         ) : (
-          <div className="h-full flex items-center justify-center p-8 text-center text-[13.5px] text-[#86868b]">
-            {query || statusFilter !== "all" || activeBandFilter
-              ? "当前筛选条件下没有单词。可切换或清除筛选查看其他词卡。"
-              : "在左侧选择一个单词查看详情。"}
+          <div className="flex-1 flex items-center justify-center text-[13.5px] text-[#86868b]">
+            从左侧选择一个单词查看详情
           </div>
         )}
       </div>
+
+      {/* Lightbox for Oxford dictionary illustrations */}
+      {lightboxImage && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          onClick={() => setLightboxImage(null)}
+        >
+          <div
+            className="relative max-w-3xl max-h-[85vh] flex flex-col items-center gap-2"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxImage(null)}
+              className="self-end p-1.5 rounded-full bg-white/15 text-white hover:bg-white/25 cursor-pointer"
+              aria-label="关闭大图"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={lightboxImage.url}
+              alt={lightboxImage.alt}
+              className="max-w-full max-h-[75vh] object-contain rounded-xl bg-white p-2"
+            />
+          </div>
+        </div>
+      )}
+
       {confirmDialog}
     </div>
   );

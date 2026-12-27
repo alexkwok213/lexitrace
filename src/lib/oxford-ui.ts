@@ -32,6 +32,31 @@ export function oxfordAudioAccent(key: string): "美" | "英" | "" {
   return "";
 }
 
+export function pickOxfordAccentAudio(audioKeys: string[] | undefined): {
+  uk?: string;
+  us?: string;
+  fallback?: string;
+} {
+  if (!Array.isArray(audioKeys) || audioKeys.length === 0) return {};
+  let uk: string | undefined;
+  let us: string | undefined;
+  for (const key of audioKeys) {
+    const accent = oxfordAudioAccent(key);
+    if (accent === "英" && !uk) uk = key;
+    else if (accent === "美" && !us) us = key;
+  }
+  return { uk, us, fallback: audioKeys[0] };
+}
+
+export function resolveDefaultVocabDetailTab(
+  isPhrase: boolean,
+  hasDictEntry: boolean,
+  hasOccurrences: boolean
+): "dict" | "context" {
+  if (isPhrase && !hasDictEntry && hasOccurrences) return "context";
+  return "dict";
+}
+
 /**
  * Keeps OALD10 as the sole Oxford Advanced Learner's tab when available,
  * hiding redundant legacy OALD8/OALD9 pills while preserving them as fallback
