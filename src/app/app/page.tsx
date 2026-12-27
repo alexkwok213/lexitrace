@@ -43,6 +43,7 @@ import {
   saveBrowserKnowledgeSyncFallback,
 } from "@/lib/browser-store";
 import { cloudDelta, confirmsCloudSave } from "@/lib/cloud-delta";
+import { cleanupLegacyDocuments } from "@/lib/doc-cleanup";
 import { mergeUnflushedOutbox } from "@/lib/outbox-merge";
 import {
   createEmptyPendingDeletions,
@@ -752,14 +753,26 @@ export default function HomePage() {
           }
         }
 
+        let autoCleanedDocs = 0;
+        if (!opts?.silent) {
+          const cleaned = cleanupLegacyDocuments(next);
+          if (cleaned.cleanedDocCount > 0) {
+            next = cleaned.state;
+            autoCleanedDocs = cleaned.cleanedDocCount;
+          }
+        }
+
         stateRef.current = next;
         setState(next);
         pendingSnapshotRef.current = null;
         const hasUnsyncedDeletions =
           meta.storage === "supabase" && hasPendingDeletions(pendingDeletionsRef.current);
-        if (recoveredUnflushed || hasUnsyncedDeletions) {
-          if (recoveredUnflushed) localRevisionRef.current += 1;
+        if (recoveredUnflushed || autoCleanedDocs > 0 || hasUnsyncedDeletions) {
+          if (recoveredUnflushed || autoCleanedDocs > 0) localRevisionRef.current += 1;
           schedulePersist(true);
+        }
+        if (autoCleanedDocs > 0) {
+          showToast(`已自动净化 ${autoCleanedDocs} 篇旧文章的文末推荐或网址图注`);
         }
 
         const currentActive = activeDocIdRef.current;
@@ -809,7 +822,7 @@ export default function HomePage() {
       if (loadInFlightRef.current === run) loadInFlightRef.current = null;
     });
     return run;
-  }, [pullAIProfilesFromCloud, schedulePersist]);
+  }, [pullAIProfilesFromCloud, schedulePersist, showToast]);
 
   // Pull the shared account after returning to the tab or library, without polling during reading.
   useEffect(() => {

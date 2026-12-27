@@ -204,6 +204,9 @@ export function sanitizeDocumentMeta(raw: unknown): DocumentMeta {
   if (typeof obj.htmlFileName === "string" && /\.html?$/i.test(obj.htmlFileName)) {
     meta.htmlFileName = obj.htmlFileName.slice(-255);
   }
+  if (typeof obj.cleanupVersion === "number" && Number.isSafeInteger(obj.cleanupVersion) && obj.cleanupVersion >= 0) {
+    meta.cleanupVersion = obj.cleanupVersion;
+  }
   if (obj.contentType === "book" || obj.contentType === "article") {
     meta.contentType = obj.contentType;
   }

@@ -73,6 +73,8 @@ export interface DocumentMeta {
   tables?: Record<number, TableData>;
   /** Highlight id -> visual mark style/color (highlight id -> HighlightMark, synced with documents.meta). */
   highlightMarks?: Record<string, HighlightMark>;
+  /** Version of automatic non-destructive content cleanup already applied to this document. */
+  cleanupVersion?: number;
 }
 
 export interface ArticleStudyGuide {

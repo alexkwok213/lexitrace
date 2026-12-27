@@ -20,10 +20,22 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.13.6";
+export const APP_VERSION = "1.13.7";
 export const APP_RELEASE_DATE = "2026-12-27";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.13.7",
+    date: "2026-12-27",
+    dateLabel: "2026年12月27日",
+    summary: "新增版本化自动净化机制：规则升级后自动检查并清理过往旧文章的文末推荐杂项与网址图注，零错位保护已有划线。",
+    sections: [{
+      category: "自动增量升级",
+      items: [
+        { title: "打开应用同步文库后，自动用最新规则扫描过往网页/HTML 与 Markdown 文章，在确保尾部无划线/批注/查词记录的前提下自动裁掉文末推荐与分类尾巴、清理网址图注并同步云端。" },
+      ],
+    }],
+  },
   {
     version: "1.13.6",
     date: "2026-12-27",
