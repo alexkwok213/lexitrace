@@ -1,0 +1,113 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+
+export interface ConfirmOptions {
+  title: string;
+  message?: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  destructive?: boolean;
+}
+
+interface ConfirmDialogProps extends ConfirmOptions {
+  open: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}
+
+export function ConfirmDialog({
+  open,
+  title,
+  message,
+  confirmLabel = "确认",
+  cancelLabel = "取消",
+  destructive = true,
+  onConfirm,
+  onCancel,
+}: ConfirmDialogProps) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onCancel();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [open, onCancel]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[90] flex items-center justify-center p-4"
+      role="alertdialog"
+      aria-modal="true"
+      aria-label={title}
+    >
+      <div className="absolute inset-0 bg-black/25" onClick={onCancel} />
+      <div className="relative apple-modal w-full max-w-[340px] p-6 space-y-4">
+        <div className="space-y-1.5">
+          <h3 className="text-[15px] font-semibold text-[#1d1d1f] leading-snug">{title}</h3>
+          {message && (
+            <p className="text-[12.5px] leading-relaxed text-[#6e6e73]">{message}</p>
+          )}
+        </div>
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <button type="button" onClick={onCancel} className="apple-btn">
+            {cancelLabel}
+          </button>
+          <button
+            type="button"
+            autoFocus
+            onClick={onConfirm}
+            className={
+              destructive
+                ? "inline-flex items-center justify-center rounded-full bg-[#FF3B30] hover:bg-[#E83228] text-white text-[13px] font-medium px-4 py-2 transition-colors"
+                : "apple-btn-primary"
+            }
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function useConfirm() {
+  const [pending, setPending] = useState<{
+    opts: ConfirmOptions;
+    resolve: (ok: boolean) => void;
+  } | null>(null);
+
+  const confirm = useCallback((opts: ConfirmOptions) => {
+    return new Promise<boolean>((resolve) => {
+      setPending({ opts, resolve });
+    });
+  }, []);
+
+  const confirmDialog = pending ? (
+    <ConfirmDialog
+      open
+      title={pending.opts.title}
+      message={pending.opts.message}
+      confirmLabel={pending.opts.confirmLabel || "确认"}
+      cancelLabel={pending.opts.cancelLabel || "取消"}
+      destructive={pending.opts.destructive !== false}
+      onConfirm={() => {
+        pending.resolve(true);
+        setPending(null);
+      }}
+      onCancel={() => {
+        pending.resolve(false);
+        setPending(null);
+      }}
+    />
+  ) : null;
+
+  return { confirm, confirmDialog };
+}

@@ -16,10 +16,11 @@ export interface DictionarySense {
 }
 
 export interface LocalDictResult {
+  oxford?: import("./hkoup").OxfordEntry;
   found: boolean;
   word: string;
   matchedWord: string;
-  source: "builtin-ecdict" | "macos-dictionary" | "free-dictionary-api" | "none";
+  source: "hkoup" | "builtin-ecdict" | "macos-dictionary" | "free-dictionary-api" | "none";
   sourceLabel: string;
   brPhonetic?: string;
   amPhonetic?: string;
@@ -48,7 +49,7 @@ type CompactECDICTEntry = [
   string  // 6: exchange
 ];
 
-interface ECDICTBundle {
+export interface ECDICTBundle {
   entries: Record<string, CompactECDICTEntry>;
   forms: Record<string, string>;
 }
@@ -66,7 +67,7 @@ const EXAM_TAG_LABELS: Record<string, string> = {
 
 let cachedECDICT: ECDICTBundle | null | undefined = undefined;
 
-function loadBuiltinECDICT(): ECDICTBundle | null {
+export function loadBuiltinECDICT(): ECDICTBundle | null {
   if (cachedECDICT !== undefined) return cachedECDICT;
   try {
     const dictPath = path.join(process.cwd(), "dictionaries", "ecdict-core.json.gz");
@@ -126,27 +127,41 @@ for w in sys.argv[1:]:
 print(json.dumps({"matchedWord": "", "rawText": ""}, ensure_ascii=False))
 `;
 
-function generateLookupCandidates(word: string): string[] {
+export function generateLookupCandidates(word: string): string[] {
   const clean = word.trim().replace(/^[^A-Za-z-]+|[^A-Za-z-]+$/g, "");
   const lower = clean.toLowerCase();
   const candidates = new Set<string>([lower, clean]);
 
   if (lower.endsWith("ies") && lower.length > 4) candidates.add(lower.slice(0, -3) + "y");
-  if (lower.endsWith("ves") && lower.length > 4) candidates.add(lower.slice(0, -3) + "f");
+  if (lower.endsWith("ves") && lower.length > 4) {
+    candidates.add(lower.slice(0, -3) + "f");
+    candidates.add(lower.slice(0, -3) + "fe");
+  }
   if (lower.endsWith("es") && lower.length > 4) candidates.add(lower.slice(0, -2));
   if (lower.endsWith("s") && !lower.endsWith("ss") && lower.length > 3) candidates.add(lower.slice(0, -1));
   if (lower.endsWith("ing") && lower.length > 5) {
-    candidates.add(lower.slice(0, -3));
-    candidates.add(lower.slice(0, -3) + "e");
+    const stem = lower.slice(0, -3);
+    candidates.add(stem);
+    candidates.add(stem + "e");
+    // Doubled final consonant before -ing (e.g. "shipping" -> "ship", "running" -> "run", "logging" -> "log")
+    if (stem.length >= 3 && /([bcdfghjklmnpqrstvwxyz])\1$/.test(stem)) {
+      candidates.add(stem.slice(0, -1));
+    }
   }
   if (lower.endsWith("ed") && lower.length > 4) {
-    candidates.add(lower.slice(0, -2));
+    if (lower.endsWith("ied")) candidates.add(lower.slice(0, -3) + "y");
+    const stem = lower.slice(0, -2);
+    candidates.add(stem);
     candidates.add(lower.slice(0, -1));
+    // Doubled final consonant before -ed (e.g. "shipped" -> "ship", "committed" -> "commit")
+    if (stem.length >= 3 && /([bcdfghjklmnpqrstvwxyz])\1$/.test(stem)) {
+      candidates.add(stem.slice(0, -1));
+    }
   }
   return Array.from(candidates).filter(Boolean);
 }
 
-function lookupBuiltinECDICT(word: string): LocalDictResult | null {
+export function lookupBuiltinECDICT(word: string): LocalDictResult | null {
   const bundle = loadBuiltinECDICT();
   if (!bundle) return null;
 

@@ -32,6 +32,10 @@
     - **OpenAI Codex CLI (`codex`)**
     - **Google Gemini CLI (`gemini`)**
     - **Claude Code CLI (`claude`)**
+- **Library, web pages and HTML（文库、网页和本地 HTML）**
+  - In 文库, choose 导入网页 for a public page (up to 3 MiB) or HTML to drop a local `.html` or `.htm` file (up to 8 MiB). Preview the extracted article, edit its metadata, then choose 保存并阅读. Use the clipper for login-only or script-rendered content.
+  - Local HTML is parsed in the browser. The reader stores article blocks and embedded raster images, skips scripts and external file resources, and uses the existing storage and sync settings on save.
+  - Click a column header to sort, search by title, original URL or filename, and select rows to bookmark or delete the current results. Switch between list and grid with the view controls.
 - **Markdown Folder Sync & Spaced Repetition**
   - Import via URL extraction, direct paste, `.md` upload, or one-click local Markdown folder sync.
   - Built-in Cornell Notes (with hide-answers self-test & AI Feynman feedback), AI Concept Bank, and 1/3/7/14/30-day SRS Review Center.

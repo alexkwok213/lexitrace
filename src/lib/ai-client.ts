@@ -1,6 +1,8 @@
 import { runLocalCLI } from "./local-cli";
+import { assertSafeRemoteUrl, fetchSafeBuffer } from "./url-safety";
 import type { AISettings, EngineMode } from "./types";
 
+import { isHostedDeployment } from "@/lib/deployment";
 interface LLMMessage {
   role: "system" | "user" | "assistant";
   content: string;
@@ -8,26 +10,61 @@ interface LLMMessage {
 
 export type AICallPurpose = "lookup" | "chat";
 
-export function resolveAIConfig(userSettings?: AISettings): AISettings {
-  const envKey = process.env.AI_API_KEY || process.env.OPENAI_API_KEY || process.env.GEMINI_API_KEY || "";
-  const envProvider =
-    process.env.AI_PROVIDER === "gemini" || (!process.env.OPENAI_API_KEY && !!process.env.GEMINI_API_KEY)
+export class AIConfigError extends Error {
+  code = "AI_NOT_CONFIGURED";
+  status = 400;
+  constructor(message = "尚未连接 AI 服务，请在设置中填写 API Key。") {
+    super(message);
+    this.name = "AIConfigError";
+  }
+}
+
+export class AIProviderError extends Error {
+  status: number;
+  constructor(message: string, status = 502) {
+    super(message);
+    this.name = "AIProviderError";
+    this.status = status;
+  }
+}
+
+export interface CallLLMOptions {
+  allowServerEnvKey?: boolean;
+  allowLocalCli?: boolean;
+  signal?: AbortSignal;
+}
+
+export function resolveAIConfig(
+  userSettings?: AISettings,
+  opts?: { allowServerEnvKey?: boolean }
+): AISettings {
+  const allowServerEnvKey = opts?.allowServerEnvKey ?? !isHostedDeployment();
+  const envKey = allowServerEnvKey
+    ? process.env.AI_API_KEY || process.env.OPENAI_API_KEY || process.env.GEMINI_API_KEY || ""
+    : "";
+  const userKey = userSettings?.apiKey?.trim() || "";
+
+  const envProvider: AISettings["provider"] =
+    process.env.AI_PROVIDER === "gemini" || (!process.env.OPENAI_API_KEY && Boolean(process.env.GEMINI_API_KEY))
       ? "gemini"
       : "openai-compatible";
 
+  const effectiveProvider = userKey ? userSettings?.provider : envKey ? envProvider : userSettings?.provider;
+  const provider = effectiveProvider || "openai-compatible";
+
   return {
-    provider: userSettings?.apiKey ? userSettings.provider : envProvider,
-    apiKey: userSettings?.apiKey?.trim() || envKey.trim(),
+    provider,
+    apiKey: userKey || envKey.trim(),
     baseUrl:
       userSettings?.baseUrl?.trim() ||
-      process.env.AI_BASE_URL ||
-      (envProvider === "gemini"
+      (allowServerEnvKey ? process.env.AI_BASE_URL : "") ||
+      (provider === "gemini"
         ? "https://generativelanguage.googleapis.com/v1beta"
         : "https://api.openai.com/v1"),
     model:
       userSettings?.model?.trim() ||
-      process.env.AI_MODEL ||
-      (envProvider === "gemini" ? "gemini-2.5-flash" : "gpt-4o-mini"),
+      (allowServerEnvKey ? process.env.AI_MODEL : "") ||
+      (provider === "gemini" ? "gemini-2.5-flash" : "gpt-4o-mini"),
     lookupEngine: userSettings?.lookupEngine || "http-api",
     chatEngine: userSettings?.chatEngine || "http-api",
     cliTool: userSettings?.cliTool || "claude",
@@ -48,16 +85,49 @@ function buildCombinedPromptForCLI(messages: LLMMessage[]): string {
     .join("\n\n---\n\n");
 }
 
+function isLocalPrivateBaseUrl(baseUrl: string): boolean {
+  try {
+    const u = new URL(baseUrl);
+    const h = u.hostname.toLowerCase();
+    return (
+      u.protocol === "http:" &&
+      !isHostedDeployment() &&
+      (h === "localhost" || h === "127.0.0.1" || h === "::1" || h.endsWith(".local") || h.startsWith("192.168.") || h.startsWith("10.") || /^172\.(1[6-9]|2\d|3[01])\./.test(h))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function providerErrorFromStatus(status: number): AIProviderError {
+  if (status === 401 || status === 403) {
+    return new AIProviderError("AI 鉴权失败，请检查 API Key 与模型权限。", 401);
+  }
+  if (status === 429) {
+    return new AIProviderError("AI 请求过于频繁或额度不足，请稍后再试。", 429);
+  }
+  if (status === 404) {
+    return new AIProviderError("未找到该模型或接口地址，请检查 Base URL 和模型名称。", 404);
+  }
+  return new AIProviderError(`AI 服务请求失败（HTTP ${status}）。`, status >= 500 ? 502 : status);
+}
+
 export async function callLLM(
   messages: LLMMessage[],
   settings?: AISettings,
-  purpose: AICallPurpose = "chat"
+  purpose: AICallPurpose = "chat",
+  opts?: CallLLMOptions
 ): Promise<{ text: string; usedMock: boolean; engineUsed: string }> {
-  const cfg = resolveAIConfig(settings);
+  const allowLocalCli = opts?.allowLocalCli ?? !isHostedDeployment();
+  const allowServerEnvKey = opts?.allowServerEnvKey ?? !isHostedDeployment();
+  const cfg = resolveAIConfig(settings, { allowServerEnvKey });
   const selectedEngine: EngineMode =
     purpose === "lookup" ? cfg.lookupEngine || "http-api" : cfg.chatEngine || "http-api";
 
   if (selectedEngine === "local-cli") {
+    if (!allowLocalCli) {
+      throw new AIConfigError("本地 CLI 仅在电脑本地运行版可用，网页版请改用 HTTP API。");
+    }
     const prompt = buildCombinedPromptForCLI(messages);
     const text = await runLocalCLI({
       tool: cfg.cliTool || "claude",
@@ -72,12 +142,19 @@ export async function callLLM(
   }
 
   if (!cfg.apiKey) {
-    return { text: "", usedMock: true, engineUsed: "mock" };
+    throw new AIConfigError();
   }
 
+  const allowPrivate = isLocalPrivateBaseUrl(cfg.baseUrl);
+  const safeBase = await assertSafeRemoteUrl(cfg.baseUrl, {
+    allowPrivateNetwork: allowPrivate,
+    allowCustomPort: allowPrivate,
+    requireHttps: Boolean(isHostedDeployment()),
+  });
+
   if (cfg.provider === "gemini") {
-    const base = cfg.baseUrl.replace(/\/$/, "");
-    const url = `${base}/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+    const base = safeBase.toString().replace(/\/$/, "");
+    const url = `${base}/models/${encodeURIComponent(cfg.model)}:generateContent`;
     const systemMsg = messages.find((m) => m.role === "system")?.content;
     const contents = messages
       .filter((m) => m.role !== "system")
@@ -86,46 +163,72 @@ export async function callLLM(
         parts: [{ text: m.content }],
       }));
 
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...(systemMsg ? { systemInstruction: { parts: [{ text: systemMsg }] } } : {}),
-        contents,
-        generationConfig: { temperature: 0.3 },
-      }),
-    });
-
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`Gemini API 错误 (${res.status}): ${errText.slice(0, 200)}`);
+    try {
+      const res = await fetchSafeBuffer(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": cfg.apiKey },
+        body: JSON.stringify({
+          ...(systemMsg ? { systemInstruction: { parts: [{ text: systemMsg }] } } : {}),
+          contents,
+          generationConfig: { temperature: 0.3 },
+        }),
+        timeoutMs: purpose === "lookup" ? 35000 : 55000,
+        maxBytes: 6 * 1024 * 1024,
+        maxRedirects: 2,
+        signal: opts?.signal,
+        allowPrivateNetwork: allowPrivate,
+        allowCustomPort: allowPrivate,
+        requireHttps: Boolean(isHostedDeployment()),
+        acceptContentType: (ct) => !ct || ct.includes("json") || ct.includes("text"),
+      });
+      const data = JSON.parse(res.buffer.toString("utf-8"));
+      const text =
+        data?.candidates?.[0]?.content?.parts
+          ?.map((p: { text?: string }) => p.text || "")
+          .join("") || "";
+      return { text, usedMock: false, engineUsed: `gemini:${cfg.model}` };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      const match = msg.match(/HTTP (\d{3})/);
+      if (match) throw providerErrorFromStatus(Number(match[1]));
+      if (err instanceof AIProviderError) throw err;
+      throw new AIProviderError(err instanceof Error ? err.message : "Gemini 请求失败");
     }
-    const data = await res.json();
-    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-    return { text, usedMock: false, engineUsed: `gemini:${cfg.model}` };
   }
 
-  // OpenAI-compatible (OpenAI, DeepSeek, OpenRouter, OneAPI, etc.)
-  const base = cfg.baseUrl.replace(/\/$/, "");
+  const base = safeBase.toString().replace(/\/$/, "");
   const url = `${base}/chat/completions`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${cfg.apiKey}`,
-    },
-    body: JSON.stringify({
-      model: cfg.model,
-      messages,
-      temperature: 0.3,
-    }),
-  });
-
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`AI API 错误 (${res.status}): ${errText.slice(0, 200)}`);
+  try {
+    const res = await fetchSafeBuffer(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${cfg.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: cfg.model,
+        messages,
+        temperature: 0.3,
+      }),
+      timeoutMs: purpose === "lookup" ? 35000 : 55000,
+      maxBytes: 8 * 1024 * 1024,
+      maxRedirects: 2,
+      signal: opts?.signal,
+      allowPrivateNetwork: allowPrivate,
+      allowCustomPort: allowPrivate,
+      requireHttps: Boolean(isHostedDeployment()),
+      acceptContentType: (ct) => !ct || ct.includes("json") || ct.includes("text") || ct.includes("event-stream"),
+    });
+    const rawText = res.buffer.toString("utf-8");
+    const data = JSON.parse(rawText);
+    const content = data?.choices?.[0]?.message?.content;
+    const text = typeof content === "string" ? content : Array.isArray(content) ? content.map((c: { text?: string }) => c?.text || "").join("") : "";
+    return { text, usedMock: false, engineUsed: `openai-compatible:${cfg.model}` };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    const match = msg.match(/HTTP (\d{3})/);
+    if (match) throw providerErrorFromStatus(Number(match[1]));
+    if (err instanceof AIProviderError) throw err;
+    throw new AIProviderError(err instanceof Error ? err.message : "AI API 请求失败");
   }
-  const data = await res.json();
-  const text = data?.choices?.[0]?.message?.content || "";
-  return { text, usedMock: false, engineUsed: `openai-compatible:${cfg.model}` };
 }

@@ -1,0 +1,17 @@
+**
+!Dockerfile
+!package.json
+!package-lock.json
+!tsconfig.json
+!next.config.ts
+!next-env.d.ts
+!postcss.config.mjs
+!src/
+!src/**
+!public/
+!public/pdf.worker.min.mjs
+!dictionaries/
+!dictionaries/ecdict-core.json.gz
+!dictionaries/LICENSE-ECDICT.txt
+**/.env*
+**/.DS_Store

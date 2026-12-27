@@ -1,13 +1,30 @@
 import { NextResponse } from "next/server";
 import { detectInstalledCLIs, runLocalCLI } from "@/lib/local-cli";
+import { hasJsonContentType, isLocalCliAllowed, isSameOriginRequest } from "@/lib/security";
 import type { LocalCLITool } from "@/lib/types";
 
-export async function GET() {
-  const clis = detectInstalledCLIs();
-  return NextResponse.json({ clis });
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function GET(request: Request) {
+  const available = isLocalCliAllowed(request);
+  return NextResponse.json({
+    available,
+    clis: available ? detectInstalledCLIs() : [],
+  });
 }
 
 export async function POST(request: Request) {
+  if (!isSameOriginRequest(request) || !hasJsonContentType(request)) {
+    return NextResponse.json({ ok: false, error: "拒绝跨站或非法格式请求" }, { status: 403 });
+  }
+  if (!isLocalCliAllowed(request)) {
+    return NextResponse.json(
+      { ok: false, error: "本地 CLI 仅在电脑本地运行版可用" },
+      { status: 403 }
+    );
+  }
+
   try {
     const body = (await request.json()) as {
       tool: LocalCLITool;

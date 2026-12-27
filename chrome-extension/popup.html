@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LexiTrace Web Clipper</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="header">
+        <div class="brand">
+          <div class="logo">LT</div>
+          <div>
+            <div class="brand-title">LexiTrace 剪藏</div>
+            <div class="brand-sub">一键提取正文与图片到知识库</div>
+          </div>
+        </div>
+        <span id="auth-badge" class="badge badge-muted">检测中...</span>
+      </header>
+
+      <section class="card server-card">
+        <div class="row-between">
+          <label class="label" for="server-url">目标知识库地址</label>
+          <div class="preset-group">
+            <button type="button" class="chip" data-preset="https://lexitrace-sigma.vercel.app">云端</button>
+            <button type="button" class="chip" data-preset="http://localhost:3000">本地</button>
+          </div>
+        </div>
+        <div class="server-row">
+          <input id="server-url" type="url" placeholder="https://your-lexitrace.vercel.app" />
+          <button id="check-conn-btn" type="button" class="btn-secondary">测试</button>
+        </div>
+      </section>
+
+      <!-- Inline Supabase Sign-In Box (shown only when cloud server requires auth) -->
+      <section id="login-card" class="card login-card hidden">
+        <div class="login-title">登录云端知识库（Supabase）</div>
+        <p class="hint">当前云端服务需要登录后才能写入，登录态将自动保存在浏览器中。</p>
+        <div class="stack">
+          <input id="login-email" type="email" placeholder="邮箱地址" />
+          <input id="login-password" type="password" placeholder="密码（至少 6 位）" />
+          <button id="login-btn" type="button" class="btn-primary">登录云端账号</button>
+        </div>
+      </section>
+
+      <!-- Extracted Page Form -->
+      <section id="clip-section" class="card">
+        <div class="stats-bar">
+          <span id="extract-stats">正在读取当前网页正文...</span>
+          <button id="re-extract-btn" type="button" class="link-btn">重新提取</button>
+        </div>
+
+        <div class="field">
+          <label class="label" for="doc-title">文章标题</label>
+          <input id="doc-title" type="text" placeholder="自动识别网页标题" />
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label class="label" for="doc-author">作者 / 来源</label>
+            <input id="doc-author" type="text" placeholder="来源站点" />
+          </div>
+          <div class="field">
+            <label class="label" for="doc-tags">标签（逗号分隔）</label>
+            <input id="doc-tags" type="text" value="网页剪藏, 英文精读" />
+          </div>
+        </div>
+
+        <label class="checkbox-row">
+          <input id="save-images" type="checkbox" checked />
+          <span>转存网页图片到我的知识库（存入 Supabase / 本地，防原图失效）</span>
+        </label>
+
+        <button id="clip-btn" type="button" class="btn-primary btn-lg" disabled>
+          一键剪藏到 LexiTrace
+        </button>
+      </section>
+
+      <div id="status-box" class="status-box hidden"></div>
+
+      <div id="success-actions" class="success-actions hidden">
+        <a id="open-doc-link" href="#" target="_blank" rel="noreferrer" class="btn-emerald">
+          在 LexiTrace 中打开精读 →
+        </a>
+      </div>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>

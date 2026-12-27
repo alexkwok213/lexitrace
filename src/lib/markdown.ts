@@ -1,3 +1,5 @@
+import { formatImageParagraph } from "./media-blocks";
+
 export interface ParsedMarkdownDoc {
   title: string;
   author?: string;
@@ -8,10 +10,69 @@ export interface ParsedMarkdownDoc {
   kind: "article" | "ai_note";
 }
 
+export interface ParseMarkdownOptions {
+  /**
+   * Resolve a raw image reference (relative path, Obsidian wiki filename, or URL)
+   * into a renderable URL. Return null/undefined to omit the image.
+   */
+  resolveImageUrl?: (rawSrc: string) => string | null | undefined;
+}
+
+const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|avif|svg)(?:[?#].*)?$/i;
+
+const IMAGE_TOKEN_RE =
+  /!\[([^\]]*)\]\((<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\)|!\[\[([^\]|]+)(?:\|([^\]]+))?\]\]|<img\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/gi;
+
+function defaultResolveImageUrl(rawSrc: string): string | null {
+  const trimmed = rawSrc.trim().replace(/^<|>$/g, "");
+  if (
+    /^https?:\/\//i.test(trimmed) ||
+    trimmed.startsWith("/api/assets/") ||
+    trimmed.startsWith("data:image/")
+  ) {
+    return trimmed;
+  }
+  return null;
+}
+
+function extractAltFromImgTag(imgTag: string): string {
+  const match = imgTag.match(/\balt=["']([^"']*)["']/i);
+  return match ? match[1].trim() : "";
+}
+
+export function extractImageRefsFromMarkdown(raw: string): string[] {
+  const refs: string[] = [];
+  const seen = new Set<string>();
+  const re = new RegExp(IMAGE_TOKEN_RE.source, "gi");
+  let match: RegExpExecArray | null;
+
+  while ((match = re.exec(raw)) !== null) {
+    let src = "";
+    if (match[2]) {
+      src = match[2].trim().replace(/^<|>$/g, "");
+    } else if (match[3]) {
+      const target = match[3].trim();
+      if (IMAGE_EXT_RE.test(target)) {
+        src = target;
+      }
+    } else if (match[5]) {
+      src = match[5].trim();
+    }
+
+    if (src && !seen.has(src)) {
+      seen.add(src);
+      refs.push(src);
+    }
+  }
+  return refs;
+}
+
 function cleanInlineMarkdown(text: string): string {
   return text
-    // Strip markdown images ![alt](url)
+    // Strip any unresolved markdown/wiki/html image tags
     .replace(/!\[[^\]]*\]\([^)]+\)/g, "")
+    .replace(/!\[\[[^\]]+\]\]/g, "")
+    .replace(/<img\b[^>]*>/gi, "")
     // Convert [[Target|Alias]] or [[Target]] to readable text
     .replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g, "$2")
     .replace(/\[\[([^\]]+)\]\]/g, "$1")
@@ -28,9 +89,61 @@ function cleanInlineMarkdown(text: string): string {
     .trim();
 }
 
-export function parseMarkdownDocument(raw: string, fallbackFilename: string): ParsedMarkdownDoc {
+function splitTextAndImages(
+  rawText: string,
+  resolveUrl: (rawSrc: string) => string | null | undefined,
+  minTextLength = 6
+): string[] {
+  const re = new RegExp(IMAGE_TOKEN_RE.source, "gi");
+  const out: string[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = re.exec(rawText)) !== null) {
+    const isWiki = Boolean(match[3]);
+    const rawSrc = (match[2] || match[3] || match[5] || "").trim().replace(/^<|>$/g, "");
+    if (isWiki && !IMAGE_EXT_RE.test(rawSrc)) {
+      continue;
+    }
+
+    const before = rawText.slice(lastIndex, match.index);
+    const cleanedBefore = cleanInlineMarkdown(before);
+    if (cleanedBefore.length >= minTextLength) {
+      out.push(cleanedBefore);
+    }
+
+    const alt = match[2]
+      ? (match[1] || "").trim()
+      : match[3]
+      ? (match[4] || "").trim()
+      : extractAltFromImgTag(match[0]);
+
+    const resolved = resolveUrl(rawSrc);
+    if (resolved) {
+      out.push(formatImageParagraph(resolved, alt));
+    }
+
+    lastIndex = re.lastIndex;
+  }
+
+  const tail = rawText.slice(lastIndex);
+  const cleanedTail = cleanInlineMarkdown(tail);
+  if (cleanedTail.length >= minTextLength) {
+    out.push(cleanedTail);
+  }
+
+  return out;
+}
+
+export function parseMarkdownDocument(
+  raw: string,
+  fallbackFilename: string,
+  options?: ParseMarkdownOptions
+): ParsedMarkdownDoc {
+  const resolveUrl = options?.resolveImageUrl ?? defaultResolveImageUrl;
+
   let content = raw.replace(/\r\n/g, "\n");
-  let title = fallbackFilename.replace(/\.md$/i, "").trim();
+  let title = fallbackFilename.replace(/\.(md|markdown|txt)$/i, "").trim();
   let author: string | undefined;
   let sourceUrl: string | undefined;
   let summary: string | undefined;
@@ -77,7 +190,7 @@ export function parseMarkdownDocument(raw: string, fallbackFilename: string): Pa
     }
   }
 
-  // Split body into clean blocks (headings, quotes, paragraphs, list items)
+  // Split body into clean blocks (headings, quotes, paragraphs, list items, images)
   const rawBlocks = content.split(/\n{2,}/);
   const paragraphs: string[] = [];
   let inCodeBlock = false;
@@ -109,9 +222,6 @@ export function parseMarkdownDocument(raw: string, fallbackFilename: string): Pa
       continue;
     }
 
-    // Skip pure markdown tables divider-only noise or pure image blocks
-    if (/^!\[[^\]]*\]\([^)]+\)$/.test(trimmed)) continue;
-
     // Heading
     const headingMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
     if (headingMatch) {
@@ -123,27 +233,39 @@ export function parseMarkdownDocument(raw: string, fallbackFilename: string): Pa
 
     // Callout / blockquote
     if (trimmed.startsWith(">")) {
-      const cleanedQuote = trimmed
+      const stripped = trimmed
         .split("\n")
         .map((l) => l.replace(/^>\s?/, "").replace(/^\[![^\]]+\]\s*/, ""))
-        .map(cleanInlineMarkdown)
-        .filter(Boolean)
         .join(" ");
-      if (cleanedQuote) paragraphs.push(`> ${cleanedQuote}`);
-      continue;
-    }
-
-    // Bullet list block -> split into readable lines or keep clean
-    const lines = trimmed.split("\n").map((l) => l.trim()).filter(Boolean);
-    if (lines.length > 1 && lines.every((l) => /^[-*+]\s+/.test(l))) {
-      for (const li of lines) {
-        const cleanedLi = cleanInlineMarkdown(li.replace(/^[-*+]\s+/, ""));
-        if (cleanedLi) paragraphs.push(`• ${cleanedLi}`);
+      const parts = splitTextAndImages(stripped, resolveUrl, 1);
+      for (const part of parts) {
+        if (part.startsWith("[图片]\n")) {
+          paragraphs.push(part);
+        } else {
+          paragraphs.push(`> ${part}`);
+        }
       }
       continue;
     }
 
-    // Skip markdown table noise if empty, otherwise flatten nicely
+    // Bullet list block -> split into readable lines
+    const lines = trimmed.split("\n").map((l) => l.trim()).filter(Boolean);
+    if (lines.length > 1 && lines.every((l) => /^[-*+]\s+/.test(l))) {
+      for (const li of lines) {
+        const body = li.replace(/^[-*+]\s+/, "");
+        const parts = splitTextAndImages(body, resolveUrl, 1);
+        for (const part of parts) {
+          if (part.startsWith("[图片]\n")) {
+            paragraphs.push(part);
+          } else {
+            paragraphs.push(`• ${part}`);
+          }
+        }
+      }
+      continue;
+    }
+
+    // Markdown table
     if (lines.every((l) => l.startsWith("|"))) {
       const rows = lines
         .filter((l) => !/^\|[\s:-]+\|$/.test(l.replace(/\|/g, "|").trim()))
@@ -161,16 +283,21 @@ export function parseMarkdownDocument(raw: string, fallbackFilename: string): Pa
       continue;
     }
 
-    // Normal paragraph
-    const joined = cleanInlineMarkdown(lines.join(" "));
-    // Filter out tiny single-line nav/author artifacts like "VP, Distinguished Engineer" only if super short? Keep >= 8 chars
-    if (joined.length >= 6) {
-      paragraphs.push(joined);
+    // Normal paragraph (may contain standalone or inline images)
+    const parts = splitTextAndImages(lines.join(" "), resolveUrl, 6);
+    for (const part of parts) {
+      paragraphs.push(part);
     }
   }
 
   // Detect whether this is a Chinese study note vs English article
-  const cjkCount = (paragraphs.slice(0, 6).join("").match(/[\u4e00-\u9fff]/g) || []).length;
+  const cjkCount = (
+    paragraphs
+      .filter((p) => !p.startsWith("[图片]\n") && !p.startsWith("[代码块]\n"))
+      .slice(0, 6)
+      .join("")
+      .match(/[\u4e00-\u9fff]/g) || []
+  ).length;
   const isNote = /精读笔记|笔记|总结/.test(title) || cjkCount > 120;
 
   if (tags.length === 0) {

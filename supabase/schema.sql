@@ -16,6 +16,7 @@ create table if not exists public.documents (
   paragraphs jsonb not null default '[]'::jsonb,
   summary text,
   study_guide jsonb,
+  meta jsonb not null default '{}'::jsonb,
   sort_order integer not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -245,3 +246,5 @@ create policy custom_skills_select_own on public.custom_skills for select to aut
 create policy custom_skills_insert_own on public.custom_skills for insert to authenticated with check ((select auth.uid()) = user_id);
 create policy custom_skills_update_own on public.custom_skills for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 create policy custom_skills_delete_own on public.custom_skills for delete to authenticated using ((select auth.uid()) = user_id);
+
+-- 用户名注册与登录支持：请额外执行 supabase/migrations/202612250001_username_profiles.sql

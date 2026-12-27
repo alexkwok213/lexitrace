@@ -4,28 +4,56 @@ import React, { useEffect, useState } from "react";
 import {
   X,
   Download,
-  Sparkles,
   Check,
-  Terminal,
-  Globe,
   RefreshCw,
   Loader2,
+  Eye,
+  EyeOff,
   FolderOpen,
+  ChevronDown,
+  ChevronUp,
   Play,
+  Plus,
+  Trash2,
 } from "lucide-react";
-import type { AISettings, EngineMode, KnowledgeState, LocalCLITool } from "@/lib/types";
+import type {
+  AIProviderProfile,
+  AIProfilesStore,
+  AISettings,
+  EngineMode,
+  KnowledgeState,
+  LocalCLITool,
+} from "@/lib/types";
 import type { DetectedCLI } from "@/lib/local-cli";
+import { useConfirm } from "./ConfirmDialog";
+import {
+  AI_PROFILES_CHANGED_EVENT,
+  genProfileId,
+  loadAIProfilesStore,
+  profileToAISettings,
+  removeProfileFromStore,
+  saveAIProfilesStore,
+  suggestProfileName,
+  upsertProfileInStore,
+} from "@/lib/ai-profiles";
 
 interface SettingsModalProps {
   settings: AISettings;
   fullState: KnowledgeState;
   onSaveSettings: (settings: AISettings) => void;
   onClose: () => void;
+  onProfilesChange?: (store: AIProfilesStore) => void | Promise<void>;
+  cloudSyncSignedIn?: boolean;
 }
 
-const PRESETS: { label: string; provider: AISettings["provider"]; baseUrl: string; model: string }[] = [
+const PRESETS: {
+  label: string;
+  provider: AISettings["provider"];
+  baseUrl: string;
+  model: string;
+}[] = [
   {
-    label: "Gemini (官方 API)",
+    label: "Gemini",
     provider: "gemini",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta",
     model: "gemini-2.5-flash",
@@ -42,15 +70,37 @@ const PRESETS: { label: string; provider: AISettings["provider"]; baseUrl: strin
     baseUrl: "https://api.deepseek.com/v1",
     model: "deepseek-chat",
   },
+  {
+    label: "通义千问",
+    provider: "openai-compatible",
+    baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    model: "qwen-plus",
+  },
 ];
+
+function isLocalCliClientHost(): boolean {
+  if (typeof window === "undefined") return false;
+  const h = window.location.hostname;
+  return h === "localhost" || h === "127.0.0.1" || h === "[::1]";
+}
+
+function maskedKey(key: string): string {
+  const k = key.trim();
+  if (!k) return "未填 Key";
+  if (k.length <= 6) return "••••";
+  return `••••${k.slice(-4)}`;
+}
 
 export function SettingsModal({
   settings,
   fullState,
   onSaveSettings,
   onClose,
+  onProfilesChange,
+  cloudSyncSignedIn = false,
 }: SettingsModalProps) {
-  const [draft, setDraft] = useState<AISettings>({
+  const { confirm, confirmDialog } = useConfirm();
+  const [draft, setDraft] = useState<AISettings>(() => ({
     ...settings,
     lookupEngine: settings.lookupEngine || "http-api",
     chatEngine: settings.chatEngine || "http-api",
@@ -59,28 +109,256 @@ export function SettingsModal({
     cliModel: settings.cliModel || "",
     cliAllowWorkspaceRead: Boolean(settings.cliAllowWorkspaceRead),
     cliWorkspaceDir: settings.cliWorkspaceDir || "",
-  });
-  const [activeSection, setActiveSection] = useState<"cli" | "api" | "backup">("cli");
+  }));
+
+  const [profiles, setProfiles] = useState<AIProviderProfile[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [profileName, setProfileName] = useState("");
+  const [inlineSavedText, setInlineSavedText] = useState<string | null>(null);
+
+  const [activeSection, setActiveSection] = useState<"api" | "cli" | "backup">("api");
+  const [cliAvailable, setCliAvailable] = useState<boolean | null>(() => (isLocalCliClientHost() ? null : false));
   const [detectedCLIs, setDetectedCLIs] = useState<DetectedCLI[]>([]);
   const [scanningCLIs, setScanningCLIs] = useState(false);
   const [testingCLI, setTestingCLI] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showKey, setShowKey] = useState(false);
+  const [testingApi, setTestingApi] = useState(false);
+  const [apiTestResult, setApiTestResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [saved, setSaved] = useState(false);
 
+  // Load profiles and keep in sync with cross-component updates
+  useEffect(() => {
+    const initial = loadAIProfilesStore(settings);
+    setProfiles(initial.profiles);
+    setActiveId(initial.activeId);
+    const activeProf =
+      initial.profiles.find((p) => p.id === initial.activeId) || initial.profiles[0] || null;
+    if (activeProf) {
+      setEditingId(activeProf.id);
+      setProfileName(activeProf.name);
+      setDraft((d) => ({
+        ...d,
+        provider: activeProf.provider,
+        baseUrl: activeProf.baseUrl,
+        model: activeProf.model,
+        apiKey: activeProf.apiKey,
+      }));
+    }
+
+    const onChanged = (e: Event) => {
+      const detail = (e as CustomEvent).detail as { activeId: string | null; profiles: AIProviderProfile[] } | undefined;
+      const next = detail && Array.isArray(detail.profiles) ? detail : loadAIProfilesStore(settings);
+      setProfiles(next.profiles);
+      setActiveId(next.activeId);
+    };
+    window.addEventListener(AI_PROFILES_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(AI_PROFILES_CHANGED_EVENT, onChanged);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+
+
+  const cleanDraftSettings = (s: AISettings): AISettings =>
+    cliAvailable === false
+      ? { ...s, lookupEngine: "http-api", chatEngine: "http-api" }
+      : s;
+
+  const notifyProfilesChange = (store: AIProfilesStore) => {
+    if (onProfilesChange) {
+      void Promise.resolve(onProfilesChange(store)).catch(() => undefined);
+    }
+  };
+
+  const activeProfile = profiles.find((p) => p.id === activeId) || null;
+
+  const loadProfileIntoForm = (p: AIProviderProfile) => {
+    setInlineSavedText(null);
+    setApiTestResult(null);
+    setEditingId(p.id);
+    setProfileName(p.name);
+    setDraft((d) => ({
+      ...d,
+      provider: p.provider,
+      baseUrl: p.baseUrl,
+      model: p.model,
+      apiKey: p.apiKey,
+    }));
+  };
+
+  const handleNewProfile = (preset = PRESETS[0]) => {
+    setInlineSavedText(null);
+    setEditingId(null);
+    setProfileName("");
+    setDraft((d) => ({
+      ...d,
+      provider: preset.provider,
+      baseUrl: preset.baseUrl,
+      model: preset.model,
+      apiKey: "",
+      lookupEngine: "http-api",
+      chatEngine: "http-api",
+    }));
+    setApiTestResult(null);
+  };
+
+  const handleActivateProfile = (p: AIProviderProfile) => {
+    const nextStore = { ...loadAIProfilesStore(settings), activeId: p.id };
+    saveAIProfilesStore(nextStore);
+    notifyProfilesChange(nextStore);
+    const nextSettings = cleanDraftSettings(profileToAISettings(p, draft));
+    onSaveSettings(nextSettings);
+    setDraft(nextSettings);
+    setEditingId(p.id);
+    setProfileName(p.name);
+    setInlineSavedText(`已切换到「${p.name}」`);
+  };
+
+  const handleSaveProfileForm = (activate: boolean, closeAfter: boolean) => {
+    if (!draft.baseUrl.trim()) {
+      setApiTestResult({ ok: false, text: "请填写 Base URL" });
+      return;
+    }
+    if (!draft.model.trim()) {
+      setApiTestResult({ ok: false, text: "请填写模型名称" });
+      return;
+    }
+
+    const store = loadAIProfilesStore(settings);
+    const existing = editingId ? store.profiles.find((p) => p.id === editingId) : undefined;
+    const id = existing ? existing.id : genProfileId();
+    const desiredName =
+      profileName.trim() ||
+      existing?.name ||
+      suggestProfileName(draft.provider, draft.baseUrl);
+
+    let candidate: AIProviderProfile = {
+      id,
+      name: desiredName,
+      provider: draft.provider,
+      baseUrl: draft.baseUrl.trim(),
+      model: draft.model.trim(),
+      apiKey: draft.apiKey.trim(),
+      updatedAt: new Date().toISOString(),
+    };
+    const withProfile = upsertProfileInStore(store, candidate);
+    const savedProfile = withProfile.profiles.find((p) => p.id === id) || candidate;
+    candidate = savedProfile;
+
+    // Editing the active profile updates the live config too; "仅保存到列表" keeps a non-active profile inactive.
+    const shouldActivate = activate || store.activeId === id;
+    const nextStore = {
+      ...withProfile,
+      activeId: shouldActivate ? id : store.activeId,
+    };
+    saveAIProfilesStore(nextStore);
+    notifyProfilesChange(nextStore);
+
+    setEditingId(id);
+    setProfileName(candidate.name);
+    setProfiles(nextStore.profiles);
+    setActiveId(nextStore.activeId);
+
+    if (shouldActivate) {
+      const nextSettings = cleanDraftSettings(profileToAISettings(candidate, draft));
+      setDraft(nextSettings);
+      onSaveSettings(nextSettings);
+    }
+
+    if (closeAfter) {
+      setSaved(true);
+      setTimeout(() => {
+        setSaved(false);
+        onClose();
+      }, 400);
+    } else {
+      setInlineSavedText(shouldActivate ? "已保存并生效" : "已存入列表，当前接口未变");
+    }
+  };
+
+  const handleDeleteProfile = async (p: AIProviderProfile) => {
+    const ok = await confirm({
+      title: `删除接口「${p.name}」？`,
+      message: "会从你的接口列表中移除，不影响你的文章与学习记录。",
+      confirmLabel: "删除",
+    });
+    if (!ok) return;
+
+    const store = loadAIProfilesStore(settings);
+    const wasActive = store.activeId === p.id;
+    const nextStore = removeProfileFromStore(store, p.id);
+    saveAIProfilesStore(nextStore);
+    notifyProfilesChange(nextStore);
+    setProfiles(nextStore.profiles);
+    setActiveId(nextStore.activeId);
+
+    if (wasActive) {
+      const nextActive = nextStore.profiles.find((x) => x.id === nextStore.activeId) || null;
+      if (nextActive) {
+        const nextSettings = cleanDraftSettings(profileToAISettings(nextActive, draft));
+        onSaveSettings(nextSettings);
+        setDraft(nextSettings);
+        setEditingId(nextActive.id);
+        setProfileName(nextActive.name);
+        setInlineSavedText(`已删除，并切换到「${nextActive.name}」`);
+      } else {
+        const nextSettings = cleanDraftSettings({ ...draft, apiKey: "" });
+        onSaveSettings(nextSettings);
+        setDraft(nextSettings);
+        setEditingId(null);
+        setProfileName("");
+        setInlineSavedText("已删除最后一个接口配置");
+      }
+    } else if (editingId === p.id) {
+      const fallback = nextStore.profiles.find((x) => x.id === nextStore.activeId) || nextStore.profiles[0];
+      if (fallback) {
+        loadProfileIntoForm(fallback);
+      } else {
+        handleNewProfile();
+      }
+    }
+  };
+
   const scanLocalCLIs = async () => {
+    if (!isLocalCliClientHost()) {
+      setCliAvailable(false);
+      setDetectedCLIs([]);
+      setScanningCLIs(false);
+      return;
+    }
     setScanningCLIs(true);
     try {
       const res = await fetch("/api/cli-status");
       const data = await res.json();
+      const available = Boolean(data.available);
+      setCliAvailable(available);
       if (Array.isArray(data.clis)) setDetectedCLIs(data.clis);
+    } catch {
+      setCliAvailable(false);
     } finally {
       setScanningCLIs(false);
     }
   };
 
   useEffect(() => {
-    scanLocalCLIs();
+    if (isLocalCliClientHost()) {
+      void scanLocalCLIs();
+    }
   }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (document.querySelector('[role="alertdialog"]')) return;
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
 
   const handleTestCLI = async () => {
     setTestingCLI(true);
@@ -99,7 +377,7 @@ export function SettingsModal({
       if (data.ok) {
         setTestResult({
           ok: true,
-          text: `连通成功 (${(data.elapsedMs / 1000).toFixed(1)}s)：${data.reply}`,
+          text: `连接成功（${(data.elapsedMs / 1000).toFixed(1)} 秒）`,
         });
       } else {
         setTestResult({ ok: false, text: data.error || "连接失败" });
@@ -114,17 +392,59 @@ export function SettingsModal({
     }
   };
 
-  const handleSave = () => {
-    onSaveSettings(draft);
+  const handleTestApi = async () => {
+    setTestingApi(true);
+    setApiTestResult(null);
+    setInlineSavedText(null);
+    try {
+      const res = await fetch("/api/ai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "lookup",
+          mode: "word",
+          selectedText: "serendipity",
+          contextSentence: "It was pure serendipity that we met.",
+          settings: { ...draft, lookupEngine: "http-api", chatEngine: "http-api" },
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && !data.usedMock && data.translation) {
+        setApiTestResult({ ok: true, text: "连接成功，API 可正常使用" });
+      } else {
+        setApiTestResult({ ok: false, text: data.error || "连接失败，请检查 Key 与模型名称" });
+      }
+    } catch (err) {
+      setApiTestResult({
+        ok: false,
+        text: err instanceof Error ? err.message : "网络请求失败",
+      });
+    } finally {
+      setTestingApi(false);
+    }
+  };
+
+  const handleBottomSave = () => {
+    if (activeSection === "api") {
+      handleSaveProfileForm(true, true);
+      return;
+    }
+    onSaveSettings(cleanDraftSettings(draft));
     setSaved(true);
     setTimeout(() => {
       setSaved(false);
       onClose();
-    }, 500);
+    }, 400);
   };
 
   const exportJson = () => {
-    const blob = new Blob([JSON.stringify(fullState, null, 2)], { type: "application/json" });
+    const safeState: KnowledgeState = {
+      ...fullState,
+      settings: { ...fullState.settings, apiKey: "" },
+    };
+    const blob = new Blob([JSON.stringify(safeState, null, 2)], {
+      type: "application/json",
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -135,26 +455,27 @@ export function SettingsModal({
 
   const exportMarkdown = () => {
     const lines: string[] = [
-      `# LexiTrace (词迹) 知识库导出 (${new Date().toISOString().slice(0, 10)})`,
+      `# LexiTrace 导出（${new Date().toISOString().slice(0, 10)}）`,
       "",
-      "## 单词本",
-      ...fullState.vocabCards.map((v) => `- **${v.word}** ${v.phonetic || ""} — ${v.meaning}`),
+      "## 单词",
+      ...(fullState.vocabCards.length
+        ? fullState.vocabCards.map((v) => `- **${v.word}** ${v.phonetic || ""} — ${v.meaning}`)
+        : ["（空）"]),
       "",
-      "## 长难句库",
-      ...fullState.highlights
-        .filter((h) => h.type === "sentence")
-        .map(
-          (s) =>
-            `- ${s.selectedText}\n  - 译文：${s.translation || ""}\n  - 解析：${s.grammarNote || ""}`
-        ),
+      "## 句子",
+      ...(fullState.highlights.filter((h) => h.type === "sentence").length
+        ? fullState.highlights
+            .filter((h) => h.type === "sentence")
+            .map(
+              (s) =>
+                `- ${s.selectedText}${s.translation ? `\n  - 译文：${s.translation}` : ""}`
+            )
+        : ["（空）"]),
       "",
-      "## 查词历史",
-      ...(fullState.lookupHistory || []).map(
-        (l) => `- **${l.selectedText}** (${l.pos || ""}) — ${l.translation}`
-      ),
-      "",
-      "## AI 概念库",
-      ...fullState.concepts.map((c) => `- **${c.title}**：${c.summary}`),
+      "## 概念",
+      ...(fullState.concepts.length
+        ? fullState.concepts.map((c) => `- **${c.title}**：${c.summary}`)
+        : ["（空）"]),
     ];
     const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -170,398 +491,518 @@ export function SettingsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl border border-stone-200 overflow-hidden">
-        {/* Header */}
-        <div className="px-5 py-4 border-b border-stone-100 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2 font-semibold text-base text-stone-900">
-            <Sparkles className="w-4 h-4 text-amber-500" />
-            AI 引擎配置（支持本地 CLI 订阅额度 + HTTP API）
-          </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-stone-100 text-stone-400">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Scrollable Content */}
-        <div className="p-5 overflow-y-auto space-y-5 text-sm">
-          {/* Dual-Engine Routing Card */}
-          <div className="rounded-xl bg-stone-50 border border-stone-200/80 p-4 space-y-3">
-            <div className="text-xs font-semibold text-stone-800">
-              分场景引擎路由（可全走本地 CLI 用订阅额度，或划词用极速 API + 伴读用 CLI）
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {/* Right AI Chat / Guide / Summary */}
-              <div className="bg-white rounded-xl border border-stone-200 p-3 space-y-2">
-                <div className="text-xs font-medium text-stone-700">
-                  右侧 AI 伴读 / 双语讲解 / 提炼总结
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    onClick={() => setEngine("chatEngine", "local-cli")}
-                    className={`py-1.5 px-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1 border ${
-                      draft.chatEngine === "local-cli"
-                        ? "bg-stone-900 text-white border-stone-900"
-                        : "bg-stone-50 text-stone-600 border-stone-200"
-                    }`}
-                  >
-                    <Terminal className="w-3.5 h-3.5" /> 本地 CLI
-                  </button>
-                  <button
-                    onClick={() => setEngine("chatEngine", "http-api")}
-                    className={`py-1.5 px-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1 border ${
-                      draft.chatEngine === "http-api"
-                        ? "bg-stone-900 text-white border-stone-900"
-                        : "bg-stone-50 text-stone-600 border-stone-200"
-                    }`}
-                  >
-                    <Globe className="w-3.5 h-3.5" /> HTTP API
-                  </button>
-                </div>
-              </div>
-
-              {/* Selection Lookup */}
-              <div className="bg-white rounded-xl border border-stone-200 p-3 space-y-2">
-                <div className="text-xs font-medium text-stone-700">
-                  划词查词 / 长难句翻译
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    onClick={() => setEngine("lookupEngine", "http-api")}
-                    className={`py-1.5 px-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1 border ${
-                      draft.lookupEngine === "http-api"
-                        ? "bg-stone-900 text-white border-stone-900"
-                        : "bg-stone-50 text-stone-600 border-stone-200"
-                    }`}
-                  >
-                    <Globe className="w-3.5 h-3.5" /> HTTP API (快)
-                  </button>
-                  <button
-                    onClick={() => setEngine("lookupEngine", "local-cli")}
-                    className={`py-1.5 px-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1 border ${
-                      draft.lookupEngine === "local-cli"
-                        ? "bg-stone-900 text-white border-stone-900"
-                        : "bg-stone-50 text-stone-600 border-stone-200"
-                    }`}
-                  >
-                    <Terminal className="w-3.5 h-3.5" /> 本地 CLI
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Section Tabs */}
-          <div className="flex items-center gap-4 border-b border-stone-200">
-            <button
-              onClick={() => setActiveSection("cli")}
-              className={`pb-2.5 text-xs font-semibold relative flex items-center gap-1.5 ${
-                activeSection === "cli" ? "text-stone-950" : "text-stone-400"
-              }`}
-            >
-              <Terminal className="w-3.5 h-3.5" /> 本地 CLI 配置（订阅额度）
-              {activeSection === "cli" && (
-                <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-amber-400 rounded-full" />
-              )}
-            </button>
-            <button
-              onClick={() => setActiveSection("api")}
-              className={`pb-2.5 text-xs font-semibold relative flex items-center gap-1.5 ${
-                activeSection === "api" ? "text-stone-950" : "text-stone-400"
-              }`}
-            >
-              <Globe className="w-3.5 h-3.5" /> HTTP API 配置
-              {activeSection === "api" && (
-                <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-amber-400 rounded-full" />
-              )}
-            </button>
-            <button
-              onClick={() => setActiveSection("backup")}
-              className={`pb-2.5 text-xs font-semibold relative flex items-center gap-1.5 ${
-                activeSection === "backup" ? "text-stone-950" : "text-stone-400"
-              }`}
-            >
-              <Download className="w-3.5 h-3.5" /> 导出与备份
-              {activeSection === "backup" && (
-                <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-amber-400 rounded-full" />
-              )}
+    <>
+      <div
+        className="fixed inset-0 z-50 apple-modal-backdrop flex items-center justify-center p-3 sm:p-4"
+        onMouseDown={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+      >
+        <div className="apple-modal w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+          <div className="px-6 pt-5 pb-4 flex items-center justify-between shrink-0">
+            <h2 className="text-[17px] font-semibold text-[#1d1d1f]">设置</h2>
+            <button onClick={onClose} className="apple-icon-btn" aria-label="关闭设置">
+              <X className="w-4 h-4" />
             </button>
           </div>
 
-          {/* Tab 1: Local CLI */}
-          {activeSection === "cli" && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-stone-500">
-                  自动检测你 Mac 上已安装的本地 AI CLI（直接复用已登录订阅额度）：
-                </span>
-                <button
-                  onClick={scanLocalCLIs}
-                  disabled={scanningCLIs}
-                  className="inline-flex items-center gap-1 text-xs text-stone-600 hover:text-stone-900"
-                >
-                  <RefreshCw className={`w-3 h-3 ${scanningCLIs ? "animate-spin" : ""}`} />
-                  重新扫描
+          <div className="px-6 pb-3 shrink-0">
+            <div
+              className="apple-segmented w-full grid"
+              style={{ gridTemplateColumns: cliAvailable === false ? "1fr 1fr" : "1fr 1fr 1fr" }}
+            >
+              <button data-active={activeSection === "api"} onClick={() => setActiveSection("api")}>
+                AI 服务
+              </button>
+              {cliAvailable !== false && (
+                <button data-active={activeSection === "cli"} onClick={() => setActiveSection("cli")}>
+                  本地 CLI
                 </button>
-              </div>
+              )}
+              <button data-active={activeSection === "backup"} onClick={() => setActiveSection("backup")}>
+                导出备份
+              </button>
+            </div>
+          </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {detectedCLIs.map((cli) => {
-                  const selected = draft.cliTool === cli.tool;
-                  return (
+          <div className="px-6 pb-5 pt-2 overflow-y-auto flex-1 text-[13px] space-y-5">
+            {activeSection === "api" && (
+              <div className="space-y-5">
+                {/* Saved profiles */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[12px] font-medium text-[#6e6e73]">
+                      我的接口{profiles.length > 0 ? `（${profiles.length}）` : ""}
+                    </span>
                     <button
-                      key={cli.tool}
-                      onClick={() => setDraft((d) => ({ ...d, cliTool: cli.tool }))}
-                      className={`text-left p-3 rounded-xl border transition-all ${
-                        selected
-                          ? "border-stone-900 bg-stone-900/5 ring-1 ring-stone-900"
-                          : "border-stone-200 hover:border-stone-300 bg-white"
-                      }`}
+                      type="button"
+                      onClick={() => handleNewProfile()}
+                      className="apple-btn !py-1 !px-2.5 !text-[12px]"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-xs text-stone-900">{cli.label}</span>
-                        <span
-                          className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${
-                            cli.installed
-                              ? "bg-emerald-100 text-emerald-800"
-                              : "bg-stone-100 text-stone-500"
-                          }`}
-                        >
-                          {cli.installed ? "已安装" : "未检测到"}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-stone-500 mt-1 truncate">
-                        {cli.installed
-                          ? cli.version || cli.resolvedPath
-                          : `安装：${cli.installHint}`}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Custom command & optional model */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-medium text-stone-700">
-                    可选：指定 CLI 模型（留空用默认订阅模型）
-                  </label>
-                  <input
-                    value={draft.cliModel || ""}
-                    onChange={(e) => setDraft({ ...draft, cliModel: e.target.value })}
-                    placeholder="例如 sonnet / haiku / o3 / gemini-2.5-pro"
-                    className="mt-1 w-full rounded-xl border border-stone-200 px-3 py-2 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-medium text-stone-700">
-                    可选：自定义命令路径（或切换到自定义模式）
-                  </label>
-                  <div className="flex gap-1.5 mt-1">
-                    <input
-                      value={draft.cliCustomCommand || ""}
-                      onChange={(e) => setDraft({ ...draft, cliCustomCommand: e.target.value })}
-                      placeholder="留空自动查找，或填绝对路径"
-                      className="flex-1 rounded-xl border border-stone-200 px-3 py-2 text-xs"
-                    />
-                    <button
-                      onClick={() =>
-                        setDraft((d) => ({
-                          ...d,
-                          cliTool: d.cliTool === "custom" ? "claude" : ("custom" as LocalCLITool),
-                        }))
-                      }
-                      className={`px-2.5 rounded-xl border text-[11px] font-medium shrink-0 ${
-                        draft.cliTool === "custom"
-                          ? "bg-stone-900 text-white border-stone-900"
-                          : "bg-stone-50 text-stone-600 border-stone-200"
-                      }`}
-                    >
-                      自定义
+                      <Plus className="w-3 h-3" /> 新建接口
                     </button>
                   </div>
+
+                  {profiles.length > 0 ? (
+                    <div className="space-y-2">
+                      {profiles.map((p) => {
+                        const isActive = p.id === activeId;
+                        const isEditing = p.id === editingId;
+                        return (
+                          <div
+                            key={p.id}
+                            className={`flex items-center justify-between gap-3 p-3 rounded-2xl border transition-colors ${
+                              isEditing
+                                ? "border-[#0071E3]/45 bg-[#0071E3]/[0.03]"
+                                : "border-black/[0.08] bg-white hover:border-black/15"
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => loadProfileIntoForm(p)}
+                              className="flex-1 min-w-0 text-left"
+                            >
+                              <div className="flex items-center gap-2">
+                                <span className="text-[13px] font-medium text-[#1d1d1f] truncate">
+                                  {p.name}
+                                </span>
+                                {isActive && (
+                                  <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-[#0071E3]/10 text-[#0071E3] text-[10.5px] font-medium">
+                                    使用中
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11.5px] text-[#6e6e73] truncate mt-0.5">
+                                {p.model} · {maskedKey(p.apiKey)}
+                              </div>
+                            </button>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              {!isActive && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleActivateProfile(p)}
+                                  className="apple-btn !py-1 !px-2.5 !text-[11.5px]"
+                                >
+                                  启用
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteProfile(p)}
+                                className="apple-icon-btn !w-7 !h-7 text-[#86868b] hover:text-red-500"
+                                aria-label={`删除接口 ${p.name}`}
+                                title="删除此接口"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="p-3.5 rounded-2xl bg-[#F5F5F7] text-[12px] text-[#6e6e73] leading-relaxed">
+                      还没有保存的接口。可以在下方填写并保存多套配置（如 Gemini、DeepSeek、中转站），之后随时一键切换。
+                    </div>
+                  )}
+                </div>
+
+                {/* Editor for selected / new profile */}
+                <div className="pt-1 space-y-4 border-t border-black/[0.06]">
+                  <div className="pt-3 flex items-center justify-between">
+                    <span className="text-[13px] font-semibold text-[#1d1d1f]">
+                      {editingId && profiles.some((p) => p.id === editingId)
+                        ? "编辑当前选中的接口"
+                        : "新建接口配置"}
+                    </span>
+                    {editingId && profiles.some((p) => p.id === editingId) && (
+                      <button
+                        type="button"
+                        onClick={() => handleNewProfile()}
+                        className="text-[12px] text-[#0071E3] hover:underline"
+                      >
+                        改为新建
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[12px] font-medium text-[#3a3a3e] block mb-1.5">配置名称</label>
+                      <input
+                        value={profileName}
+                        onChange={(e) => setProfileName(e.target.value)}
+                        placeholder={suggestProfileName(draft.provider, draft.baseUrl)}
+                        maxLength={36}
+                        className="apple-input"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[12px] font-medium text-[#3a3a3e] block mb-1.5">接口格式</label>
+                      <select
+                        value={draft.provider}
+                        onChange={(e) =>
+                          setDraft({ ...draft, provider: e.target.value as AISettings["provider"] })
+                        }
+                        className="apple-input"
+                      >
+                        <option value="openai-compatible">OpenAI 兼容接口</option>
+                        <option value="gemini">Google Gemini 原生接口</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-[12px] font-medium text-[#6e6e73] mb-2 block">快速预设</label>
+                    <div className="flex flex-wrap gap-2">
+                      {PRESETS.map((p) => {
+                        const isActive =
+                          draft.provider === p.provider && draft.baseUrl === p.baseUrl;
+                        return (
+                          <button
+                            key={p.label}
+                            type="button"
+                            onClick={() =>
+                              setDraft((d) => ({
+                                ...d,
+                                provider: p.provider,
+                                baseUrl: p.baseUrl,
+                                model: p.model,
+                                lookupEngine: "http-api",
+                                chatEngine: "http-api",
+                              }))
+                            }
+                            className={`px-3 py-1.5 rounded-full text-[12px] font-medium transition-colors ${
+                              isActive
+                                ? "bg-[#0071E3]/12 text-[#0071E3]"
+                                : "bg-[#F2F2F5] text-[#3a3a3e] hover:bg-[#E8E8ED]"
+                            }`}
+                          >
+                            {p.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-[12px] font-medium text-[#3a3a3e] block mb-1.5">API Key</label>
+                    <div className="relative">
+                      <input
+                        type={showKey ? "text" : "password"}
+                        value={draft.apiKey}
+                        onChange={(e) => setDraft({ ...draft, apiKey: e.target.value })}
+                        placeholder="粘贴此接口对应的 API Key"
+                        autoComplete="off"
+                        className="apple-input !pr-10"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowKey((v) => !v)}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 apple-icon-btn !w-7 !h-7"
+                        aria-label={showKey ? "隐藏密钥" : "显示密钥"}
+                      >
+                        {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                    <p className="text-[11.5px] text-[#86868b] mt-1.5">
+                      {cloudSyncSignedIn
+                        ? "已登录：接口档案与 Key 会同步到你的账号，换域名或换设备登录后自动恢复，仅你的账号可读写。"
+                        : "未登录：接口档案与 Key 仅保存在当前浏览器，不会上传到云端。登录后可随账号同步。"}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[12px] font-medium text-[#3a3a3e] block mb-1.5">Base URL</label>
+                      <input
+                        value={draft.baseUrl}
+                        onChange={(e) => setDraft({ ...draft, baseUrl: e.target.value })}
+                        placeholder="https://..."
+                        className="apple-input"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[12px] font-medium text-[#3a3a3e] block mb-1.5">模型</label>
+                      <input
+                        value={draft.model}
+                        onChange={(e) => setDraft({ ...draft, model: e.target.value })}
+                        placeholder="模型名称"
+                        className="apple-input"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleTestApi}
+                      disabled={testingApi || !draft.apiKey.trim()}
+                      className="apple-btn"
+                    >
+                      {testingApi && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      测试连接
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSaveProfileForm(false, false)}
+                      className="apple-btn"
+                    >
+                      仅保存到列表
+                    </button>
+                    {apiTestResult && (
+                      <span
+                        className={`text-[12px] ${
+                          apiTestResult.ok ? "text-[#0071E3]" : "text-red-500"
+                        }`}
+                      >
+                        {apiTestResult.text}
+                      </span>
+                    )}
+                    {inlineSavedText && !apiTestResult && (
+                      <span className="text-[12px] text-[#0071E3]">{inlineSavedText}</span>
+                    )}
+                  </div>
+
+                  {cliAvailable !== false && (
+                    <div className="pt-2 border-t border-black/[0.06]">
+                      <button
+                        type="button"
+                        onClick={() => setShowAdvanced((v) => !v)}
+                        className="flex items-center justify-between w-full text-[12.5px] font-medium text-[#3a3a3e] py-1"
+                      >
+                        <span>分别设置调用方式</span>
+                        {showAdvanced ? (
+                          <ChevronUp className="w-4 h-4 text-[#86868b]" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4 text-[#86868b]" />
+                        )}
+                      </button>
+                      {showAdvanced && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3">
+                          <div className="rounded-xl bg-[#F5F5F7] p-3 space-y-2">
+                            <div className="text-[12px] text-[#3a3a3e] font-medium">伴读与讲解</div>
+                            <div className="apple-segmented w-full">
+                              <button
+                                type="button"
+                                className="flex-1"
+                                data-active={(draft.chatEngine || "http-api") === "http-api"}
+                                onClick={() => setEngine("chatEngine", "http-api")}
+                              >
+                                API
+                              </button>
+                              <button
+                                type="button"
+                                className="flex-1"
+                                data-active={draft.chatEngine === "local-cli"}
+                                onClick={() => setEngine("chatEngine", "local-cli")}
+                              >
+                                本地 CLI
+                              </button>
+                            </div>
+                          </div>
+                          <div className="rounded-xl bg-[#F5F5F7] p-3 space-y-2">
+                            <div className="text-[12px] text-[#3a3a3e] font-medium">划词查词</div>
+                            <div className="apple-segmented w-full">
+                              <button
+                                type="button"
+                                className="flex-1"
+                                data-active={(draft.lookupEngine || "http-api") === "http-api"}
+                                onClick={() => setEngine("lookupEngine", "http-api")}
+                              >
+                                API
+                              </button>
+                              <button
+                                type="button"
+                                className="flex-1"
+                                data-active={draft.lookupEngine === "local-cli"}
+                                onClick={() => setEngine("lookupEngine", "local-cli")}
+                              >
+                                本地 CLI
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
+            )}
 
-              {/* Workspace Read Permission for Agentic Companion */}
-              <div className="rounded-xl border border-stone-200 p-3.5 space-y-2 bg-stone-50/50">
-                <label className="flex items-center gap-2 text-xs font-medium text-stone-800 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(draft.cliAllowWorkspaceRead)}
-                    onChange={(e) =>
-                      setDraft({ ...draft, cliAllowWorkspaceRead: e.target.checked })
-                    }
-                    className="rounded border-stone-300"
-                  />
-                  允许伴读 CLI 只读访问本地学习目录（可跨文章读取其他 Markdown / PDF 联合解答）
-                </label>
-                {draft.cliAllowWorkspaceRead && (
-                  <div className="flex items-center gap-2 pl-5">
-                    <FolderOpen className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                    <input
-                      value={draft.cliWorkspaceDir || ""}
-                      onChange={(e) => setDraft({ ...draft, cliWorkspaceDir: e.target.value })}
-                      className="flex-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs"
-                    />
+            {activeSection === "cli" && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[12px] text-[#6e6e73]">
+                    调用这台电脑上已登录的 AI 命令行工具，仅在本地运行版可用。
+                  </p>
+                  <button onClick={scanLocalCLIs} disabled={scanningCLIs} className="apple-btn !py-1 !px-3 !text-[11.5px] shrink-0">
+                    <RefreshCw className={`w-3 h-3 ${scanningCLIs ? "animate-spin" : ""}`} />
+                    扫描
+                  </button>
+                </div>
+
+                {cliAvailable === false && (
+                  <div className="rounded-xl bg-[#F5F5F7] p-3.5 text-[12.5px] text-[#3a3a3e] space-y-2">
+                    <p>当前是网页部署环境，无法调用你电脑上的本地 CLI。</p>
+                    {(draft.chatEngine === "local-cli" || draft.lookupEngine === "local-cli") && (
+                      <button
+                        onClick={() =>
+                          setDraft((d) => ({ ...d, chatEngine: "http-api", lookupEngine: "http-api" }))
+                        }
+                        className="apple-btn-primary !py-1.5 !text-[12px]"
+                      >
+                        切换回 API 调用
+                      </button>
+                    )}
                   </div>
                 )}
-              </div>
 
-              {/* Live Test Button */}
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  onClick={handleTestCLI}
-                  disabled={testingCLI}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-medium disabled:opacity-60"
-                >
-                  {testingCLI ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                  )}
-                  测试当前 CLI ({draft.cliTool}) 连通性
-                </button>
-                <span className="text-[11px] text-stone-400">
-                  会发送一句极短测试消息，确认本机已登录并可正常响应
-                </span>
-              </div>
+                {cliAvailable !== false && (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {detectedCLIs.map((cli) => {
+                        const selected = draft.cliTool === cli.tool;
+                        return (
+                          <button
+                            key={cli.tool}
+                            onClick={() => setDraft((d) => ({ ...d, cliTool: cli.tool }))}
+                            className={`text-left p-3 rounded-xl border transition-all ${
+                              selected
+                                ? "border-[#0071E3] bg-[#0071E3]/[0.04]"
+                                : "border-black/10 hover:border-black/20 bg-white"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-medium text-[12.5px] text-[#1d1d1f]">{cli.label}</span>
+                              <span className="text-[11px] text-[#86868b]">
+                                {cli.installed ? "已安装" : "未检测到"}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-[#86868b] mt-1 truncate">
+                              {cli.installed ? cli.version || cli.resolvedPath : cli.installHint}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
 
-              {testResult && (
-                <div
-                  className={`p-3 rounded-xl text-xs leading-relaxed ${
-                    testResult.ok
-                      ? "bg-emerald-50 border border-emerald-200 text-emerald-900"
-                      : "bg-red-50 border border-red-200 text-red-800"
-                  }`}
-                >
-                  {testResult.text}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-[12px] font-medium text-[#3a3a3e]">模型（可选）</label>
+                        <input
+                          value={draft.cliModel || ""}
+                          onChange={(e) => setDraft({ ...draft, cliModel: e.target.value })}
+                          placeholder="留空使用默认模型"
+                          className="apple-input mt-1.5"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[12px] font-medium text-[#3a3a3e]">自定义命令（可选）</label>
+                        <input
+                          value={draft.cliCustomCommand || ""}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              cliCustomCommand: e.target.value,
+                              cliTool: e.target.value.trim() ? ("custom" as LocalCLITool) : draft.cliTool,
+                            })
+                          }
+                          placeholder="留空自动检测"
+                          className="apple-input mt-1.5"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl bg-[#F5F5F7] p-3.5 space-y-2">
+                      <label className="flex items-center gap-2 text-[12.5px] text-[#3a3a3e] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(draft.cliAllowWorkspaceRead)}
+                          onChange={(e) =>
+                            setDraft({ ...draft, cliAllowWorkspaceRead: e.target.checked })
+                          }
+                          className="accent-[#0071E3]"
+                        />
+                        允许 CLI 只读访问本地学习文件夹
+                      </label>
+                      {draft.cliAllowWorkspaceRead && (
+                        <div className="flex items-center gap-2 pl-5">
+                          <FolderOpen className="w-3.5 h-3.5 text-[#86868b] shrink-0" />
+                          <input
+                            value={draft.cliWorkspaceDir || ""}
+                            onChange={(e) =>
+                              setDraft({ ...draft, cliWorkspaceDir: e.target.value })
+                            }
+                            className="apple-input !py-1.5"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button onClick={handleTestCLI} disabled={testingCLI} className="apple-btn">
+                        {testingCLI ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Play className="w-3 h-3 fill-current" />
+                        )}
+                        测试 CLI
+                      </button>
+                      {testResult && (
+                        <span
+                          className={`text-[12px] ${testResult.ok ? "text-[#0071E3]" : "text-red-500"}`}
+                        >
+                          {testResult.text}
+                        </span>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {activeSection === "backup" && (
+              <div className="space-y-4">
+                <p className="text-[12.5px] text-[#6e6e73] leading-relaxed">
+                  导出学习笔记为 Markdown，或备份完整数据为 JSON。备份文件不会包含你的 API Key。
+                </p>
+                <div className="flex flex-wrap gap-2.5">
+                  <button onClick={exportMarkdown} className="apple-btn">
+                    <Download className="w-3.5 h-3.5" /> 导出 Markdown
+                  </button>
+                  <button onClick={exportJson} className="apple-btn">
+                    <Download className="w-3.5 h-3.5" /> 导出 JSON 备份
+                  </button>
                 </div>
-              )}
+              </div>
+            )}
+          </div>
+
+          <div className="px-6 py-4 border-t border-black/[0.06] flex items-center justify-between shrink-0 bg-white">
+            <span className="text-[11.5px] text-[#86868b] truncate mr-3">
+              {activeProfile
+                ? `当前使用：${activeProfile.name}`
+                : draft.apiKey.trim()
+                ? "当前使用：自定义 API"
+                : draft.chatEngine === "local-cli" && cliAvailable
+                ? "使用本地命令行工具"
+                : "未配置 API Key · 离线词典可用"}
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button onClick={onClose} className="apple-btn">
+                取消
+              </button>
+              <button onClick={handleBottomSave} className="apple-btn-primary">
+                {saved && <Check className="w-3.5 h-3.5" />}
+                {saved ? "已保存" : activeSection === "api" ? "保存并使用" : "保存"}
+              </button>
             </div>
-          )}
-
-          {/* Tab 2: HTTP API */}
-          {activeSection === "api" && (
-            <div className="space-y-4">
-              <div>
-                <div className="text-xs font-medium text-stone-500 mb-2">
-                  快速预设（支持任意 OpenAI 兼容中转站）
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {PRESETS.map((p) => (
-                    <button
-                      key={p.label}
-                      onClick={() =>
-                        setDraft((d) => ({
-                          ...d,
-                          provider: p.provider,
-                          baseUrl: p.baseUrl,
-                          model: p.model,
-                        }))
-                      }
-                      className="px-3 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-xs font-medium text-stone-800"
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-3">
-                <div>
-                  <label className="text-xs font-medium text-stone-700">接口格式</label>
-                  <select
-                    value={draft.provider}
-                    onChange={(e) =>
-                      setDraft({ ...draft, provider: e.target.value as AISettings["provider"] })
-                    }
-                    className="mt-1 w-full rounded-xl border border-stone-200 px-3 py-2 text-xs"
-                  >
-                    <option value="openai-compatible">
-                      OpenAI 兼容格式 (OpenAI / DeepSeek / 中转站)
-                    </option>
-                    <option value="gemini">Google Gemini 原生格式</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-xs font-medium text-stone-700">API Key</label>
-                  <input
-                    type="password"
-                    value={draft.apiKey}
-                    onChange={(e) => setDraft({ ...draft, apiKey: e.target.value })}
-                    placeholder="sk-... 或 AIza..."
-                    className="mt-1 w-full rounded-xl border border-stone-200 px-3 py-2 text-xs"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs font-medium text-stone-700">Base URL</label>
-                    <input
-                      value={draft.baseUrl}
-                      onChange={(e) => setDraft({ ...draft, baseUrl: e.target.value })}
-                      className="mt-1 w-full rounded-xl border border-stone-200 px-3 py-2 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium text-stone-700">模型名称</label>
-                    <input
-                      value={draft.model}
-                      onChange={(e) => setDraft({ ...draft, model: e.target.value })}
-                      className="mt-1 w-full rounded-xl border border-stone-200 px-3 py-2 text-xs"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Tab 3: Backup */}
-          {activeSection === "backup" && (
-            <div className="space-y-3">
-              <p className="text-xs text-stone-500 leading-relaxed">
-                登录 Supabase 后，知识库内容会实时同步至云端（按账号 RLS 隔离）；未登录时保存在本地{" "}
-                <code>data/knowledge-db.json</code>。AI API Key 与本地 CLI 配置始终仅保留在当前设备的{" "}
-                <code>data/local-settings.json</code>。你也可以随时导出 Markdown 或全量 JSON。
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  onClick={exportMarkdown}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-200 text-xs font-medium hover:bg-stone-50"
-                >
-                  <Download className="w-3.5 h-3.5" /> 导出 Markdown 笔记（含查词历史）
-                </button>
-                <button
-                  onClick={exportJson}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-stone-200 text-xs font-medium hover:bg-stone-50"
-                >
-                  <Download className="w-3.5 h-3.5" /> 导出全量 JSON 备份
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Footer */}
-        <div className="px-5 py-3.5 border-t border-stone-100 flex justify-end gap-2 shrink-0 bg-stone-50/50">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 rounded-xl border border-stone-200 bg-white text-xs font-medium text-stone-600"
-          >
-            关闭
-          </button>
-          <button
-            onClick={handleSave}
-            className="px-4 py-2 rounded-xl bg-stone-900 text-white text-xs font-medium hover:bg-stone-800 inline-flex items-center gap-1.5"
-          >
-            {saved && <Check className="w-3.5 h-3.5 text-emerald-400" />}
-            {saved ? "已保存" : "保存配置"}
-          </button>
+          </div>
         </div>
       </div>
-    </div>
+      {confirmDialog}
+    </>
   );
 }

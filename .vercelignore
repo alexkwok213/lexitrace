@@ -1,0 +1,17 @@
+# Never ship local user databases, settings, or environment files to Vercel
+/data/
+/.env
+/.env.*
+!/.env.example
+
+# Development-only tooling and extension source (not needed at runtime; root-anchored so src/lib/supabase is never excluded)
+/tests/
+/chrome-extension/
+/supabase/
+/.workbuddy/
+
+/build/
+/deploy/
+/.next/
+/.open-next/
+/.wrangler/

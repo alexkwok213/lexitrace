@@ -1,14 +1,25 @@
 "use client";
 
-import React, { useState } from "react";
-import { Eye, EyeOff, Sparkles, Loader2, Lightbulb, Plus } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Eye,
+  EyeOff,
+  Sparkles,
+  Loader2,
+  Lightbulb,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
 import type { AISettings, ConceptCard, CornellNote, DocumentItem } from "@/lib/types";
 
+import { useConfirm } from "./ConfirmDialog";
 interface ConceptsViewProps {
   concepts: ConceptCard[];
   documents: DocumentItem[];
   onOpenWord: (lemma: string) => void;
   onAddConcept: (concept: ConceptCard) => void;
+  onDeleteConcept?: (id: string) => void;
 }
 
 export function ConceptsView({
@@ -16,19 +27,39 @@ export function ConceptsView({
   documents,
   onOpenWord,
   onAddConcept,
+  onDeleteConcept,
 }: ConceptsViewProps) {
+  const { confirm, confirmDialog } = useConfirm();
   const [adding, setAdding] = useState(false);
+  const [query, setQuery] = useState("");
   const [title, setTitle] = useState("");
   const [englishTerm, setEnglishTerm] = useState("");
   const [summary, setSummary] = useState("");
   const [example, setExample] = useState("");
 
-  const docMap = new Map(documents.map((d) => [d.id, d]));
+  const docMap = useMemo(
+    () => new Map(documents.map((d) => [d.id, d])),
+    [documents]
+  );
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return concepts
+      .filter((c) => {
+        if (!q) return true;
+        return (
+          c.title.toLowerCase().includes(q) ||
+          (c.englishTerm || "").toLowerCase().includes(q) ||
+          c.summary.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [concepts, query]);
 
   const handleSave = () => {
     if (!title.trim() || !summary.trim()) return;
     onAddConcept({
-      id: `concept-${Date.now()}`,
+      id: `concept-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       title: title.trim(),
       englishTerm: englishTerm.trim() || undefined,
       summary: summary.trim(),
@@ -44,112 +75,154 @@ export function ConceptsView({
   };
 
   return (
-    <div className="flex-1 overflow-y-auto px-6 md:px-10 py-8">
+    <div className="flex-1 overflow-y-auto bg-[#F5F5F7] px-4 sm:px-8 py-6 sm:py-9 h-full">
       <div className="max-w-5xl mx-auto">
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
           <div>
-            <h1 className="text-2xl font-bold text-stone-900">AI 概念库 ({concepts.length})</h1>
-            <p className="text-sm text-stone-500 mt-1">
-              阅读文章或与 AI 伴读后沉淀下来的核心技术概念，自动关联单词卡
-            </p>
+            <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-[#1d1d1f]">概念</h1>
+            <p className="text-[13px] text-[#6e6e73] mt-1">{concepts.length} 个已保存概念</p>
           </div>
-          <button
-            onClick={() => setAdding((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-stone-900 text-white text-xs font-medium hover:bg-stone-800"
-          >
-            <Plus className="w-4 h-4" /> 手动新增概念
-          </button>
+          <div className="flex items-center gap-2.5 w-full sm:w-auto">
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="搜索概念…"
+              className="apple-input !rounded-full sm:!w-52"
+            />
+            <button onClick={() => setAdding(true)} className="apple-btn-primary shrink-0">
+              <Plus className="w-3.5 h-3.5" /> 新建
+            </button>
+          </div>
         </div>
 
         {adding && (
-          <div className="bg-white rounded-2xl border border-stone-200 p-5 mb-6 space-y-3">
+          <div className="apple-surface p-5 mb-6 space-y-3 shadow-sm">
+            <div className="flex items-center justify-between">
+              <h3 className="text-[14px] font-semibold text-[#1d1d1f]">新建概念</h3>
+              <button onClick={() => setAdding(false)} className="apple-icon-btn !w-7 !h-7">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <input
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="概念名称（如：Context Compaction 上下文压缩）"
-                className="rounded-xl border border-stone-200 px-3 py-2 text-sm"
+                placeholder="概念名称"
+                className="apple-input"
               />
               <input
                 value={englishTerm}
                 onChange={(e) => setEnglishTerm(e.target.value)}
                 placeholder="英文术语（可选）"
-                className="rounded-xl border border-stone-200 px-3 py-2 text-sm"
+                className="apple-input"
               />
             </div>
             <textarea
               rows={2}
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
-              placeholder="一句话核心解释..."
-              className="w-full rounded-xl border border-stone-200 px-3 py-2 text-sm"
+              placeholder="用一两句话说清核心意思"
+              className="apple-input"
             />
             <input
               value={example}
               onChange={(e) => setExample(e.target.value)}
-              placeholder="工程示例（可选）"
-              className="w-full rounded-xl border border-stone-200 px-3 py-2 text-sm"
+              placeholder="例子（可选）"
+              className="apple-input"
             />
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => setAdding(false)}
-                className="px-3 py-1.5 rounded-lg border text-xs"
-              >
+            <div className="flex justify-end gap-2 pt-1">
+              <button onClick={() => setAdding(false)} className="apple-btn">
                 取消
               </button>
               <button
                 onClick={handleSave}
-                className="px-3 py-1.5 rounded-lg bg-stone-900 text-white text-xs"
+                disabled={!title.trim() || !summary.trim()}
+                className="apple-btn-primary"
               >
-                保存概念
+                保存
               </button>
             </div>
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {concepts.map((c) => {
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          {filtered.map((c) => {
             const doc = c.documentId ? docMap.get(c.documentId) : undefined;
             return (
-              <div
-                key={c.id}
-                className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-1.5 text-amber-600 text-xs font-medium mb-1">
-                      <Lightbulb className="w-3.5 h-3.5" />
-                      {c.englishTerm || "AI Concept"}
-                    </div>
-                    <h3 className="font-semibold text-base text-stone-900">{c.title}</h3>
+              <article key={c.id} className="apple-surface p-5 space-y-3 group flex flex-col">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    {c.englishTerm && (
+                      <div className="text-[12px] text-[#0071E3] font-medium mb-0.5 truncate">
+                        {c.englishTerm}
+                      </div>
+                    )}
+                    <h3 className="font-semibold text-[15px] text-[#1d1d1f] leading-snug">
+                      {c.title}
+                    </h3>
                   </div>
+                  {onDeleteConcept && (
+                    <button
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: "删除这张概念卡？",
+                          message: `「${c.title}」将从概念库中移除。`,
+                          confirmLabel: "删除",
+                        });
+                        if (ok) onDeleteConcept(c.id);
+                      }}
+                      className="apple-icon-btn !w-7 !h-7 opacity-0 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100 focus:opacity-100 hover:!text-red-500 shrink-0"
+                      title="删除概念"
+                      aria-label="删除概念"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
-                <p className="text-sm text-stone-700 leading-relaxed">{c.summary}</p>
+                <p className="text-[13.5px] text-[#3a3a3e] leading-relaxed flex-1">{c.summary}</p>
                 {c.example && (
-                  <div className="p-3 rounded-xl bg-stone-50 text-xs text-stone-600 leading-relaxed">
-                    <strong className="text-stone-800">示例：</strong>
+                  <div className="p-3 rounded-xl bg-[#F5F5F7] text-[12.5px] text-[#6e6e73] leading-relaxed">
                     {c.example}
                   </div>
                 )}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <div className="flex flex-wrap gap-1.5">
                     {c.relatedWords.map((w) => (
                       <button
                         key={w}
                         onClick={() => onOpenWord(w)}
-                        className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-900 text-xs hover:bg-amber-100"
+                        className="apple-pill-tag hover:bg-[#0071E3]/10 hover:text-[#0071E3]"
                       >
                         {w}
                       </button>
                     ))}
                   </div>
-                  {doc && <span className="text-[11px] text-stone-400 truncate max-w-[200px]">源自《{doc.title}》</span>}
+                  {doc && (
+                    <span className="text-[11px] text-[#98989f] truncate max-w-[220px]">
+                      出自《{doc.title}》
+                    </span>
+                  )}
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>
+
+        {filtered.length === 0 && (
+          <div className="apple-surface p-12 text-center space-y-3">
+            <Lightbulb className="w-7 h-7 text-[#c7c7cc] mx-auto" />
+            <p className="text-[14px] text-[#6e6e73]">
+              {query ? "没有匹配的概念" : "还没有保存的概念"}
+            </p>
+            {!query && (
+              <p className="text-[12px] text-[#98989f]">
+                阅读时手动新建，或在伴读中提炼保存。
+              </p>
+            )}
+          </div>
+        )}
       </div>
+      {confirmDialog}
     </div>
   );
 }
@@ -159,6 +232,7 @@ interface CornellNotesViewProps {
   cornellNotes: CornellNote[];
   settings: AISettings;
   onSaveCornell: (note: CornellNote) => void;
+  onOpenSettings?: () => void;
 }
 
 export function CornellNotesView({
@@ -166,26 +240,89 @@ export function CornellNotesView({
   cornellNotes,
   settings,
   onSaveCornell,
+  onOpenSettings,
 }: CornellNotesViewProps) {
   const [selectedDocId, setSelectedDocId] = useState(documents[0]?.id || "");
   const [hideAnswers, setHideAnswers] = useState(false);
+  const [revealedKeys, setRevealedKeys] = useState<Set<number>>(new Set());
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [needsAI, setNeedsAI] = useState(false);
   const [loadingFeedback, setLoadingFeedback] = useState(false);
 
   const doc = documents.find((d) => d.id === selectedDocId) || documents[0];
-  const note: CornellNote = cornellNotes.find((n) => n.documentId === doc?.id) || {
-    id: `cn-${doc?.id || "empty"}`,
-    documentId: doc?.id || "",
-    cues: [],
-    summary: doc?.summary || "",
-    retelling: "",
-    updatedAt: new Date().toISOString(),
+
+  const storedNote = cornellNotes.find((n) => n.documentId === doc?.id);
+  const serverSummary = storedNote?.summary ?? doc?.summary ?? "";
+  const serverRetelling = storedNote?.retelling ?? "";
+
+  const [summaryDraft, setSummaryDraft] = useState(serverSummary);
+  const [retellingDraft, setRetellingDraft] = useState(serverRetelling);
+  const lastSavedRef = useRef({ docId: doc?.id, summary: serverSummary, retelling: serverRetelling });
+
+  useEffect(() => {
+    if (!doc) return;
+    lastSavedRef.current = {
+      docId: doc.id,
+      summary: serverSummary,
+      retelling: serverRetelling,
+    };
+    setSummaryDraft(serverSummary);
+    setRetellingDraft(serverRetelling);
+    setFeedback(null);
+    setErrorMsg(null);
+    setNeedsAI(false);
+    setRevealedKeys(new Set());
+    // Reset only when switching documents; blur/flush saves edits back into state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc?.id]);
+
+  const buildNote = (summary: string, retelling: string): CornellNote | null => {
+    if (!doc) return null;
+    return {
+      id: storedNote?.id || `cn-${doc.id}`,
+      documentId: doc.id,
+      cues: storedNote?.cues || [],
+      summary,
+      retelling,
+      updatedAt: new Date().toISOString(),
+    };
   };
 
+  useEffect(() => {
+    if (!doc) return;
+    if (
+      summaryDraft === lastSavedRef.current.summary &&
+      retellingDraft === lastSavedRef.current.retelling
+    ) {
+      return;
+    }
+    const t = setTimeout(() => {
+      const n = buildNote(summaryDraft, retellingDraft);
+      if (n) {
+        lastSavedRef.current = { docId: doc.id, summary: summaryDraft, retelling: retellingDraft };
+        onSaveCornell(n);
+      }
+    }, 650);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [summaryDraft, retellingDraft, doc?.id]);
+
   const handleRetellFeedback = async () => {
-    if (!doc || !note.retelling.trim() || loadingFeedback) return;
+    if (!doc || !retellingDraft.trim() || loadingFeedback) return;
     setLoadingFeedback(true);
     setFeedback(null);
+    setErrorMsg(null);
+    setNeedsAI(false);
+    const toSave = buildNote(summaryDraft, retellingDraft);
+    if (toSave) {
+      lastSavedRef.current = {
+        docId: doc.id,
+        summary: summaryDraft,
+        retelling: retellingDraft,
+      };
+      onSaveCornell(toSave);
+    }
     try {
       const res = await fetch("/api/ai", {
         method: "POST",
@@ -193,38 +330,53 @@ export function CornellNotesView({
         body: JSON.stringify({
           action: "retell-feedback",
           docTitle: doc.title,
-          docSummary: note.summary || doc.paragraphs.slice(0, 2).join(" "),
-          retelling: note.retelling,
+          docSummary: summaryDraft || doc.paragraphs.slice(0, 2).join(" "),
+          retelling: retellingDraft,
           settings,
         }),
       });
       const data = await res.json();
-      setFeedback(data.feedback || data.error || "已完成点评");
+      if (!res.ok || data.code === "AI_NOT_CONFIGURED") {
+        if (data.code === "AI_NOT_CONFIGURED") setNeedsAI(true);
+        setErrorMsg(data.error || "点评暂时不可用，请稍后再试。");
+        return;
+      }
+      if (typeof data.feedback === "string" && data.feedback.trim()) {
+        setFeedback(data.feedback);
+      } else {
+        setErrorMsg(data.error || "未收到有效点评，请重试。");
+      }
+    } catch {
+      setErrorMsg("网络请求失败，请检查连接后重试。");
     } finally {
       setLoadingFeedback(false);
     }
   };
 
-  if (!doc) return null;
+  if (!doc) {
+    return (
+      <div className="flex-1 flex items-center justify-center bg-[#F5F5F7] text-[13px] text-[#86868b]">
+        还没有文章。导入文章后即可整理笔记。
+      </div>
+    );
+  }
+
+  const hasAIConfigured =
+    Boolean(settings.apiKey?.trim()) || settings.chatEngine === "local-cli";
 
   return (
-    <div className="flex-1 overflow-y-auto px-6 md:px-10 py-8">
-      <div className="max-w-4xl mx-auto space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex-1 overflow-y-auto bg-[#F5F5F7] px-4 sm:px-8 py-6 sm:py-9 h-full">
+      <div className="max-w-4xl mx-auto space-y-5">
+        <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold text-stone-900">康奈尔笔记与费曼复述</h1>
-            <p className="text-sm text-stone-500 mt-1">
-              可一键遮住答案自测，并用自己的话复述让 AI 点评查漏补缺
-            </p>
+            <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-[#1d1d1f]">笔记</h1>
+            <p className="text-[13px] text-[#6e6e73] mt-1">线索自测与复述回顾</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <select
               value={doc.id}
-              onChange={(e) => {
-                setSelectedDocId(e.target.value);
-                setFeedback(null);
-              }}
-              className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs max-w-[260px]"
+              onChange={(e) => setSelectedDocId(e.target.value)}
+              className="apple-input !w-auto max-w-[260px] !rounded-full"
             >
               {documents.map((d) => (
                 <option key={d.id} value={d.id}>
@@ -232,103 +384,145 @@ export function CornellNotesView({
                 </option>
               ))}
             </select>
-            <button
-              onClick={() => setHideAnswers((h) => !h)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-medium hover:bg-stone-50"
-            >
-              {hideAnswers ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-              {hideAnswers ? "显示答案" : "遮住答案自测"}
-            </button>
+            {(storedNote?.cues.length || 0) > 0 && (
+              <button
+                onClick={() => {
+                  setHideAnswers((h) => !h);
+                  setRevealedKeys(new Set());
+                }}
+                className="apple-btn"
+              >
+                {hideAnswers ? (
+                  <Eye className="w-3.5 h-3.5" />
+                ) : (
+                  <EyeOff className="w-3.5 h-3.5" />
+                )}
+                {hideAnswers ? "显示答案" : "遮住答案"}
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Cues & Notes */}
-        <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden">
-          <div className="grid grid-cols-1 md:grid-cols-3 bg-stone-50 border-b border-stone-200 text-xs font-semibold text-stone-600">
-            <div className="p-3 md:border-r border-stone-200">线索与提问 (Cues)</div>
-            <div className="p-3 md:col-span-2">详细笔记 (Notes)</div>
+        <section className="apple-surface overflow-hidden">
+          <div className="grid grid-cols-1 md:grid-cols-3 bg-[#F5F5F7] border-b border-black/[0.06] text-[12px] font-medium text-[#6e6e73]">
+            <div className="px-4 py-2.5 md:border-r border-black/[0.06]">问题与线索</div>
+            <div className="px-4 py-2.5 md:col-span-2 hidden md:block">答案要点</div>
           </div>
-          {note.cues.length === 0 ? (
-            <div className="p-6 text-xs text-stone-400 text-center">
-              这篇文档还没有康奈尔问答。在「沉浸精读」右侧点「一键提炼总结」可自动生成！
+          {!storedNote || storedNote.cues.length === 0 ? (
+            <div className="p-8 text-center text-[13px] text-[#86868b]">
+              暂无问答线索。可以在伴读中生成笔记，或先在下方写下总结与复述。
             </div>
           ) : (
-            <div className="divide-y divide-stone-100">
-              {note.cues.map((c, idx) => (
-                <div key={idx} className="grid grid-cols-1 md:grid-cols-3 text-sm">
-                  <div className="p-4 md:border-r border-stone-100 font-medium text-stone-900">
-                    {c.question}
+            <div className="divide-y divide-black/[0.06]">
+              {storedNote.cues.map((c, idx) => {
+                const hidden = hideAnswers && !revealedKeys.has(idx);
+                return (
+                  <div
+                    key={idx}
+                    className="grid grid-cols-1 md:grid-cols-3 text-[13.5px]"
+                  >
+                    <div className="px-4 py-3.5 md:border-r border-black/[0.06] font-medium text-[#1d1d1f]">
+                      {c.question}
+                    </div>
+                    <div className="px-4 py-3.5 md:col-span-2 text-[#3a3a3e] leading-relaxed">
+                      {hidden ? (
+                        <button
+                          onClick={() =>
+                            setRevealedKeys((prev) => new Set(prev).add(idx))
+                          }
+                          className="w-full text-left rounded-lg bg-[#F2F2F5] hover:bg-[#E8E8ED] transition-colors px-3 py-2 text-[12px] text-[#6e6e73]"
+                        >
+                          点击显示答案
+                        </button>
+                      ) : (
+                        c.answer
+                      )}
+                    </div>
                   </div>
-                  <div className="p-4 md:col-span-2 text-stone-700 leading-relaxed">
-                    {hideAnswers ? (
-                      <span className="inline-block bg-stone-200 text-transparent rounded px-2 select-none">
-                        答案已遮住，先试着自己回忆一遍
-                      </span>
-                    ) : (
-                      c.answer
-                    )}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
-        </div>
+        </section>
 
-        {/* Summary */}
-        <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-2">
-          <div className="text-xs font-semibold text-stone-500">核心总结 (Summary)</div>
+        <section className="apple-surface p-5 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="text-[13px] font-medium text-[#1d1d1f]">核心总结</div>
+            <span className="text-[11px] text-[#98989f]">自动保存</span>
+          </div>
           <textarea
             rows={3}
-            value={note.summary}
-            onChange={(e) =>
-              onSaveCornell({ ...note, summary: e.target.value, updatedAt: new Date().toISOString() })
-            }
-            placeholder="用 2-3 句话概括这篇文章最核心的价值..."
-            className="w-full rounded-xl border border-stone-200 p-3 text-sm focus:outline-none focus:ring-2 focus:ring-stone-300"
+            value={summaryDraft}
+            onChange={(e) => setSummaryDraft(e.target.value)}
+            onBlur={() => {
+              const n = buildNote(summaryDraft, retellingDraft);
+              if (n && (summaryDraft !== lastSavedRef.current.summary || retellingDraft !== lastSavedRef.current.retelling)) {
+                lastSavedRef.current = { docId: doc.id, summary: summaryDraft, retelling: retellingDraft };
+                onSaveCornell(n);
+              }
+            }}
+            placeholder="用两三句话概括这篇文章讲了什么…"
+            className="apple-input"
           />
-        </div>
+        </section>
 
-        {/* Feynman Retelling */}
-        <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3">
-          <div className="flex items-center justify-between">
+        <section className="apple-surface p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="text-sm font-semibold text-stone-900">我的复述（费曼学习法）</div>
-              <div className="text-xs text-stone-500">合上原文，试着用自己的话讲给同事听</div>
+              <div className="text-[13px] font-medium text-[#1d1d1f]">我的复述</div>
+              <div className="text-[12px] text-[#86868b]">合上原文，用自己的话讲一遍</div>
             </div>
             <button
               onClick={handleRetellFeedback}
-              disabled={loadingFeedback || !note.retelling.trim()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-900 text-white text-xs font-medium hover:bg-stone-800 disabled:opacity-50"
+              disabled={loadingFeedback || !retellingDraft.trim()}
+              className="apple-btn-primary"
             >
               {loadingFeedback ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
                 <Sparkles className="w-3.5 h-3.5" />
               )}
-              让 AI 点评我的复述
+              点评复述
             </button>
           </div>
           <textarea
             rows={4}
-            value={note.retelling}
-            onChange={(e) =>
-              onSaveCornell({
-                ...note,
-                retelling: e.target.value,
-                updatedAt: new Date().toISOString(),
-              })
-            }
-            placeholder="写下你的复述..."
-            className="w-full rounded-xl border border-stone-200 p-3 text-sm focus:outline-none focus:ring-2 focus:ring-stone-300"
+            value={retellingDraft}
+            onChange={(e) => setRetellingDraft(e.target.value)}
+            onBlur={() => {
+              const n = buildNote(summaryDraft, retellingDraft);
+              if (n && (summaryDraft !== lastSavedRef.current.summary || retellingDraft !== lastSavedRef.current.retelling)) {
+                lastSavedRef.current = { docId: doc.id, summary: summaryDraft, retelling: retellingDraft };
+                onSaveCornell(n);
+              }
+            }}
+            placeholder="在这里写下你的复述…"
+            className="apple-input"
           />
+
+          {errorMsg && (
+            <div className="rounded-xl bg-[#F5F5F7] border border-black/[0.06] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-[#3a3a3e]">
+              <span>{errorMsg}</span>
+              {needsAI && onOpenSettings && (
+                <button onClick={onOpenSettings} className="apple-btn-primary !py-1.5 !px-3 !text-[12px]">
+                  配置 AI
+                </button>
+              )}
+            </div>
+          )}
+
           {feedback && (
-            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 leading-relaxed whitespace-pre-wrap">
-              <strong>AI 费曼教练点评：</strong>
-              <br />
+            <div className="rounded-xl bg-[#0071E3]/[0.05] border border-[#0071E3]/15 p-4 text-[13px] text-[#1d1d1f] leading-relaxed whitespace-pre-wrap">
+              <div className="text-[12px] font-semibold text-[#0071E3] mb-1.5">点评</div>
               {feedback}
             </div>
           )}
-        </div>
+          {!hasAIConfigured && !needsAI && (
+            <p className="text-[11.5px] text-[#98989f]">
+              在「设置」中连接 AI 后可使用点评功能。
+            </p>
+          )}
+        </section>
       </div>
     </div>
   );

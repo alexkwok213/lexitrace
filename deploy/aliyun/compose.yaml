@@ -1,0 +1,24 @@
+services:
+  web:
+    build:
+      context: ../..
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?Supabase project URL required}
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:?Supabase publishable key required}
+    environment:
+      NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}
+      LEXITRACE_SITE_ORIGIN: ${LEXITRACE_SITE_ORIGIN:?Public HTTPS origin required}
+      LEXITRACE_RELAY_ORIGIN: ${LEXITRACE_RELAY_ORIGIN:?Independent Vercel HTTPS origin required}
+      LEXITRACE_RELAY_SECRET: ${LEXITRACE_RELAY_SECRET:?Shared relay secret required}
+      LEXITRACE_RELAY_DOMAINS: ${LEXITRACE_RELAY_DOMAINS:-}
+    ports:
+      - "127.0.0.1:${LEXITRACE_PORT:-3178}:3000"
+    restart: unless-stopped
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"

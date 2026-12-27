@@ -1,0 +1,168 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { FileCode2, Globe, Loader2 } from "lucide-react";
+import { cleanTags, INDUSTRY_CATEGORIES, inferAutoTags, inferDocumentCategory } from "@/lib/doc-meta";
+import type { WebArticle } from "@/lib/html-import";
+import { parseImageParagraph } from "@/lib/media-blocks";
+import type { DocumentItem } from "@/lib/types";
+
+type Props = {
+  mode: "url" | "html";
+  onSave: (doc: DocumentItem) => void;
+};
+
+export function WebImport({ mode, onSave }: Props) {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const controller = useRef<AbortController | null>(null);
+  const [url, setUrl] = useState("");
+  const [via, setVia] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [article, setArticle] = useState<WebArticle>();
+  const [tags, setTags] = useState("");
+  const [category, setCategory] = useState("auto");
+  const [plain, setPlain] = useState<string | null>(null);
+  const [drag, setDrag] = useState(false);
+
+  useEffect(() => () => controller.current?.abort(), []);
+
+  async function extract(file?: File) {
+    if (busy) return;
+    setError("");
+    setBusy(true);
+    setVia("");
+    setArticle(undefined);
+    setPlain(null);
+    setCategory("auto");
+    const request = new AbortController();
+    controller.current = request;
+    try {
+      let data: WebArticle;
+      if (file) {
+        if (!/\.html?$/i.test(file.name)) throw new Error("请选择 .html 或 .htm 文件。");
+        if (file.size > 8 * 1024 * 1024) throw new Error("文件超过 8 MB，请精简后重试。");
+        const { decodePage, parseHtmlArticle } = await import("@/lib/html-import");
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (request.signal.aborted) return;
+        data = parseHtmlArticle(decodePage(bytes), { fileName: file.name });
+      } else {
+        const response = await fetch("/api/import-url", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: url.trim() }), signal: request.signal,
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "网页提取失败");
+        data = result;
+        setVia(result.via === "relay" ? "海外节点提取" : "本站提取");
+      }
+      setTags(inferAutoTags(data.title, sample(data)).join(", "));
+      setArticle(data);
+    } catch (e) {
+      if (!request.signal.aborted) setError(e instanceof Error ? e.message : "提取失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function sample(data: WebArticle) {
+    return data.paragraphs.filter(p => !p.startsWith("[图片]\n")).slice(0, 30).join(" ");
+  }
+
+  function save() {
+    if (!article || !article.title.trim()) return;
+    const now = new Date().toISOString();
+    const paragraphs = plain === null ? article.paragraphs : plain.split(/\n+/).map(p => p.trim()).filter(Boolean);
+    const title = article.title.trim();
+    onSave({
+      id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      kind: "article", status: "unread", bookmarked: false, createdAt: now, updatedAt: now,
+      title, author: article.author?.trim() || undefined, sourceUrl: article.sourceUrl,
+      paragraphs, tags: cleanTags(tags),
+      meta: {
+        ...(plain === null ? article.meta : { htmlFileName: article.meta.htmlFileName }),
+        contentType: "article",
+        category: category !== "auto" ? category : inferDocumentCategory(title, plain ?? sample(article)),
+      },
+    });
+  }
+
+  return <div className="space-y-4">
+    {mode === "url" ? (
+      <form onSubmit={e => { e.preventDefault(); if (url.trim()) void extract(); }}>
+        <label htmlFor="article-url" className="font-medium">网页链接</label>
+        <div className="flex items-center gap-2 mt-2">
+          <div className="relative flex-1 min-w-0">
+            <Globe className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-[#86868b]" />
+            <input id="article-url" autoFocus value={url} disabled={busy} inputMode="url" autoComplete="off"
+              onChange={e => { setUrl(e.target.value); setArticle(undefined); setError(""); }}
+              placeholder="https://example.com/article" className="apple-input !pl-9" />
+          </div>
+          <button disabled={busy || !url.trim()} className="apple-btn-primary">
+            {busy && <Loader2 className="size-4 animate-spin" />}提取正文
+          </button>
+        </div>
+        {!article && <p className="text-xs text-[#6e6e73] mt-2">仅导入公开文章，部分网址会发送到海外节点提取。请勿粘贴含私人凭证的链接。</p>}
+      </form>
+    ) : (
+      <>
+        <input ref={fileInput} type="file" accept=".html,.htm,text/html" hidden onChange={e => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) void extract(file);
+        }} />
+        <button type="button" disabled={busy} onClick={() => fileInput.current?.click()}
+          onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+          onDrop={e => {
+            e.preventDefault(); setDrag(false);
+            if (e.dataTransfer.files.length !== 1) { setError("请一次拖入一个 HTML 文件。"); return; }
+            void extract(e.dataTransfer.files[0]);
+          }}
+          className={`w-full rounded-xl border border-dashed flex items-center justify-center gap-3 px-3 ${article ? "py-3" : "py-8"} ${drag ? "bg-blue-50 border-blue-500" : "bg-[#f8faff] border-[#b7cbe6] hover:border-[#0071e3]"}`}>
+          {busy ? <Loader2 className="size-5 animate-spin" /> : <FileCode2 className="size-6 text-[#0071e3] shrink-0" />}
+          <span className="min-w-0 text-left">
+            <span className="block font-medium truncate">{article ? article.meta.htmlFileName : "选择或拖入 HTML 文件"}</span>
+            <span className="text-xs text-[#6e6e73]">{article ? "点击更换文件" : ".html / .htm · 最大 8 MB · 本地解析，仅保留内嵌图片"}</span>
+          </span>
+        </button>
+      </>
+    )}
+    {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+    {article && <>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="col-span-2">标题<input className="apple-input mt-1" value={article.title}
+          onChange={e => setArticle({ ...article, title: e.target.value })} /></label>
+        <label className="col-span-2 sm:col-span-1">作者<input className="apple-input mt-1" value={article.author || ""}
+          onChange={e => setArticle({ ...article, author: e.target.value })} /></label>
+        <label className="col-span-2 sm:col-span-1">分类<select className="apple-input mt-1" value={category} onChange={e => setCategory(e.target.value)}>
+          <option value="auto">自动识别</option>
+          {INDUSTRY_CATEGORIES.map(c => <option key={c}>{c}</option>)}
+        </select></label>
+        <label className="col-span-2">标签<input className="apple-input mt-1" value={tags} placeholder="逗号分隔（可选）" onChange={e => setTags(e.target.value)} /></label>
+      </div>
+      <div>
+        <div className="flex justify-between mb-2 items-center">
+          <span>正文预览 · {article.paragraphs.length} 段{via && ` · ${via}`}</span>
+          <button className="text-xs text-[#0071e3]" onClick={() => setPlain(plain === null ? article.paragraphs.map(p => {
+            const image = parseImageParagraph(p);
+            return image ? image.alt : p.replace(/^\[(代码块|表格)\]\n/, "");
+          }).join("\n\n") : null)}>{plain === null ? "转为纯文本编辑" : "恢复原格式"}</button>
+        </div>
+        {plain === null ? <div className="max-h-44 overflow-auto rounded-xl bg-[#f5f5f7] px-4 py-3 leading-relaxed break-words space-y-2">
+          {article.paragraphs.slice(0, 60).map((p, idx) => {
+            const image = parseImageParagraph(p);
+            const heading = /^#{1,2} /.test(p);
+            return <p key={idx} className={heading ? "font-semibold" : "whitespace-pre-wrap"}>{image ? "插图 · " + (image.alt || "图片") : p.replace(/^#{1,2} /, "")}</p>;
+          })}
+          {article.paragraphs.length > 60 && <p className="text-[#6e6e73]">仅预览前 60 段，保存后可阅读全文。</p>}
+        </div> : <>
+          <textarea aria-label="纯文本正文" className="apple-input" rows={6} value={plain} onChange={e => setPlain(e.target.value)} />
+          <p className="text-xs text-[#6e6e73]">纯文本模式会移除插图及富文本格式。</p>
+        </>}
+      </div>
+      <div className="flex justify-end">
+        <button onClick={save} disabled={!article.title.trim() || (plain !== null && !plain.trim())} className="apple-btn-primary">保存并阅读</button>
+      </div>
+    </>}
+  </div>;
+}

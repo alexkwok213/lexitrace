@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "LexiTrace Web Clipper（词迹网页剪藏）",
+  "version": "1.0.0",
+  "description": "一键提取当前网页正文与图片到 LexiTrace（词迹）知识库，支持登录态网页、动态页面、本地与 Supabase 云端同步。",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://localhost/*", "http://127.0.0.1/*", "https://*/*"],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "剪藏到 LexiTrace（词迹）",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  }
+}

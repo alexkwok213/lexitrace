@@ -3,8 +3,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { useConfirm } from "./ConfirmDialog";
 import {
-  Sparkles,
   Send,
   Square,
   Copy,
@@ -19,10 +19,10 @@ import {
   MessageSquarePlus,
   Maximize2,
   Minimize2,
-  Terminal,
-  Globe,
   ChevronDown,
   Loader2,
+  Sparkles,
+  Settings2,
 } from "lucide-react";
 import {
   BUILTIN_READING_SKILLS,
@@ -31,11 +31,18 @@ import {
   type SkillCategory,
 } from "@/lib/reading-skills";
 import type {
+  AIProviderProfile,
+  AIProfilesStore,
   AISettings,
   ChatMessage,
   CustomReadingSkill,
   DocumentItem,
 } from "@/lib/types";
+import {
+  AI_PROFILES_CHANGED_EVENT,
+  loadAIProfilesStore,
+  requestActivateAIProfile,
+} from "@/lib/ai-profiles";
 
 interface AICompanionSidebarProps {
   activeDoc: DocumentItem;
@@ -60,18 +67,22 @@ interface AICompanionSidebarProps {
   onDeleteCustomSkill: (id: string) => void;
   onOpenSettings: () => void;
   onNotify: (msg: string) => void;
+  onCloseMobile?: () => void;
+  /** Optional segmented switcher rendered inside the shared 52px header. */
+  headerTabs?: React.ReactNode;
+  /** When provided, replaces the chat body while keeping the resizable sidebar & header mounted. */
+  altContent?: React.ReactNode;
+  /** Hide chat-only toolbar buttons when another tab (e.g. 词句) is active. */
+  showChatActions?: boolean;
 }
 
-function formatRelativeTime(iso: string): string {
-  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
-  if (diffSec < 45) return "刚刚";
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
-  return new Date(iso).toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit" });
+function cleanEngineLabel(engine?: string): string | undefined {
+  if (!engine || /demo|mock/i.test(engine)) return undefined;
+  return engine.replace("local-cli:", "CLI · ").replace("openai-compatible:", "").replace("gemini:", "");
 }
 
-function formatWorkedDuration(ms?: number): string | null {
-  if (!ms || ms < 200) return null;
+function formatDuration(ms?: number): string | null {
+  if (!ms || ms < 800) return null;
   const secs = Math.max(1, Math.round(ms / 1000));
   if (secs < 60) return `${secs}s`;
   const m = Math.floor(secs / 60);
@@ -92,7 +103,13 @@ const FEATURED_SKILL_IDS = [
   "skill-summarize",
   "skill-explain",
   "skill-long-sentences",
-  "skill-socratic",
+  "skill-collocations",
+];
+
+const STARTER_QUESTIONS = [
+  "这篇文章的核心观点是什么？",
+  "帮我解释文中的关键术语",
+  "有哪些值得积累的英文表达？",
 ];
 
 export function AICompanionSidebar({
@@ -109,9 +126,13 @@ export function AICompanionSidebar({
   onDeleteCustomSkill,
   onOpenSettings,
   onNotify,
+  onCloseMobile,
+  headerTabs,
+  altContent,
+  showChatActions = true,
 }: AICompanionSidebarProps) {
-  // Resizable width (380px default, persisted in localStorage, expandable up to 640px)
-  const [width, setWidth] = useState(400);
+  const { confirm, confirmDialog } = useConfirm();
+  const [width, setWidth] = useState(360);
   const [isWide, setIsWide] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const draggingRef = useRef(false);
@@ -123,21 +144,60 @@ export function AICompanionSidebar({
         setWidth(saved);
         setIsWide(saved >= 500);
       }
-    } catch {}
+    } catch {
+      // ignore
+    }
   }, []);
 
   const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
   const [streamingContent, setStreamingContent] = useState("");
-  const [streamingThinking, setStreamingThinking] = useState("");
   const [streamingEngine, setStreamingEngine] = useState<string | undefined>(undefined);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [summarizing, setSummarizing] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [savedMsgId, setSavedMsgId] = useState<string | null>(null);
+  const [inlineError, setInlineError] = useState<{ message: string; code?: string } | null>(null);
 
-  // Popover Skill Picker (triggered by button OR typing "/" in composer)
   const [showSkillsMenu, setShowSkillsMenu] = useState(false);
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [profilesStore, setProfilesStore] = useState<AIProfilesStore>({
+    activeId: null,
+    profiles: [],
+  });
+  const profileMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setProfilesStore(loadAIProfilesStore(settings));
+    const onChanged = (e: Event) => {
+      const detail = (e as CustomEvent<AIProfilesStore>).detail;
+      setProfilesStore(detail && Array.isArray(detail.profiles) ? detail : loadAIProfilesStore());
+    };
+    window.addEventListener(AI_PROFILES_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(AI_PROFILES_CHANGED_EVENT, onChanged);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!showProfileMenu) return;
+    const onDown = (e: MouseEvent) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
+        setShowProfileMenu(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setShowProfileMenu(false);
+      }
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [showProfileMenu]);
   const [activeSkillCat, setActiveSkillCat] = useState<SkillCategory>("overview");
   const [showNewSkillForm, setShowNewSkillForm] = useState(false);
   const [newSkillName, setNewSkillName] = useState("");
@@ -147,12 +207,20 @@ export function AICompanionSidebar({
   const abortRef = useRef<AbortController | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const skillsMenuRef = useRef<HTMLDivElement>(null);
+
+  const aiConfigured =
+    settings.chatEngine === "local-cli" || Boolean(settings.apiKey?.trim());
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [chatMessages.length, chatLoading, streamingContent.length]);
 
-  // Live timer while waiting for LLM / local CLI
+  useEffect(() => {
+    setInlineError(null);
+    setStreamingContent("");
+  }, [activeDoc.id]);
+
   useEffect(() => {
     if (!chatLoading) {
       setElapsedSec(0);
@@ -165,7 +233,6 @@ export function AICompanionSidebar({
     return () => clearInterval(timer);
   }, [chatLoading]);
 
-  // Drag resize handlers with full-screen overlay guard (zero accidental text selection)
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
       if (!draggingRef.current) return;
@@ -182,7 +249,9 @@ export function AICompanionSidebar({
       document.body.style.userSelect = "";
       try {
         window.localStorage.setItem("lexitrace.aiWidth", String(width));
-      } catch {}
+      } catch {
+        // ignore
+      }
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
@@ -191,6 +260,17 @@ export function AICompanionSidebar({
       window.removeEventListener("mouseup", onUp);
     };
   }, [width]);
+
+  useEffect(() => {
+    if (!showSkillsMenu) return;
+    const onDown = (e: MouseEvent) => {
+      if (skillsMenuRef.current && !skillsMenuRef.current.contains(e.target as Node)) {
+        setShowSkillsMenu(false);
+      }
+    };
+    window.addEventListener("mousedown", onDown);
+    return () => window.removeEventListener("mousedown", onDown);
+  }, [showSkillsMenu]);
 
   const stopGeneration = () => {
     abortRef.current?.abort();
@@ -202,14 +282,13 @@ export function AICompanionSidebar({
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
+    setInlineError(null);
     setChatLoading(true);
     setStreamingContent("");
-    setStreamingThinking("");
     setStreamingEngine(undefined);
     const started = Date.now();
 
     let accText = "";
-    let accThinking = "";
     let engineUsed: string | undefined;
 
     try {
@@ -227,58 +306,89 @@ export function AICompanionSidebar({
       });
 
       if (!res.ok || !res.body) {
-        const errText = await res.text().catch(() => "");
-        throw new Error(errText || `请求失败 (${res.status})`);
+        const raw = await res.text().catch(() => "");
+        let msg = `请求失败 (${res.status})`;
+        let code: string | undefined;
+        try {
+          const parsed = JSON.parse(raw) as { error?: string; code?: string };
+          if (parsed.error) msg = parsed.error;
+          code = parsed.code;
+        } catch {
+          if (raw && raw.length < 300) msg = raw;
+        }
+        if (/AI_NOT_CONFIGURED/i.test(code || "") || /未配置|API Key|API key/i.test(msg)) {
+          setInlineError({ code: code || "AI_NOT_CONFIGURED", message: msg });
+          return;
+        }
+        throw Object.assign(new Error(msg), { code });
       }
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
+      const streamErrorRef: { current: { message: string } | null } = { current: null };
+
+      const handleBlock = (block: string) => {
+        const dataLines = block
+          .split("\n")
+          .filter((l) => l.trimStart().startsWith("data:"))
+          .map((l) => l.replace(/^\s*data:\s?/, ""));
+        if (dataLines.length === 0) return;
+        const payloadStr = dataLines.join("\n").trim();
+        if (!payloadStr || payloadStr === "[DONE]") return;
+        try {
+          const evt = JSON.parse(payloadStr) as {
+            type: string;
+            text?: string;
+            engineUsed?: string;
+            message?: string;
+          };
+          if (evt.type === "meta" && evt.engineUsed) {
+            engineUsed = cleanEngineLabel(evt.engineUsed);
+            setStreamingEngine(engineUsed);
+          } else if (evt.type === "delta" && evt.text) {
+            accText += evt.text;
+            setStreamingContent(accText);
+          } else if (evt.type === "error") {
+            streamErrorRef.current = { message: evt.message || "生成失败" };
+          }
+        } catch {
+          // ignore partial/non-JSON lines
+        }
+      };
 
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() || "";
-
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed.startsWith("data:")) continue;
-          const payloadStr = trimmed.slice(5).trim();
-          if (!payloadStr) continue;
+        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+        const blocks = buffer.split("\n\n");
+        buffer = blocks.pop() || "";
+        for (const block of blocks) {
+          handleBlock(block);
+          if (streamErrorRef.current) break;
+        }
+        if (streamErrorRef.current) {
           try {
-            const evt = JSON.parse(payloadStr) as {
-              type: string;
-              text?: string;
-              engineUsed?: string;
-              message?: string;
-            };
-            if (evt.type === "meta" && evt.engineUsed) {
-              engineUsed = evt.engineUsed;
-              setStreamingEngine(evt.engineUsed);
-            } else if (evt.type === "thinking" && evt.text) {
-              accThinking += evt.text;
-              setStreamingThinking(accThinking);
-            } else if (evt.type === "delta" && evt.text) {
-              accText += evt.text;
-              setStreamingContent(accText);
-            } else if (evt.type === "error") {
-              throw new Error(evt.message || "流式响应错误");
-            }
-          } catch (parseErr) {
-            if (parseErr instanceof Error && parseErr.message !== "Unexpected end of JSON input") {
-              throw parseErr;
-            }
+            await reader.cancel();
+          } catch {
+            // ignore
           }
+          break;
         }
       }
+      if (!streamErrorRef.current && buffer.trim()) handleBlock(buffer);
+      const streamErr: { message: string } | null = streamErrorRef.current;
+      if (streamErr) throw new Error(streamErr.message);
 
-      const finalText = accText.trim() || "（未返回有效内容，请重试）";
+      if (!accText.trim()) {
+        setInlineError({ message: "没有收到有效回复，请重试。" });
+        return;
+      }
+
       const assistantMsg: ChatMessage = {
-        id: `msg-${Date.now() + 1}`,
+        id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
         role: "assistant",
-        content: finalText,
+        content: accText.trim(),
         elapsedMs: Date.now() - started,
         engineUsed,
         createdAt: new Date().toISOString(),
@@ -286,41 +396,27 @@ export function AICompanionSidebar({
       onReplaceChat(activeDoc.id, [...historyToSend, assistantMsg]);
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") {
-        // Keep whatever partial tokens already streamed!
         if (accText.trim()) {
           onReplaceChat(activeDoc.id, [
             ...historyToSend,
             {
-              id: `msg-${Date.now() + 1}`,
+              id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
               role: "assistant",
-              content: `${accText.trim()}\n\n*（已手动停止生成）*`,
+              content: accText.trim(),
               elapsedMs: Date.now() - started,
               engineUsed,
               createdAt: new Date().toISOString(),
             },
           ]);
         }
-        onNotify("已停止生成");
         return;
       }
-      onReplaceChat(activeDoc.id, [
-        ...historyToSend,
-        {
-          id: `msg-${Date.now() + 1}`,
-          role: "assistant",
-          content: accText.trim()
-            ? `${accText.trim()}\n\n**中断提示**：${err instanceof Error ? err.message : "连接中断"}`
-            : `**请求失败**：${err instanceof Error ? err.message : "请检查 AI 引擎配置"}`,
-          elapsedMs: Date.now() - started,
-          engineUsed,
-          createdAt: new Date().toISOString(),
-        },
-      ]);
+      const msg = err instanceof Error ? err.message : "连接中断，请重试";
+      setInlineError({ message: msg });
     } finally {
       abortRef.current = null;
       setChatLoading(false);
       setStreamingContent("");
-      setStreamingThinking("");
       setStreamingEngine(undefined);
     }
   };
@@ -329,8 +425,13 @@ export function AICompanionSidebar({
     const text = (customPrompt ?? chatInput).trim();
     if (!text || chatLoading) return;
 
+    if (!aiConfigured) {
+      setInlineError({ code: "AI_NOT_CONFIGURED", message: "连接 AI 服务后即可开始对话。" });
+      return;
+    }
+
     const userMsg: ChatMessage = {
-      id: `msg-${Date.now()}`,
+      id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       role: "user",
       content: text,
       quote: chatQuote || undefined,
@@ -348,17 +449,22 @@ export function AICompanionSidebar({
   };
 
   const handleRegenerate = async (assistantIndex: number) => {
-    if (chatLoading) return;
+    if (chatLoading || !aiConfigured) return;
     const trimmed = chatMessages.slice(0, assistantIndex);
     if (trimmed.length === 0) return;
-    const lastUser = trimmed[trimmed.length - 1];
+    const lastUser = [...trimmed].reverse().find((m) => m.role === "user");
     onReplaceChat(activeDoc.id, trimmed);
     await runChatRequest(trimmed, lastUser?.quote);
   };
 
   const handleSummarizeToKnowledge = async () => {
     if (summarizing) return;
+    if (!aiConfigured) {
+      setInlineError({ code: "AI_NOT_CONFIGURED", message: "连接 AI 服务后即可生成全文总结。" });
+      return;
+    }
     setSummarizing(true);
+    setInlineError(null);
     try {
       const res = await fetch("/api/ai", {
         method: "POST",
@@ -372,17 +478,23 @@ export function AICompanionSidebar({
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "总结生成失败");
+      if (!res.ok) {
+        setInlineError({
+          code: data.code,
+          message: data.error || "总结生成失败",
+        });
+        return;
+      }
       onApplyAISummary(activeDoc.id, {
         summary: data.summary || "",
-        noteTitle: data.noteTitle || `AI 总结：${activeDoc.title}`,
+        noteTitle: data.noteTitle || activeDoc.title,
         noteParagraphs: Array.isArray(data.noteParagraphs) ? data.noteParagraphs : [data.summary],
         cues: Array.isArray(data.cues) ? data.cues : [],
         concept: data.concept,
       });
-      onNotify("已提炼总结：同步存入「文章与笔记库」「康奈尔笔记」与「AI 概念库」！");
+      onNotify("总结已保存到文库和笔记");
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : "总结失败");
+      setInlineError({ message: err instanceof Error ? err.message : "总结失败" });
     } finally {
       setSummarizing(false);
     }
@@ -400,24 +512,28 @@ export function AICompanionSidebar({
 
   const engineLabel =
     settings.chatEngine === "local-cli"
-      ? `CLI · ${settings.cliTool || "agy"}`
+      ? `CLI · ${settings.cliTool || "claude"}`
       : settings.apiKey?.trim()
-      ? settings.model || "HTTP API"
-      : "演示模式";
+      ? settings.model || "自定义模型"
+      : "连接 AI";
 
-  const featuredSkills = BUILTIN_READING_SKILLS.filter((s) => FEATURED_SKILL_IDS.includes(s.id));
+  const featuredSkills = BUILTIN_READING_SKILLS.filter((s) =>
+    FEATURED_SKILL_IDS.includes(s.id)
+  );
+  const isAIConfigError =
+    inlineError?.code === "AI_NOT_CONFIGURED" ||
+    Boolean(inlineError && /未配置|API Key|AI 服务/i.test(inlineError.message));
 
   return (
     <aside
       style={{ width }}
-      className={`shrink-0 bg-white border-l border-stone-200/80 flex flex-col h-screen relative ${
+      className={`shrink-0 bg-[#F5F5F7] max-w-full lg:max-w-[42vw] border-l border-black/[0.06] flex flex-col h-full relative ${
         isDragging ? "select-none" : "select-text"
       }`}
     >
-      {/* Full-screen transparent drag guard prevents text selection & hover flicker anywhere while resizing */}
       {isDragging && <div className="fixed inset-0 z-50 cursor-col-resize select-none" />}
 
-      {/* Wide, forgiving Drag Resize Handle straddling the left border */}
+      {/* Desktop resize handle */}
       <div
         onMouseDown={(e) => {
           e.preventDefault();
@@ -428,102 +544,153 @@ export function AICompanionSidebar({
           document.body.style.userSelect = "none";
         }}
         onDoubleClick={() => {
-          setWidth(400);
+          setWidth(360);
           setIsWide(false);
           try {
-            window.localStorage.setItem("lexitrace.aiWidth", "400");
-          } catch {}
+            window.localStorage.setItem("lexitrace.aiWidth", "360");
+          } catch {
+            // ignore
+          }
         }}
-        title="拖动调整伴读栏宽度（双击恢复默认）"
-        className="w-3 -left-1.5 cursor-col-resize absolute top-0 bottom-0 z-30 group flex items-center justify-center select-none"
+        title="拖动调整宽度（双击恢复默认）"
+        className="hidden lg:flex w-2.5 -left-1.5 cursor-col-resize absolute top-0 bottom-0 z-30 group items-center justify-center select-none"
       >
         <div
           className={`w-[2px] h-full transition-colors ${
-            isDragging ? "bg-amber-500" : "bg-transparent group-hover:bg-amber-400/80"
+            isDragging ? "bg-[#0071E3]" : "bg-transparent group-hover:bg-[#0071E3]/40"
           }`}
         />
       </div>
 
-      {/* Minimal Modern Header */}
-      <div className="h-14 shrink-0 px-4 border-b border-stone-100 flex items-center justify-between gap-2 bg-white">
+      {/* Header */}
+      <div className="h-[52px] relative shrink-0 px-3.5 border-b border-black/[0.06] flex items-center justify-between gap-2 bg-[#F5F5F7]">
         <div className="flex items-center gap-2 min-w-0">
-          <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
-          <span className="text-sm font-semibold text-stone-900 truncate">AI 伴读助手</span>
+          {headerTabs ? (
+            headerTabs
+          ) : (
+            <span className="text-[14px] font-semibold text-[#1d1d1f] tracking-[-0.01em]">伴读</span>
+          )}
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
-          <button
-            onClick={() => {
-              if (chatMessages.length === 0) return;
-              if (confirm("开启新对话并清空当前文章的聊天记录吗？")) {
-                stopGeneration();
-                onReplaceChat(activeDoc.id, []);
-              }
-            }}
-            className="p-1.5 rounded-lg text-stone-400 hover:text-stone-800 hover:bg-stone-100 transition-colors"
-            title="新建对话（清空当前聊天）"
-          >
-            <MessageSquarePlus className="w-4 h-4" />
-          </button>
+        <div className="flex items-center gap-0.5 shrink-0">
+          {showChatActions && (
+            <button
+              onClick={async () => {
+                if (chatMessages.length === 0) return;
+                const ok = await confirm({
+                  title: "开启新对话？",
+                  message: "当前这篇文章的对话记录将被清空，已保存为笔记的内容不受影响。",
+                  confirmLabel: "清空对话",
+                });
+                if (ok) {
+                  stopGeneration();
+                  setInlineError(null);
+                  onReplaceChat(activeDoc.id, []);
+                }
+              }}
+              className="apple-icon-btn !w-8 !h-8"
+              title="新对话"
+              aria-label="新对话"
+            >
+              <MessageSquarePlus className="w-4 h-4" />
+            </button>
+          )}
           <button
             onClick={() => {
               const nextWide = !isWide;
               setIsWide(nextWide);
               setWidth(nextWide ? 540 : 400);
             }}
-            className="p-1.5 rounded-lg text-stone-400 hover:text-stone-800 hover:bg-stone-100 transition-colors"
-            title={isWide ? "恢复标准宽度" : "加宽伴读视野"}
+            className="hidden lg:inline-flex apple-icon-btn !w-8 !h-8"
+            title={isWide ? "恢复默认宽度" : "加宽面板"}
           >
             {isWide ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
-          <button
-            onClick={handleSummarizeToKnowledge}
-            disabled={summarizing}
-            className="ml-1 px-2.5 py-1.5 rounded-lg bg-stone-900 text-white text-xs font-medium hover:bg-stone-800 disabled:opacity-50 inline-flex items-center gap-1"
-            title="将本文与本次对话一键提炼到知识库、康奈尔笔记与概念库"
-          >
-            {summarizing ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-            )}
-            提炼总结
-          </button>
+          {showChatActions && (
+            <button
+              onClick={handleSummarizeToKnowledge}
+              disabled={summarizing}
+              className="apple-btn !py-1 !px-2.5 !text-[12px] ml-1"
+              title="总结全文并保存为笔记"
+            >
+              {summarizing ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <Sparkles className="w-3 h-3 text-[#0071E3]" />
+              )}
+              总结
+            </button>
+          )}
+          {onCloseMobile && (
+            <button
+              onClick={onCloseMobile}
+              className="lg:hidden apple-icon-btn !w-8 !h-8 ml-0.5"
+              aria-label="关闭面板"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Chat Stream (Full-Width Clean Editorial Layout, Antigravity Style) */}
-      <div className="flex-1 overflow-y-auto px-5 py-5 space-y-6">
+      {altContent && <div className="flex-1 min-h-0 flex flex-col overflow-hidden">{altContent}</div>}
+      {/* Chat Stream */}
+      <div className={altContent ? "hidden" : "flex-1 overflow-y-auto px-4 py-5 space-y-5"}>
         {chatMessages.length === 0 ? (
-          <div className="pt-6 space-y-6">
-            <div className="text-center space-y-2">
-              <div className="w-10 h-10 rounded-2xl bg-stone-950 text-amber-300 mx-auto flex items-center justify-center shadow-sm">
-                <Sparkles className="w-5 h-5" />
-              </div>
-              <h3 className="text-sm font-semibold text-stone-900">已挂载全文，随时开始精读对话</h3>
-              <p className="text-xs text-stone-400 leading-relaxed max-w-[280px] mx-auto">
-                挑一个阅读技能一键开聊，或在下方输入 <code className="px-1 py-0.5 rounded bg-stone-100 text-stone-600">/</code> 呼出全部 12 种精读方式。
+          <div className="pt-4 space-y-5">
+            <div className="space-y-1.5">
+              <h3 className="text-[15px] font-semibold text-[#1d1d1f]">针对这篇文章提问</h3>
+              <p className="text-[12.5px] text-[#6e6e73] leading-relaxed">
+                在正文中选中文字可以引用提问，也可以直接开始对话。
               </p>
             </div>
 
-            <div className="grid grid-cols-1 gap-2">
-              {featuredSkills.map((sk) => (
+            {!aiConfigured && (
+              <div className="p-3.5 rounded-2xl bg-white border border-black/[0.06] flex items-center justify-between gap-3">
+                <span className="text-[12px] text-[#6e6e73]">连接 AI 后即可对话和总结</span>
                 <button
-                  key={sk.id}
-                  onClick={() => handleSend(sk.prompt, sk.name)}
-                  disabled={chatLoading}
-                  className="text-left p-3 rounded-xl border border-stone-200/80 hover:border-amber-400 hover:bg-amber-50/30 transition-all group"
+                  onClick={onOpenSettings}
+                  className="apple-btn-primary !py-1.5 !px-3 !text-[12px] shrink-0"
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-stone-900 flex items-center gap-1.5">
-                      <Wand2 className="w-3.5 h-3.5 text-amber-500" />
-                      {sk.name}
-                    </span>
-                    <span className="text-[11px] text-stone-300 group-hover:text-amber-600">→</span>
-                  </div>
-                  <p className="text-[11px] text-stone-500 mt-1">{sk.shortDesc}</p>
+                  去设置
                 </button>
-              ))}
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-medium text-[#86868b] px-0.5">试试这样问</div>
+              <div className="space-y-2">
+                {STARTER_QUESTIONS.map((q) => (
+                  <button
+                    key={q}
+                    onClick={() => handleSend(q)}
+                    disabled={chatLoading}
+                    className="w-full text-left px-3.5 py-2.5 rounded-xl bg-white border border-black/[0.06] hover:border-black/[0.14] text-[12.5px] text-[#1d1d1f] transition-colors"
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5 pt-1">
+              <div className="text-[11px] font-medium text-[#86868b] px-0.5">常用技能</div>
+              <div className="grid grid-cols-2 gap-2">
+                {featuredSkills.map((sk) => (
+                  <button
+                    key={sk.id}
+                    onClick={() => handleSend(sk.prompt, sk.name)}
+                    disabled={chatLoading}
+                    title={sk.shortDesc}
+                    className="text-left px-3 py-2.5 rounded-xl bg-white border border-black/[0.06] hover:border-black/[0.14] transition-colors"
+                  >
+                    <div className="text-[12.5px] font-medium text-[#1d1d1f]">{sk.name}</div>
+                    <div className="text-[11px] text-[#86868b] mt-0.5 line-clamp-1">
+                      {sk.shortDesc}
+                    </div>
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         ) : (
@@ -531,64 +698,58 @@ export function AICompanionSidebar({
             if (msg.role === "user") {
               return (
                 <div key={msg.id} className="flex justify-end">
-                  <div className="max-w-[88%] rounded-2xl rounded-tr-md bg-stone-100/95 border border-stone-200/70 px-3.5 py-2.5 text-[13px] text-stone-900 leading-relaxed shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+                  <div className="max-w-[88%] rounded-2xl rounded-br-md bg-[#0071E3] text-white px-3.5 py-2.5 text-[13px] leading-relaxed">
                     {msg.skillName && (
-                      <div className="mb-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-semibold">
-                        <Wand2 className="w-2.5 h-2.5" /> {msg.skillName}
+                      <div className="mb-1 text-[11px] font-medium text-white/80">
+                        {msg.skillName}
                       </div>
                     )}
                     {msg.quote && (
-                      <div className="mb-1.5 pl-2.5 border-l-2 border-amber-400 text-xs text-stone-500 italic">
-                        “{msg.quote}”
+                      <div className="mb-1.5 pl-2 border-l-2 border-white/45 text-[12px] text-white/85 line-clamp-3">
+                        {msg.quote}
                       </div>
                     )}
-                    <div className="whitespace-pre-wrap">
-                      {msg.skillName ? `请用「${msg.skillName}」方式带我精读本文` : msg.content}
+                    <div className="whitespace-pre-wrap break-words">
+                      {msg.skillName ? msg.skillName : msg.content}
                     </div>
                   </div>
                 </div>
               );
             }
 
-            // Assistant message: Full-width clean unboxed Markdown (Antigravity / Claude aesthetic)
-            const worked = formatWorkedDuration(msg.elapsedMs);
+            const dur = formatDuration(msg.elapsedMs);
             return (
-              <div key={msg.id} className="space-y-2">
-                {(worked || msg.engineUsed) && (
-                  <div className="text-[11px] text-stone-400 flex items-center gap-1.5">
-                    <span>{worked ? `Thought for ${worked}` : "AI 回复"}</span>
-                    {msg.engineUsed && (
-                      <>
-                        <span>·</span>
-                        <span className="font-mono text-[10px]">
-                          {msg.engineUsed.replace("local-cli:", "")}
-                        </span>
-                      </>
+              <div key={msg.id} className="space-y-1.5">
+                {(dur || cleanEngineLabel(msg.engineUsed)) && (
+                  <div className="text-[11px] text-[#86868b] flex items-center gap-1.5">
+                    {dur && <span>{dur}</span>}
+                    {dur && cleanEngineLabel(msg.engineUsed) && <span>·</span>}
+                    {cleanEngineLabel(msg.engineUsed) && (
+                      <span>{cleanEngineLabel(msg.engineUsed)}</span>
                     )}
                   </div>
                 )}
 
-                <div className="ai-markdown">
+                <div className="ai-markdown text-[#1d1d1f] break-words">
                   <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
                 </div>
 
-                {/* Message Action Toolbar (Antigravity style) */}
-                <div className="pt-1 flex items-center gap-1 text-stone-400">
+                <div className="pt-1 flex items-center gap-0.5 text-[#86868b]">
                   <button
                     onClick={() => handleCopy(msg)}
-                    className="p-1.5 rounded-lg hover:bg-stone-100 hover:text-stone-700 transition-colors"
-                    title="复制回答"
+                    className="apple-icon-btn !w-7 !h-7"
+                    title="复制"
                   >
                     {copiedId === msg.id ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                      <Check className="w-3.5 h-3.5 text-[#0071E3]" />
                     ) : (
                       <Copy className="w-3.5 h-3.5" />
                     )}
                   </button>
                   <button
                     onClick={() => handleRegenerate(idx)}
-                    disabled={chatLoading}
-                    className="p-1.5 rounded-lg hover:bg-stone-100 hover:text-stone-700 transition-colors disabled:opacity-40"
+                    disabled={chatLoading || !aiConfigured}
+                    className="apple-icon-btn !w-7 !h-7 disabled:opacity-30"
                     title="重新生成"
                   >
                     <RotateCw className="w-3.5 h-3.5" />
@@ -599,13 +760,13 @@ export function AICompanionSidebar({
                       setSavedMsgId(msg.id);
                       setTimeout(() => setSavedMsgId(null), 2000);
                     }}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-amber-50 hover:text-amber-800 text-[11px] transition-colors"
-                    title="将这条精彩回答单独保存进「文章与笔记库」"
+                    className="inline-flex items-center gap-1 px-2 h-7 rounded-lg text-[11.5px] text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition-colors"
+                    title="保存到文库"
                   >
                     {savedMsgId === msg.id ? (
                       <>
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        <span className="text-emerald-700">已存笔记</span>
+                        <Check className="w-3.5 h-3.5 text-[#0071E3]" />
+                        <span>已保存</span>
                       </>
                     ) : (
                       <>
@@ -616,72 +777,54 @@ export function AICompanionSidebar({
                   </button>
                   <button
                     onClick={() => speakText(msg.content)}
-                    className="p-1.5 rounded-lg hover:bg-stone-100 hover:text-stone-700 transition-colors"
-                    title="朗读回复"
+                    className="apple-icon-btn !w-7 !h-7"
+                    title="朗读"
                   >
                     <Volume2 className="w-3.5 h-3.5" />
                   </button>
-                  <span className="ml-auto text-[11px] text-stone-400">
-                    {formatRelativeTime(msg.createdAt)}
-                  </span>
                 </div>
               </div>
             );
           })
         )}
 
-        {/* Interrupted / Unanswered last user message recovery bar */}
         {!chatLoading &&
           chatMessages.length > 0 &&
           chatMessages[chatMessages.length - 1].role === "user" && (
-            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-50/70 border border-amber-200/80 text-xs text-amber-900">
-              <span>上一条提问尚未收到回复</span>
+            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white border border-black/[0.06] text-[12px] text-[#6e6e73]">
+              <span>上一条提问还没有回复</span>
               <button
                 onClick={() =>
-                  runChatRequest(chatMessages, chatMessages[chatMessages.length - 1].quote)
+                  runChatRequest(
+                    chatMessages,
+                    chatMessages[chatMessages.length - 1].quote
+                  )
                 }
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-stone-900 text-white text-[11px] font-medium hover:bg-stone-800"
+                className="text-[#0071E3] font-medium text-[12px]"
               >
-                <RotateCw className="w-3 h-3" /> 重新发送
+                重试
               </button>
             </div>
           )}
 
-        {/* Live Streaming Assistant Reply + Working Timer */}
         {chatLoading && (
           <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2 text-[11px] text-stone-400">
+            <div className="flex items-center justify-between gap-2 text-[11.5px] text-[#86868b]">
               <div className="flex items-center gap-2">
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500" />
-                </span>
-                <span>
-                  {streamingContent ? "Streaming" : streamingThinking ? "Thinking" : "Working"} ·{" "}
-                  {elapsedSec}s
-                  <span className="ml-1.5 font-mono text-[10px]">
-                    {(streamingEngine || engineLabel).replace("local-cli:", "")}
-                  </span>
-                </span>
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0071E3]" />
+                <span>正在思考 · {elapsedSec}s</span>
               </div>
               <button
                 onClick={stopGeneration}
-                className="text-[11px] text-stone-400 hover:text-stone-800 px-2 py-0.5 rounded hover:bg-stone-100"
+                className="text-[11.5px] text-[#6e6e73] hover:text-[#1d1d1f]"
               >
                 停止
               </button>
             </div>
 
-            {streamingThinking && !streamingContent && (
-              <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-200/70 text-[11px] text-stone-500 leading-relaxed max-h-32 overflow-y-auto whitespace-pre-wrap">
-                {streamingThinking}
-              </div>
-            )}
-
             {streamingContent && (
-              <div className="ai-markdown">
+              <div className="ai-markdown text-[#1d1d1f] break-words">
                 <ReactMarkdown remarkPlugins={[remarkGfm]}>{streamingContent}</ReactMarkdown>
-                <span className="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse ml-1 align-middle" />
               </div>
             )}
           </div>
@@ -690,58 +833,86 @@ export function AICompanionSidebar({
         <div ref={chatEndRef} />
       </div>
 
-      {/* Unified Modern Composer Area + Popover Skills Drawer */}
-      <div className="p-3.5 pt-2 bg-white border-t border-stone-100 relative">
-        {/* Popover Reading Skills Menu (Opens cleanly upward above composer!) */}
+      {/* Composer */}
+      <div className={altContent ? "hidden" : "p-3 pt-2 bg-[#F5F5F7] border-t border-black/[0.06] relative"}>
+        {inlineError && (
+          <div className="mb-2 px-3 py-2.5 rounded-xl bg-white border border-black/[0.08] shadow-xs flex items-start justify-between gap-2">
+            <p className="text-[12px] text-[#3a3a3e] leading-snug pt-0.5">{inlineError.message}</p>
+            <div className="flex items-center gap-1 shrink-0">
+              {isAIConfigError && (
+                <button
+                  onClick={() => {
+                    setInlineError(null);
+                    onOpenSettings();
+                  }}
+                  className="text-[12px] font-medium text-[#0071E3] px-2 py-1 rounded-lg hover:bg-[#0071E3]/[0.08]"
+                >
+                  去设置
+                </button>
+              )}
+              <button
+                onClick={() => setInlineError(null)}
+                className="apple-icon-btn !w-6 !h-6"
+                aria-label="关闭提示"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {showSkillsMenu && (
-          <div className="absolute bottom-full left-3.5 right-3.5 mb-2 bg-white rounded-2xl shadow-2xl border border-stone-200 overflow-hidden z-40">
-            <div className="px-3 pt-2.5 pb-2 border-b border-stone-100 flex items-center justify-between gap-2 bg-stone-50/70">
-              <div className="flex items-center gap-1">
+          <div
+            ref={skillsMenuRef}
+            className="absolute bottom-full left-3 right-3 mb-2 apple-popover overflow-hidden z-40"
+          >
+            <div className="px-3 pt-3 pb-2 border-b border-black/[0.06] space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] font-semibold text-[#1d1d1f]">阅读技能</span>
+                <button
+                  onClick={() => setShowSkillsMenu(false)}
+                  className="apple-icon-btn !w-6 !h-6"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="apple-segmented w-full flex overflow-x-auto">
                 {SKILL_CATEGORIES.map((cat) => (
                   <button
                     key={cat.id}
+                    className="flex-1 !py-1 !px-2 !text-[11.5px]"
+                    data-active={activeSkillCat === cat.id}
                     onClick={() => setActiveSkillCat(cat.id)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors ${
-                      activeSkillCat === cat.id
-                        ? "bg-stone-900 text-white"
-                        : "text-stone-600 hover:bg-stone-200/70"
-                    }`}
                   >
                     {cat.label}
                   </button>
                 ))}
               </div>
-              <button
-                onClick={() => setShowSkillsMenu(false)}
-                className="p-1 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-200/60"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
             </div>
 
-            <div className="p-2.5 max-h-64 overflow-y-auto space-y-1.5">
+            <div className="p-2 max-h-64 overflow-y-auto space-y-1">
               {activeSkillCat === "custom" ? (
                 <div className="space-y-1.5">
                   {customSkills.map((sk) => (
                     <div
                       key={sk.id}
-                      className="flex items-center gap-1 rounded-xl border border-stone-200 hover:border-amber-400 pr-1.5"
+                      className="flex items-center gap-1 rounded-xl hover:bg-black/[0.03] pr-1"
                     >
                       <button
                         onClick={() => handleSend(sk.prompt, sk.name)}
-                        className="flex-1 text-left px-3 py-2 min-w-0"
+                        className="flex-1 text-left px-2.5 py-2 min-w-0"
                       >
-                        <div className="text-xs font-semibold text-stone-900 truncate flex items-center gap-1.5">
-                          <Wand2 className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                        <div className="text-[12.5px] font-medium text-[#1d1d1f] truncate">
                           {sk.name}
                         </div>
-                        <div className="text-[11px] text-stone-400 truncate mt-0.5">
+                        <div className="text-[11px] text-[#86868b] truncate mt-0.5">
                           {sk.shortDesc}
                         </div>
                       </button>
                       <button
                         onClick={() => onDeleteCustomSkill(sk.id)}
-                        className="p-1.5 text-stone-300 hover:text-red-500"
+                        className="apple-icon-btn !w-7 !h-7 hover:!text-red-500"
+                        aria-label="删除技能"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -751,35 +922,35 @@ export function AICompanionSidebar({
                   {!showNewSkillForm ? (
                     <button
                       onClick={() => setShowNewSkillForm(true)}
-                      className="w-full py-2 rounded-xl border border-dashed border-stone-300 text-xs text-stone-500 hover:border-stone-500 hover:text-stone-800 flex items-center justify-center gap-1"
+                      className="w-full py-2 rounded-xl border border-dashed border-black/15 text-[12px] text-[#6e6e73] hover:text-[#0071E3] hover:border-[#0071E3]/40 flex items-center justify-center gap-1 transition-colors"
                     >
-                      <Plus className="w-3.5 h-3.5" /> 新建自定义阅读技能
+                      <Plus className="w-3.5 h-3.5" /> 新建技能
                     </button>
                   ) : (
-                    <div className="p-2.5 rounded-xl border border-stone-200 bg-stone-50 space-y-2 text-xs">
+                    <div className="p-2.5 rounded-xl bg-[#F5F5F7] space-y-2 text-[12px]">
                       <input
                         value={newSkillName}
                         onChange={(e) => setNewSkillName(e.target.value)}
-                        placeholder="技能名称（如：产品经理视角拆解）"
-                        className="w-full rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs"
+                        placeholder="名称，例如：产品视角拆解"
+                        className="apple-input !py-1.5 !text-[12px]"
                       />
                       <input
                         value={newSkillDesc}
                         onChange={(e) => setNewSkillDesc(e.target.value)}
                         placeholder="一句话简介（可选）"
-                        className="w-full rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs"
+                        className="apple-input !py-1.5 !text-[12px]"
                       />
                       <textarea
                         rows={2}
                         value={newSkillPrompt}
                         onChange={(e) => setNewSkillPrompt(e.target.value)}
-                        placeholder="输入给 AI 的提示词指令..."
-                        className="w-full rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs resize-none"
+                        placeholder="给 AI 的指令…"
+                        className="apple-input !py-1.5 !text-[12px] resize-none"
                       />
                       <div className="flex justify-end gap-1.5">
                         <button
                           onClick={() => setShowNewSkillForm(false)}
-                          className="px-2.5 py-1 rounded-lg text-stone-500 hover:bg-stone-200"
+                          className="px-2.5 py-1 text-[12px] text-[#6e6e73]"
                         >
                           取消
                         </button>
@@ -789,16 +960,16 @@ export function AICompanionSidebar({
                             onAddCustomSkill({
                               id: `cskill-${Date.now()}`,
                               name: newSkillName.trim(),
-                              shortDesc: newSkillDesc.trim() || "自定义阅读法",
+                              shortDesc: newSkillDesc.trim() || "自定义技能",
                               prompt: newSkillPrompt.trim(),
                             });
                             setNewSkillName("");
                             setNewSkillDesc("");
                             setNewSkillPrompt("");
                             setShowNewSkillForm(false);
-                            onNotify("已保存自定义阅读技能");
+                            onNotify("已添加自定义技能");
                           }}
-                          className="px-3 py-1 rounded-lg bg-stone-900 text-white font-medium"
+                          className="apple-btn-primary !py-1 !px-2.5 !text-[12px]"
                         >
                           保存
                         </button>
@@ -814,13 +985,10 @@ export function AICompanionSidebar({
                     key={sk.id}
                     onClick={() => handleSend(sk.prompt, sk.name)}
                     disabled={chatLoading}
-                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-amber-50/60 border border-transparent hover:border-amber-200 transition-all"
+                    className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-black/[0.03] transition-colors"
                   >
-                    <div className="text-xs font-semibold text-stone-900 flex items-center gap-1.5">
-                      <Wand2 className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                      {sk.name}
-                    </div>
-                    <div className="text-[11px] text-stone-500 mt-0.5 pl-5">{sk.shortDesc}</div>
+                    <div className="text-[12.5px] font-medium text-[#1d1d1f]">{sk.name}</div>
+                    <div className="text-[11px] text-[#86868b] mt-0.5">{sk.shortDesc}</div>
                   </button>
                 ))
               )}
@@ -828,18 +996,22 @@ export function AICompanionSidebar({
           </div>
         )}
 
-        {/* Quoted snippet preview */}
         {chatQuote && (
-          <div className="mb-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200/80 text-xs text-amber-950 flex items-start justify-between gap-2">
-            <span className="line-clamp-2 italic">引用：“{chatQuote}”</span>
-            <button onClick={onClearQuote} className="text-amber-700 hover:text-amber-950 shrink-0">
+          <div className="mb-2 px-3 py-2 rounded-xl bg-[#F5F5F7] text-[12px] text-[#3a3a3e] flex items-start justify-between gap-2">
+            <span className="line-clamp-2 leading-relaxed border-l-2 border-[#0071E3]/50 pl-2">
+              {chatQuote}
+            </span>
+            <button
+              onClick={onClearQuote}
+              className="text-[#86868b] hover:text-[#1d1d1f] shrink-0 p-0.5"
+              aria-label="移除引用"
+            >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
         )}
 
-        {/* Unified Rounded Composer Card */}
-        <div className="rounded-2xl border border-stone-200 bg-stone-50/70 focus-within:bg-white focus-within:border-stone-400 focus-within:shadow-sm transition-all">
+        <div className="rounded-2xl border border-black/[0.1] bg-white focus-within:border-[#0071E3]/50 focus-within:ring-4 focus-within:ring-[#0071E3]/[0.08] transition-all">
           <textarea
             ref={textareaRef}
             rows={2}
@@ -847,12 +1019,10 @@ export function AICompanionSidebar({
             onChange={(e) => {
               const val = e.target.value;
               setChatInput(val);
-              if (val === "/") {
-                setShowSkillsMenu(true);
-              }
+              if (val === "/") setShowSkillsMenu(true);
             }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 handleSend();
               }
@@ -860,54 +1030,116 @@ export function AICompanionSidebar({
                 setShowSkillsMenu(false);
               }
             }}
-            placeholder="针对本文提问，或输入 / 呼出 12 种阅读技能..."
-            className="w-full bg-transparent resize-none px-3.5 pt-3 pb-1.5 text-[13px] text-stone-900 placeholder:text-stone-400 focus:outline-none"
+            placeholder="提问，或输入 / 选择技能…"
+            className="w-full bg-transparent resize-none px-3.5 pt-3 pb-1.5 text-[13px] text-[#1d1d1f] placeholder:text-[#86868b] focus:outline-none"
           />
 
-          {/* Composer Bottom Utility Bar */}
           <div className="px-2.5 pb-2.5 pt-1 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 min-w-0">
+            <div className="flex items-center gap-1 min-w-0">
               <button
                 onClick={() => setShowSkillsMenu((v) => !v)}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors ${
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11.5px] font-medium transition-colors ${
                   showSkillsMenu
-                    ? "bg-stone-900 text-white"
-                    : "bg-white border border-stone-200/90 text-stone-700 hover:border-amber-400 hover:text-stone-950"
+                    ? "bg-black/[0.08] text-[#1d1d1f]"
+                    : "text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f]"
                 }`}
-                title="选择 12 种内置阅读方式或自定义技能"
+                title="选择阅读技能"
               >
-                <Wand2 className="w-3 h-3 text-amber-500" />
-                阅读技能
+                <Wand2 className="w-3 h-3" />
+                技能
                 <ChevronDown className="w-3 h-3 opacity-60" />
               </button>
 
-              <button
-                onClick={onOpenSettings}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-stone-500 hover:bg-stone-200/60 hover:text-stone-800 truncate transition-colors"
-                title="切换本地 CLI / HTTP API 引擎"
-              >
-                {settings.chatEngine === "local-cli" ? (
-                  <Terminal className="w-3 h-3 text-emerald-600 shrink-0" />
-                ) : (
-                  <Globe className="w-3 h-3 text-sky-600 shrink-0" />
+              <div className="relative min-w-0" ref={profileMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (profilesStore.profiles.length === 0 && !aiConfigured) {
+                      onOpenSettings();
+                      return;
+                    }
+                    setShowProfileMenu((v) => !v);
+                  }}
+                  className={`inline-flex items-center gap-1 max-w-[150px] px-2 py-1 rounded-lg text-[11.5px] transition-colors ${
+                    aiConfigured
+                      ? "text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-black/[0.04]"
+                      : "text-[#0071E3] hover:bg-[#0071E3]/[0.08]"
+                  }`}
+                  title={profilesStore.profiles.length > 0 ? "切换接口配置" : "AI 服务设置"}
+                >
+                  <Settings2 className="w-3 h-3 shrink-0" />
+                  <span className="truncate">
+                    {profilesStore.profiles.find((p) => p.id === profilesStore.activeId)?.name ||
+                      engineLabel}
+                  </span>
+                  {profilesStore.profiles.length > 0 && (
+                    <ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
+                  )}
+                </button>
+
+                {showProfileMenu && (
+                  <div className="absolute bottom-full left-0 mb-2 w-[236px] max-w-[calc(100vw-32px)] apple-popover p-1.5 z-40">
+                    {profilesStore.profiles.length > 0 && (
+                      <>
+                        <div className="px-2.5 pt-1.5 pb-1 text-[11px] text-[#86868b]">接口配置</div>
+                        <div className="max-h-56 overflow-y-auto space-y-0.5">
+                          {profilesStore.profiles.map((p: AIProviderProfile) => {
+                            const selected = p.id === profilesStore.activeId;
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onClick={() => {
+                                  requestActivateAIProfile(p.id);
+                                  setShowProfileMenu(false);
+                                }}
+                                className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left transition-colors ${
+                                  selected ? "bg-black/[0.05]" : "hover:bg-black/[0.04]"
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <div className="text-[12.5px] font-medium text-[#1d1d1f] truncate">
+                                    {p.name}
+                                  </div>
+                                  <div className="text-[11px] text-[#86868b] truncate">{p.model}</div>
+                                </div>
+                                {selected && <Check className="w-3.5 h-3.5 text-[#0071E3] shrink-0" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="my-1 h-px bg-black/[0.06]" />
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowProfileMenu(false);
+                        onOpenSettings();
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-[12.5px] text-[#0071E3] hover:bg-[#0071E3]/[0.06] transition-colors"
+                    >
+                      <Settings2 className="w-3.5 h-3.5" />
+                      {profilesStore.profiles.length > 0 ? "管理接口配置…" : "添加 / 配置接口…"}
+                    </button>
+                  </div>
                 )}
-                <span className="truncate">{engineLabel}</span>
-              </button>
+              </div>
             </div>
 
             {chatLoading ? (
               <button
                 onClick={stopGeneration}
-                className="w-8 h-8 rounded-xl bg-stone-900 text-white hover:bg-stone-700 flex items-center justify-center shrink-0"
+                className="w-7 h-7 rounded-full bg-[#1d1d1f] text-white flex items-center justify-center shrink-0"
                 title="停止生成"
               >
-                <Square className="w-3.5 h-3.5 fill-current" />
+                <Square className="w-3 h-3 fill-current" />
               </button>
             ) : (
               <button
                 onClick={() => handleSend()}
                 disabled={!chatInput.trim()}
-                className="w-8 h-8 rounded-xl bg-stone-900 text-white hover:bg-stone-800 disabled:opacity-30 flex items-center justify-center shrink-0 transition-opacity"
+                className="w-7 h-7 rounded-full bg-[#0071E3] text-white hover:bg-[#0077ED] disabled:opacity-25 flex items-center justify-center shrink-0 transition-opacity"
                 title="发送 (Enter)"
               >
                 <Send className="w-3.5 h-3.5" />
@@ -916,6 +1148,7 @@ export function AICompanionSidebar({
           </div>
         </div>
       </div>
+      {confirmDialog}
     </aside>
   );
 }

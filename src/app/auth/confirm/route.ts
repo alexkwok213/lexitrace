@@ -1,10 +1,11 @@
+import { siteOrigin } from "@/lib/deployment";
 import { type EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
 function sanitizeNext(nextParam: string | null): string {
   if (!nextParam || !nextParam.startsWith("/") || nextParam.startsWith("//")) {
-    return "/";
+    return "/app";
   }
   return nextParam;
 }
@@ -15,7 +16,7 @@ export async function GET(request: NextRequest) {
   const type = searchParams.get("type") as EmailOtpType | null;
   const next = sanitizeNext(searchParams.get("next"));
 
-  const redirectTo = request.nextUrl.clone();
+  const redirectTo = new URL(siteOrigin(request));
   redirectTo.pathname = next;
   redirectTo.searchParams.delete("token_hash");
   redirectTo.searchParams.delete("type");
@@ -35,7 +36,7 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  redirectTo.pathname = "/";
+  redirectTo.pathname = "/app";
   redirectTo.searchParams.set("auth_error", "confirm_failed");
   return NextResponse.redirect(redirectTo);
 }

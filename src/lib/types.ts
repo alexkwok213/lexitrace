@@ -1,5 +1,76 @@
 export type DocKind = "article" | "ai_note";
 export type DocStatus = "unread" | "reading" | "done";
+export type DocContentType = "book" | "article";
+
+export interface ChapterEntry {
+  title: string;
+  /** 0-based index in document.paragraphs of the heading paragraph */
+  paragraphIndex: number;
+  level?: 1 | 2;
+  pageStart?: number;
+  pageEnd?: number;
+}
+
+export interface InlineStyleSpan {
+  /** Inclusive start offset in paragraph plain text (0-based, code units). */
+  start: number;
+  /** Exclusive end offset in paragraph plain text. */
+  end: number;
+  bold?: boolean;
+  italic?: boolean;
+}
+
+export interface TableData {
+  headers: string[];
+  rows: string[][];
+}
+
+export interface PdfParagraphExtra {
+  pdfPage?: number;
+  runs?: InlineStyleSpan[];
+  card?: boolean;
+  table?: TableData;
+}
+
+export type HighlightMarkStyle = "highlight" | "underline" | "wavy" | "strike";
+
+/** Visual style of an inline reading highlight (stored in DocumentMeta.highlightMarks, synced via doc meta). */
+export interface HighlightMark {
+  style: HighlightMarkStyle;
+  /** Lowercase hex color, e.g. "#ffd60a" */
+  color: string;
+}
+
+export interface TextChange {
+  index: number;
+  start: number;
+  before: string;
+  after: string;
+}
+
+export interface Revision {
+  at: string;
+  changes: TextChange[];
+  restored: boolean;
+}
+
+export interface DocumentMeta {
+  pdfPages?: number[];
+  revisions?: Revision[];
+  htmlFileName?: string;
+  contentType?: DocContentType;
+  /** Industry / subject category label, e.g. 人工智能 / 创业商业 */
+  category?: string;
+  chapters?: ChapterEntry[];
+  /** Paragraph index -> bold/italic character spans in plain paragraph text (adds no extra characters). */
+  inlineStyles?: Record<number, InlineStyleSpan[]>;
+  /** Paragraph indices rendered as soft callout / card boxes. */
+  cards?: Record<number, true>;
+  /** Paragraph index -> structured table rendered natively (placeholder text stored in paragraphs). */
+  tables?: Record<number, TableData>;
+  /** Highlight id -> visual mark style/color (highlight id -> HighlightMark, synced with documents.meta). */
+  highlightMarks?: Record<string, HighlightMark>;
+}
 
 export interface ArticleStudyGuide {
   zhTitle?: string;
@@ -24,6 +95,7 @@ export interface DocumentItem {
   paragraphs: string[];
   summary?: string;
   studyGuide?: ArticleStudyGuide;
+  meta?: DocumentMeta;
   createdAt: string;
   updatedAt: string;
 }
@@ -125,6 +197,21 @@ export interface AISettings {
   cliAllowWorkspaceRead?: boolean;
   /** Folder path exposed to local CLI agent when workspace read is enabled */
   cliWorkspaceDir?: string;
+}
+
+export interface AIProviderProfile {
+  id: string;
+  name: string;
+  provider: "openai-compatible" | "gemini";
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+  updatedAt: string;
+}
+
+export interface AIProfilesStore {
+  activeId: string | null;
+  profiles: AIProviderProfile[];
 }
 
 export interface LookupHistoryItem {

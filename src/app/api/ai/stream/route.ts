@@ -1,14 +1,19 @@
-import { spawn } from "child_process";
+import { spawn, execFileSync } from "child_process";
 import fs from "fs";
 import os from "os";
 import path from "path";
 import { resolveAIConfig } from "@/lib/ai-client";
 import { getExpandedPathEnv, resolveBinaryPath } from "@/lib/local-cli";
+import { hasJsonContentType, isLocalCliAllowed, isSameOriginRequest } from "@/lib/security";
+import { assertSafeRemoteUrl } from "@/lib/url-safety";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { getAuthenticatedUser } from "@/lib/supabase/server";
 import type { AISettings, ChatMessage } from "@/lib/types";
-import { execFileSync } from "child_process";
 
+import { isHostedDeployment } from "@/lib/deployment";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 function detectMacSystemProxy(): string | null {
   if (process.platform !== "darwin") return null;
@@ -36,33 +41,115 @@ function sseEncode(event: Record<string, unknown>): Uint8Array {
   return new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`);
 }
 
+function upstreamErrorMessage(status: number): string {
+  if (status === 401 || status === 403) return "AI 鉴权失败，请检查 API Key 与模型权限。";
+  if (status === 429) return "AI 请求过于频繁或额度不足，请稍后再试。";
+  if (status === 404) return "未找到该模型或接口地址，请检查 Base URL 和模型名称。";
+  return `AI 服务请求失败（HTTP ${status}）。`;
+}
+
 export async function POST(request: Request) {
-  const body = (await request.json()) as {
-    docTitle: string;
-    docContent: string;
-    messages: ChatMessage[];
-    quote?: string;
+  if (!isSameOriginRequest(request)) {
+    return Response.json({ error: "拒绝跨站请求" }, { status: 403 });
+  }
+  if (!hasJsonContentType(request)) {
+    return Response.json({ error: "请使用 application/json" }, { status: 415 });
+  }
+
+  let body: {
+    docTitle?: string;
+    docContent?: string;
+    messages?: ChatMessage[];
     settings?: AISettings;
   };
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "请求体不是有效 JSON" }, { status: 400 });
+  }
 
-  const { docTitle, docContent, messages, settings } = body;
-  const cfg = resolveAIConfig(settings);
+  const docTitle = String(body.docTitle || "").slice(0, 200);
+  const docContent = String(body.docContent || "").slice(0, 10000);
+  const messages = Array.isArray(body.messages) ? body.messages.slice(-12) : [];
+  const settings = body.settings;
+
+  const allowLocalCli = isLocalCliAllowed(request);
+  let isSignedIn = false;
+  if (isSupabaseConfigured()) {
+    const { user } = await getAuthenticatedUser(request).catch(() => ({ user: null }));
+    isSignedIn = Boolean(user);
+  }
+  const cfg = resolveAIConfig(settings, { allowServerEnvKey: allowLocalCli || isSignedIn });
   const selectedEngine = cfg.chatEngine || "http-api";
 
-  const systemPrompt = `你是「LexiTrace · 词迹」的 AI 精读伴读助手。
-用户正在阅读文档：《${docTitle}》。
-以下是文档正文供你参考（回答要紧密结合文档内容，中文为主，专业术语保留英文，善用清晰的 Markdown 排版）：
----
-${(docContent || "").slice(0, 9500)}
----`;
+  // Fail before opening an SSE stream so clients can handle clear setup prompts without persisting fake replies.
+  if (selectedEngine === "local-cli" && !allowLocalCli) {
+    return Response.json(
+      {
+        code: "LOCAL_CLI_UNAVAILABLE",
+        error: "本地 CLI 仅在电脑本地运行版可用。网页版请在设置中切换为 HTTP API。",
+      },
+      { status: 400 }
+    );
+  }
+  if (selectedEngine === "http-api" && !cfg.apiKey) {
+    return Response.json(
+      {
+        code: "AI_NOT_CONFIGURED",
+        error: "尚未连接 AI 服务。请在「设置」中填写 API Key，连接后再提问。",
+      },
+      { status: 400 }
+    );
+  }
+
+  const systemPrompt = `你是英文阅读伴读助手。用户正在阅读《${docTitle}》。
+请基于原文作答，中文为主，专业术语保留英文。回答直接、具体、有条理，善用简短列表与 Markdown，不要奉承或开场寒暄；原文没有的信息请明确说明。
+原文节选：
+${docContent}`;
 
   const llmMessages = [
     { role: "system" as const, content: systemPrompt },
-    ...messages.slice(-10).map((m) => ({
+    ...messages.map((m) => ({
       role: m.role as "user" | "assistant",
       content: m.quote ? `【引用原文】${m.quote}\n\n${m.content}` : m.content,
     })),
   ];
+
+  const allowPrivate = (() => {
+    try {
+      const u = new URL(cfg.baseUrl);
+      const h = u.hostname.toLowerCase();
+      return (
+        u.protocol === "http:" &&
+        !isHostedDeployment() &&
+        (h === "localhost" ||
+          h === "127.0.0.1" ||
+          h === "::1" ||
+          h.endsWith(".local") ||
+          h.startsWith("192.168.") ||
+          h.startsWith("10.") ||
+          /^172\.(1[6-9]|2\d|3[01])\./.test(h))
+      );
+    } catch {
+      return false;
+    }
+  })();
+
+  // Pre-validate HTTP upstream URL (DNS + SSRF checks) before opening stream.
+  if (selectedEngine !== "local-cli") {
+    try {
+      await assertSafeRemoteUrl(cfg.baseUrl, {
+        allowPrivateNetwork: allowPrivate,
+        allowCustomPort: allowPrivate,
+        requireHttps: Boolean(isHostedDeployment()),
+      });
+    } catch (err) {
+      return Response.json(
+        { error: err instanceof Error ? err.message : "接口地址不安全或无法解析" },
+        { status: 400 }
+      );
+    }
+  }
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -70,10 +157,9 @@ ${(docContent || "").slice(0, 9500)}
         try {
           controller.enqueue(sseEncode(payload));
         } catch {
-          // stream already closed by client abort
+          // stream closed by client
         }
       };
-
       const finish = () => {
         try {
           controller.close();
@@ -82,12 +168,15 @@ ${(docContent || "").slice(0, 9500)}
         }
       };
 
+      const combinedAbort = AbortSignal.any([
+        request.signal,
+        AbortSignal.timeout(58_000),
+      ]);
+
       try {
-        // 1. LOCAL CLI STREAMING
         if (selectedEngine === "local-cli") {
           const tool = cfg.cliTool || "claude";
-          const engineLabel = `local-cli:${tool}`;
-          send({ type: "meta", engineUsed: engineLabel });
+          send({ type: "meta", engineUsed: `local-cli:${tool}` });
 
           const combinedPrompt = llmMessages
             .map((m) =>
@@ -134,7 +223,10 @@ ${(docContent || "").slice(0, 9500)}
           } else if (tool === "codex") {
             cmd = resolveBinaryPath(cfg.cliCustomCommand || "codex") || "";
             if (!cmd) throw new Error("未找到本机 codex 命令");
-            codexOutFile = path.join(os.tmpdir(), `lexitrace-codex-${Date.now()}.txt`);
+            codexOutFile = path.join(
+              os.tmpdir(),
+              `lexitrace-codex-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.txt`
+            );
             args = [
               "exec",
               "--skip-git-repo-check",
@@ -178,29 +270,40 @@ ${(docContent || "").slice(0, 9500)}
             const child = spawn(cmd, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
             let stderr = "";
             let streamedChars = 0;
+            let settled = false;
+
+            const timer = setTimeout(() => {
+              if (settled) return;
+              child.kill("SIGKILL");
+            }, 120_000);
 
             const onAbort = () => {
               child.kill("SIGTERM");
-              resolve();
             };
             request.signal.addEventListener("abort", onAbort, { once: true });
 
             child.stdout.on("data", (chunk: Buffer) => {
-              if (codexOutFile) return; // codex writes clean output to codexOutFile
+              if (codexOutFile) return;
               const text = chunk.toString("utf-8");
               if (text) {
                 streamedChars += text.length;
                 send({ type: "delta", text });
               }
             });
-
             child.stderr.on("data", (chunk: Buffer) => {
               stderr += chunk.toString("utf-8");
             });
-
-            child.on("error", (err) => reject(new Error(`启动本地 CLI 失败：${err.message}`)));
-
+            child.on("error", (err) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              request.signal.removeEventListener("abort", onAbort);
+              reject(new Error(`启动本地 CLI 失败：${err.message}`));
+            });
             child.on("close", (code) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
               request.signal.removeEventListener("abort", onAbort);
               if (codexOutFile && fs.existsSync(codexOutFile)) {
                 try {
@@ -213,6 +316,10 @@ ${(docContent || "").slice(0, 9500)}
                 } catch {}
               }
               if (code !== 0 && streamedChars === 0) {
+                if (request.signal.aborted) {
+                  resolve();
+                  return;
+                }
                 reject(
                   new Error(`本地 CLI (${tool}) 返回错误 (exit ${code})：${stderr.trim().slice(0, 240)}`)
                 );
@@ -225,30 +332,15 @@ ${(docContent || "").slice(0, 9500)}
             child.stdin.end();
           });
 
-          send({ type: "done" });
+          if (!request.signal.aborted) send({ type: "done" });
           finish();
           return;
         }
 
-        // 2. MOCK DEMO STREAMING (when no API Key configured)
-        if (!cfg.apiKey) {
-          send({ type: "meta", engineUsed: "demo" });
-          const demoText =
-            `（演示模式：尚未配置 API Key 或本地 CLI）\n\n我已挂载《${docTitle}》全文。你可以在左下角 **「AI 设置与导出」** 配置 HTTP API 或本地 CLI（如 Antigravity \`agy\`），立刻启用真实流式伴读体验！`;
-          for (const ch of demoText) {
-            send({ type: "delta", text: ch });
-            await new Promise((r) => setTimeout(r, 14));
-          }
-          send({ type: "done" });
-          finish();
-          return;
-        }
-
-        // 3. GEMINI NATIVE STREAMING SSE
         if (cfg.provider === "gemini") {
           send({ type: "meta", engineUsed: `gemini:${cfg.model}` });
           const base = cfg.baseUrl.replace(/\/$/, "");
-          const url = `${base}/models/${encodeURIComponent(cfg.model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(cfg.apiKey)}`;
+          const url = `${base}/models/${encodeURIComponent(cfg.model)}:streamGenerateContent?alt=sse`;
           const contents = llmMessages
             .filter((m) => m.role !== "system")
             .map((m) => ({
@@ -258,8 +350,9 @@ ${(docContent || "").slice(0, 9500)}
 
           const upstream = await fetch(url, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
-            signal: request.signal,
+            redirect: "manual",
+            headers: { "Content-Type": "application/json", "x-goog-api-key": cfg.apiKey },
+            signal: combinedAbort,
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: systemPrompt }] },
               contents,
@@ -268,8 +361,7 @@ ${(docContent || "").slice(0, 9500)}
           });
 
           if (!upstream.ok || !upstream.body) {
-            const errText = await upstream.text().catch(() => "");
-            throw new Error(`Gemini API 错误 (${upstream.status}): ${errText.slice(0, 200)}`);
+            throw new Error(upstreamErrorMessage(upstream.status));
           }
 
           const reader = upstream.body.getReader();
@@ -282,7 +374,6 @@ ${(docContent || "").slice(0, 9500)}
             buffer += decoder.decode(value, { stream: true });
             const lines = buffer.split("\n");
             buffer = lines.pop() || "";
-
             for (const line of lines) {
               const trimmed = line.trim();
               if (!trimmed.startsWith("data:")) continue;
@@ -290,30 +381,32 @@ ${(docContent || "").slice(0, 9500)}
               if (!payloadStr || payloadStr === "[DONE]") continue;
               try {
                 const json = JSON.parse(payloadStr);
-                const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+                const parts = json?.candidates?.[0]?.content?.parts;
+                const text = Array.isArray(parts)
+                  ? parts.map((p: { text?: string }) => p?.text || "").join("")
+                  : "";
                 if (text) send({ type: "delta", text });
               } catch {
                 // ignore partial chunk
               }
             }
           }
-
           send({ type: "done" });
           finish();
           return;
         }
 
-        // 4. OPENAI-COMPATIBLE STREAMING SSE (OpenAI, DeepSeek, OpenRouter, etc.)
         send({ type: "meta", engineUsed: `openai-compatible:${cfg.model}` });
         const base = cfg.baseUrl.replace(/\/$/, "");
         const url = `${base}/chat/completions`;
         const upstream = await fetch(url, {
           method: "POST",
+          redirect: "manual",
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${cfg.apiKey}`,
           },
-          signal: request.signal,
+          signal: combinedAbort,
           body: JSON.stringify({
             model: cfg.model,
             messages: llmMessages,
@@ -323,8 +416,7 @@ ${(docContent || "").slice(0, 9500)}
         });
 
         if (!upstream.ok || !upstream.body) {
-          const errText = await upstream.text().catch(() => "");
-          throw new Error(`AI API 错误 (${upstream.status}): ${errText.slice(0, 200)}`);
+          throw new Error(upstreamErrorMessage(upstream.status));
         }
 
         const reader = upstream.body.getReader();
@@ -346,14 +438,9 @@ ${(docContent || "").slice(0, 9500)}
             try {
               const json = JSON.parse(payloadStr);
               const delta = json?.choices?.[0]?.delta;
-              if (delta?.reasoning_content) {
-                send({ type: "thinking", text: delta.reasoning_content });
-              }
-              if (delta?.content) {
-                send({ type: "delta", text: delta.content });
-              }
+              if (delta?.content) send({ type: "delta", text: delta.content });
             } catch {
-              // ignore non-JSON SSE keepalive lines
+              // ignore keepalive / non-JSON lines
             }
           }
         }
@@ -361,7 +448,7 @@ ${(docContent || "").slice(0, 9500)}
         send({ type: "done" });
         finish();
       } catch (err) {
-        if (err instanceof Error && err.name === "AbortError") {
+        if (err instanceof Error && (err.name === "AbortError" || request.signal.aborted)) {
           finish();
           return;
         }

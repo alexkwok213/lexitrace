@@ -4,6 +4,7 @@ import os from "os";
 import path from "path";
 import type { LocalCLITool } from "./types";
 
+import { isHostedDeployment } from "@/lib/deployment";
 export interface DetectedCLI {
   tool: Exclude<LocalCLITool, "custom">;
   label: string;
@@ -88,6 +89,9 @@ export function resolveBinaryPath(binary: string): string | null {
 }
 
 export function detectInstalledCLIs(): DetectedCLI[] {
+  if (isHostedDeployment() || process.env.LEXITRACE_DISABLE_LOCAL_CLI === "1") {
+    return [];
+  }
   const env = { ...process.env, PATH: getExpandedPathEnv() };
   return CLI_DEFS.map((def) => {
     const resolvedPath = resolveBinaryPath(def.binary);
@@ -150,6 +154,9 @@ function detectMacSystemProxy(): string | null {
 }
 
 export async function runLocalCLI(opts: RunLocalCLIOptions): Promise<string> {
+  if (isHostedDeployment() || process.env.LEXITRACE_DISABLE_LOCAL_CLI === "1") {
+    throw new Error("本地 CLI 仅在本地运行版可用，网页版请使用 HTTP API。");
+  }
   const timeoutMs = opts.timeoutMs ?? 90000;
   const sysProxy = detectMacSystemProxy();
   const env: NodeJS.ProcessEnv = {

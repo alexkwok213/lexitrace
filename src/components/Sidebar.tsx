@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import {
   BookOpen,
   Library,
@@ -10,16 +11,18 @@ import {
   NotebookPen,
   RotateCcw,
   Settings,
-  Sparkles,
-  CheckCircle2,
-  Loader2,
   History,
+  Home,
   PanelLeftClose,
   Cloud,
-  CloudOff,
+  X,
+  Loader2,
+  ChevronRight,
 } from "lucide-react";
+import { APP_VERSION } from "@/lib/changelog";
 
 export type NavTab =
+  | "home"
   | "read"
   | "library"
   | "words"
@@ -27,7 +30,8 @@ export type NavTab =
   | "history"
   | "concepts"
   | "notes"
-  | "review";
+  | "review"
+  | "account";
 
 interface SidebarProps {
   activeTab: NavTab;
@@ -40,231 +44,285 @@ interface SidebarProps {
     concepts: number;
     dueReview: number;
   };
-  hasApiKey: boolean;
+  hasApiKey?: boolean;
   engineBadge?: string;
   syncStatus: "saved" | "saving" | "error";
-  storageMode: "supabase" | "local";
-  supabaseConfigured: boolean;
+  storageMode: "supabase" | "local" | "browser";
+  supabaseConfigured?: boolean;
   userEmail: string | null;
+  userUsername?: string | null;
   collapsed?: boolean;
   onToggleCollapse?: () => void;
   onOpenSettings: () => void;
   onOpenCloudSync: () => void;
+  hasUnreadChangelog?: boolean;
+  onMarkChangelogRead?: () => void;
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
+  /** Optional segmented tabs shown in the 52px header (used in Reader to unify [导航 | 目录 | 标注]). */
+  headerTabs?: React.ReactNode;
+  /** Optional alternative body replacing nav + footer when another tab (目录/标注) is active. */
+  altContent?: React.ReactNode;
 }
 
 export function Sidebar({
   activeTab,
   onSelectTab,
   counts,
-  hasApiKey,
-  engineBadge,
   syncStatus,
   storageMode,
-  supabaseConfigured,
   userEmail,
+  userUsername,
   collapsed,
   onToggleCollapse,
   onOpenSettings,
   onOpenCloudSync,
+  hasUnreadChangelog,
+  onMarkChangelogRead,
+  mobileOpen,
+  onCloseMobile,
+  headerTabs,
+  altContent,
 }: SidebarProps) {
-  if (collapsed) return null;
-  const learningItems: { id: NavTab; label: string; icon: React.ReactNode; badge?: number }[] = [
-    { id: "read", label: "沉浸精读", icon: <BookOpen className="w-4 h-4" /> },
-    { id: "library", label: "文章与笔记库", icon: <Library className="w-4 h-4" />, badge: counts.docs },
-    { id: "words", label: "单词本", icon: <BookA className="w-4 h-4" />, badge: counts.words },
-    { id: "sentences", label: "句子库", icon: <Quote className="w-4 h-4" />, badge: counts.sentences },
-  ];
-
-  const knowledgeItems: { id: NavTab; label: string; icon: React.ReactNode; badge?: number; alert?: boolean }[] = [
-    { id: "history", label: "查词与阅读记录", icon: <History className="w-4 h-4" />, badge: counts.lookups },
-    { id: "concepts", label: "AI 概念库", icon: <Lightbulb className="w-4 h-4" />, badge: counts.concepts },
-    { id: "notes", label: "康奈尔笔记", icon: <NotebookPen className="w-4 h-4" /> },
+  const items: {
+    id: NavTab;
+    label: string;
+    icon: React.ReactNode;
+    count?: number;
+    showPill?: boolean;
+  }[] = [
+    { id: "home", label: "主页", icon: <Home className="w-4 h-4" /> },
     {
-      id: "review",
-      label: "复习中心",
-      icon: <RotateCcw className="w-4 h-4" />,
-      badge: counts.dueReview,
-      alert: counts.dueReview > 0,
+      id: "library",
+      label: "文库",
+      icon: <Library className="w-4 h-4" />,
+      count: counts.docs,
     },
+    { id: "read", label: "阅读", icon: <BookOpen className="w-4 h-4" /> },
+    { id: "words", label: "单词", icon: <BookA className="w-4 h-4" />, count: counts.words },
+    {
+      id: "sentences",
+      label: "句子",
+      icon: <Quote className="w-4 h-4" />,
+      count: counts.sentences,
+    },
+    { id: "review", label: "复习", icon: <RotateCcw className="w-4 h-4" />, count: counts.dueReview, showPill: counts.dueReview > 0 },
+    { id: "history", label: "记录", icon: <History className="w-4 h-4" /> },
+    { id: "concepts", label: "概念", icon: <Lightbulb className="w-4 h-4" />, count: counts.concepts },
+    { id: "notes", label: "笔记", icon: <NotebookPen className="w-4 h-4" /> },
   ];
 
-  return (
-    <aside className="w-60 shrink-0 bg-white border-r border-stone-200 flex flex-col h-screen sticky top-0 select-none">
-      {/* Brand */}
-      <div className="px-4 py-4 border-b border-stone-100 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-stone-950 text-amber-300 flex items-center justify-center font-bold text-xs tracking-tight shadow-xs shrink-0">
-            LT
-          </div>
-          <div className="min-w-0">
-            <div className="font-bold text-sm text-stone-950 truncate flex items-center gap-1.5">
-              LexiTrace
-              <span className="text-[11px] font-medium text-stone-400">词迹</span>
-            </div>
-            <div className="text-[11px] text-stone-500 truncate">AI 精读 · 语境溯源知识库</div>
-          </div>
-        </div>
-        {onToggleCollapse && (
+  const handleNav = (tab: NavTab) => {
+    onSelectTab(tab);
+    onCloseMobile?.();
+  };
+
+  const shortEmail = userEmail ? userEmail.split("@")[0] : null;
+  const isCloudUser = storageMode === "supabase" && Boolean(userEmail || userUsername);
+  const displayUsername = userUsername || shortEmail || "已登录";
+  const avatarChar = (Array.from(displayUsername)[0] || "U").toUpperCase();
+
+  const panel = (
+    <aside
+      className={`flex flex-col h-full ${
+        mobileOpen
+          ? "w-[248px]"
+          : headerTabs
+          ? "w-[236px] xl:w-[252px]"
+          : "w-[208px] xl:w-[224px]"
+      } bg-[#F5F5F7] border-r border-black/[0.06] select-none ${
+        mobileOpen ? "shadow-2xl" : "sticky top-0 h-screen shrink-0"
+      }`}
+    >
+      {/* Brand / Unified Reader Header */}
+      <div
+        className={`h-[52px] shrink-0 flex items-center justify-between ${
+          headerTabs
+            ? "px-2.5 gap-1.5 border-b border-black/[0.06]"
+            : "pl-[18px] pr-3"
+        }`}
+      >
+        {headerTabs ? (
+          <div className="flex-1 min-w-0">{headerTabs}</div>
+        ) : (
           <button
-            onClick={onToggleCollapse}
-            className="p-1.5 rounded-lg text-stone-400 hover:text-stone-800 hover:bg-stone-100 shrink-0"
-            title="收起左侧导航栏 (⌘\)"
+            type="button"
+            onClick={() => handleNav("home")}
+            title="返回工作台主页"
+            className="flex items-center gap-1.5 min-w-0 rounded-[8px] hover:opacity-80 transition-opacity"
           >
-            <PanelLeftClose className="w-4 h-4" />
+            <div className="w-6 h-6 rounded-[7px] bg-[#0071E3] text-white flex items-center justify-center shadow-[0_1px_4px_rgba(0,113,227,0.25)] shrink-0">
+              <BookOpen className="w-3.5 h-3.5" strokeWidth={2.3} />
+            </div>
+            <span className="text-[15px] font-semibold tracking-[-0.02em] text-[#1d1d1f]">
+              LexiTrace
+            </span>
           </button>
+        )}
+        {mobileOpen ? (
+          <button
+            onClick={onCloseMobile}
+            className="apple-icon-btn !w-7 !h-7 lg:hidden shrink-0"
+            aria-label="关闭导航"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        ) : (
+          onToggleCollapse && (
+            <button
+              onClick={onToggleCollapse}
+              className="apple-icon-btn !w-7 !h-7 shrink-0"
+              title="收起侧栏 (⌘\)"
+              aria-label="收起侧栏"
+            >
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
+          )
         )}
       </div>
 
-      {/* Nav Groups */}
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
-        <div>
-          <div className="px-2.5 mb-2 text-[11px] font-medium uppercase tracking-wider text-stone-400">
-            学习空间
-          </div>
-          <div className="space-y-0.5">
-            {learningItems.map((item) => {
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => onSelectTab(item.id)}
-                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-sm transition-colors ${
-                    active
-                      ? "bg-stone-900 text-white font-medium"
-                      : "text-stone-700 hover:bg-stone-100"
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    {item.icon}
-                    {item.label}
-                  </span>
-                  {item.badge !== undefined && item.badge > 0 && (
-                    <span
-                      className={`text-xs px-1.5 py-0.5 rounded-full ${
-                        active ? "bg-white/20 text-white" : "bg-stone-100 text-stone-600"
-                      }`}
-                    >
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div>
-          <div className="px-2.5 mb-2 text-[11px] font-medium uppercase tracking-wider text-stone-400">
-            知识管理
-          </div>
-          <div className="space-y-0.5">
-            {knowledgeItems.map((item) => {
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => onSelectTab(item.id)}
-                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-sm transition-colors ${
-                    active
-                      ? "bg-stone-900 text-white font-medium"
-                      : "text-stone-700 hover:bg-stone-100"
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    {item.icon}
-                    {item.label}
-                  </span>
-                  {item.badge !== undefined && item.badge > 0 && (
-                    <span
-                      className={`text-xs px-1.5 py-0.5 rounded-full ${
-                        active
-                          ? "bg-white/20 text-white"
-                          : item.alert
-                          ? "bg-amber-100 text-amber-800 font-medium"
-                          : "bg-stone-100 text-stone-600"
-                      }`}
-                    >
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </nav>
-
-      {/* Bottom Status & AI Settings */}
-      <div className="p-3 border-t border-stone-100 space-y-2">
-        {supabaseConfigured && (
-          <button
-            onClick={onOpenCloudSync}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg border text-xs transition-colors ${
-              storageMode === "supabase"
-                ? "border-emerald-200 bg-emerald-50/60 hover:bg-emerald-50 text-emerald-900"
-                : "border-stone-200 hover:bg-stone-50 text-stone-700"
-            }`}
-          >
-            <span className="flex items-center gap-2 font-medium min-w-0">
-              {storageMode === "supabase" ? (
-                <Cloud className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              ) : (
-                <CloudOff className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-              )}
-              <span className="truncate">
-                {storageMode === "supabase" ? userEmail || "Supabase 云端" : "登录云同步"}
-              </span>
-            </span>
-            <span
-              className={`px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0 ${
-                storageMode === "supabase"
-                  ? "bg-emerald-100 text-emerald-700"
-                  : "bg-stone-100 text-stone-600"
+      {altContent !== undefined ? (
+        <div className="flex-1 flex flex-col min-h-0 bg-white">{altContent}</div>
+      ) : (
+        <>
+          {/* Navigation */}
+          <nav className="flex-1 overflow-y-auto px-2.5 py-2 space-y-0.5">
+        {items.map((item) => {
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              onClick={() => handleNav(item.id)}
+              className={`w-full flex items-center justify-between px-3 py-[7px] rounded-[9px] text-[13.5px] transition-colors ${
+                active
+                  ? "bg-black/[0.065] text-[#1d1d1f] font-medium"
+                  : "text-[#3a3a3e] hover:bg-black/[0.04]"
               }`}
             >
-              {storageMode === "supabase" ? "云端" : "未登录"}
+              <span className="flex items-center gap-2.5">
+                <span className={active ? "text-[#0071E3]" : "text-[#6e6e73]"}>
+                  {item.icon}
+                </span>
+                {item.label}
+              </span>
+              {item.count !== undefined && item.count > 0 && (
+                item.showPill ? (
+                  <span className="min-w-[20px] px-1.5 py-0.5 rounded-full bg-[#0071E3] text-white text-[10px] font-semibold text-center leading-none">
+                    {item.count > 99 ? "99+" : item.count}
+                  </span>
+                ) : (
+                  <span className="text-[12px] text-[#98989f] tabular-nums font-normal">
+                    {item.count}
+                  </span>
+                )
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Footer */}
+      <div className="px-2.5 pb-3 pt-2 border-t border-black/[0.06] space-y-0.5">
+        {isCloudUser ? (
+          <button
+            onClick={() => handleNav("account")}
+            title="账号信息"
+            aria-label="账号信息"
+            data-testid="sidebar-account-btn"
+            className={`w-full flex items-center gap-1.5 px-3 py-2 rounded-[9px] transition-colors ${
+              activeTab === "account"
+                ? "bg-black/[0.065]"
+                : "hover:bg-black/[0.04]"
+            }`}
+          >
+            <span className="-ml-1 w-6 h-6 rounded-full bg-[#0071E3] text-white text-[11px] font-semibold flex items-center justify-center shrink-0 select-none">
+              {avatarChar}
+            </span>
+            <span className="flex-1 min-w-0 text-left">
+              <span className="block text-[13px] font-medium text-[#1d1d1f] truncate leading-[1.3]">
+                {displayUsername}
+              </span>
+              <span className="block text-[11px] text-[#86868b] truncate leading-[1.3] mt-0.5">
+                账号与同步
+              </span>
+            </span>
+            <ChevronRight className="w-3.5 h-3.5 text-[#98989f] shrink-0" />
+          </button>
+        ) : (
+          <button
+            onClick={() => {
+              onOpenCloudSync();
+              onCloseMobile?.();
+            }}
+            className="w-full flex items-center justify-between px-3 py-[7px] rounded-[9px] text-[13.5px] text-[#3a3a3e] hover:bg-black/[0.04] transition-colors"
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Cloud className="w-4 h-4 shrink-0 text-[#6e6e73]" />
+              <span className="truncate">登录 / 注册</span>
+            </span>
+            <span className="text-[11.5px] text-[#98989f] shrink-0 ml-2 tabular-nums">
+              {syncStatus === "saving"
+                ? "保存中…"
+                : syncStatus === "error"
+                ? "保存失败"
+                : "存本机"}
             </span>
           </button>
         )}
 
         <button
-          onClick={onOpenSettings}
-          className="w-full flex items-center justify-between px-3 py-2 rounded-lg border border-stone-200 hover:bg-stone-50 text-xs transition-colors"
+          onClick={() => {
+            onOpenSettings();
+            onCloseMobile?.();
+          }}
+          className="w-full flex items-center justify-between px-3 py-[7px] rounded-[9px] text-[13.5px] text-[#3a3a3e] hover:bg-black/[0.04] transition-colors"
         >
-          <span className="flex items-center gap-2 text-stone-700 font-medium">
-            <Settings className="w-3.5 h-3.5 text-stone-500" />
-            AI 设置与导出
+          <span className="flex items-center gap-2.5">
+            <Settings className="w-4 h-4 text-[#6e6e73]" />
+            设置
           </span>
-          <span
-            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${
-              hasApiKey
-                ? "bg-emerald-50 text-emerald-700"
-                : "bg-amber-50 text-amber-700"
-            }`}
-          >
-            <Sparkles className="w-2.5 h-2.5" />
-            {engineBadge || (hasApiKey ? "已连接" : "演示模式")}
-          </span>
+          {syncStatus === "saving" && (
+            <Loader2 className="w-3 h-3 animate-spin text-[#86868b]" />
+          )}
         </button>
 
-        <div className="flex items-center justify-between px-2 py-1 text-[11px] text-stone-500">
-          <span>{storageMode === "supabase" ? "Supabase · RLS" : "Local-First · 本地"}</span>
-          <span className="inline-flex items-center gap-1">
-            {syncStatus === "saving" ? (
-              <>
-                <Loader2 className="w-3 h-3 animate-spin" /> 同步中
-              </>
-            ) : syncStatus === "error" ? (
-              <span className="text-red-500">保存异常</span>
-            ) : (
-              <>
-                <CheckCircle2 className="w-3 h-3 text-emerald-600" />{" "}
-                {storageMode === "supabase" ? "云端+本地已同步" : "本地已持久化"}
-              </>
+        <div className="pl-[38px] pr-3 pt-1.5 pb-0.5 text-[11.5px] text-[#98989f] flex items-center justify-between">
+          <Link
+            href="/whats-new"
+            onClick={onMarkChangelogRead}
+            className="inline-flex items-center gap-1.5 hover:text-[#0071E3] transition-colors"
+          >
+            <span>版本 {APP_VERSION}</span>
+            {hasUnreadChangelog && (
+              <span className="w-1.5 h-1.5 rounded-full bg-[#0071E3]" aria-label="有新版本说明" />
             )}
-          </span>
+          </Link>
+          <Link
+            href="/"
+            onClick={onCloseMobile}
+            className="hover:text-[#0071E3] transition-colors"
+          >
+            官网
+          </Link>
         </div>
       </div>
+        </>
+      )}
     </aside>
   );
+
+  if (mobileOpen) {
+    return (
+      <div className="fixed inset-0 z-40 lg:hidden">
+        <div
+          className="absolute inset-0 bg-black/20"
+          onClick={onCloseMobile}
+        />
+        <div className="relative h-full w-fit">{panel}</div>
+      </div>
+    );
+  }
+
+  if (collapsed) return null;
+  return <div className="hidden lg:block shrink-0 sticky top-0 h-screen">{panel}</div>;
 }

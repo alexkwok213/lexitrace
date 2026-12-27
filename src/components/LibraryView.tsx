@@ -1,25 +1,56 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Plus,
+  LayoutGrid,
+  List,
+  FileCode2,
+  ArrowUp,
+  ArrowDown,
   Search,
   Bookmark,
   ExternalLink,
-  BookOpen,
   Globe,
   FileText,
-  Sparkles,
   Loader2,
   X,
   Trash2,
   FolderSync,
+  RefreshCw,
   Upload,
+  FolderUp,
+  FileUp,
+  CheckSquare,
+  Square,
+  AlertTriangle,
+  Puzzle,
+  Check,
+  BookOpen,
+  Pencil,
+  ChevronRight,
 } from "lucide-react";
+import { extractImageRefsFromMarkdown } from "@/lib/markdown";
+import { fileToCompressedDataUrl } from "@/lib/image-client";
+import { extractPdfInBrowser, type ExtractedPdfBook } from "@/lib/pdf-client";
+import { splitPdfPagesIntoChapters, type PdfSplitMode } from "@/lib/pdf-parser";
+import {
+  INDUSTRY_CATEGORIES,
+  buildBookFromChapterDrafts,
+  cleanTags,
+  inferAutoTags,
+  formatImportTime,
+  getCleanCardSubtitle,
+  getDocCategory,
+  getDocContentType,
+  inferDocumentCategory,
+} from "@/lib/doc-meta";
+import { LibraryList, fileType, progressValue, type LibrarySort } from "./LibraryList";
+import { WebImport } from "./WebImport";
+import { useConfirm } from "./ConfirmDialog";
 import type {
   DocumentItem,
   HighlightItem,
-  KnowledgeState,
   LookupHistoryItem,
   ReadingProgress,
 } from "@/lib/types";
@@ -31,9 +62,58 @@ interface LibraryViewProps {
   readingProgress: Record<string, ReadingProgress>;
   onOpenDoc: (docId: string) => void;
   onAddDoc: (doc: DocumentItem) => void;
-  onDeleteDoc: (docId: string) => void;
+  onImportPdf: (docs: DocumentItem[], file?: File) => Promise<boolean>;
+  onMergeImported: (payload: {
+    imported?: DocumentItem[];
+    updated?: DocumentItem[];
+  }) => void;
+  onUpdateDoc: (docId: string, patch: Partial<DocumentItem>) => void;
+  onDeleteDocs: (ids: string[]) => void;
+  onBookmarkDocs: (ids: string[], bookmarked: boolean) => void;
   onToggleBookmark: (docId: string) => void;
-  onReplaceState: (next: KnowledgeState) => void;
+  onRefreshCloud?: () => Promise<void>;
+  canSyncLocalFolder?: boolean;
+  openImportSignal?: number;
+  initialCategoryFilter?: { category: string; nonce: number } | null;
+}
+
+const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|avif|svg)$/i;
+const MAX_BUNDLE_CHARS = 2_600_000;
+
+function normalizeRelPath(p: string): string {
+  return p.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
+}
+
+function safeDecode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
+function dirnamePosix(p: string): string {
+  const idx = p.lastIndexOf("/");
+  return idx === -1 ? "" : p.slice(0, idx);
+}
+
+function basenamePosix(p: string): string {
+  const idx = p.lastIndexOf("/");
+  return idx === -1 ? p : p.slice(idx + 1);
+}
+
+function joinPosix(dir: string, rel: string): string {
+  const parts = `${dir ? `${dir}/` : ""}${rel}`.split("/");
+  const out: string[] = [];
+  for (const part of parts) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      if (out.length > 0) out.pop();
+    } else {
+      out.push(part);
+    }
+  }
+  return out.join("/");
 }
 
 export function LibraryView({
@@ -43,65 +123,269 @@ export function LibraryView({
   readingProgress,
   onOpenDoc,
   onAddDoc,
-  onDeleteDoc,
+  onImportPdf,
+  onMergeImported,
+  onUpdateDoc,
+  onDeleteDocs,
+  onBookmarkDocs,
   onToggleBookmark,
-  onReplaceState,
+  onRefreshCloud,
+  canSyncLocalFolder = false,
+  openImportSignal = 0,
+  initialCategoryFilter = null,
 }: LibraryViewProps) {
+  const { confirm, confirmDialog } = useConfirm();
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"all" | "article" | "ai_note" | "bookmarked">("all");
+  const [filter, setFilter] = useState<"all" | "book" | "article" | "ai_note" | "bookmarked">("all");
+  const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
+  const [sortBy, setSortBy] = useState<LibrarySort>("imported");
+  const [ascending, setAscending] = useState(false);
+  const [format, setFormat] = useState("all");
+  const [view, setView] = useState<"list" | "grid">(() =>
+    typeof window !== "undefined" && window.localStorage.getItem("lexitrace.libraryView") === "grid" ? "grid" : "list"
+  );
+  const changeView = (next: "list" | "grid") => {
+    setView(next);
+    try { window.localStorage.setItem("lexitrace.libraryView", next); } catch { /* session only */ }
+  };
+  const sortByField = (field: LibrarySort) => {
+    setAscending(field === sortBy ? !ascending : field === "title" || field === "category");
+    setSortBy(field);
+  };
+  const [editingDoc, setEditingDoc] = useState<DocumentItem | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editAuthor, setEditAuthor] = useState("");
+  const [editCategory, setEditCategory] = useState<string>(INDUSTRY_CATEGORIES[INDUSTRY_CATEGORIES.length - 1]);
+  const [editTags, setEditTags] = useState("");
+  const [textCategory, setTextCategory] = useState<string>("auto");
+  const [pdfCategory, setPdfCategory] = useState<string>("auto");
+  const [pdfAsBook, setPdfAsBook] = useState(true);
   const [showImport, setShowImport] = useState(false);
+  const lastImportSignalRef = useRef(0);
+  useEffect(() => {
+    if (openImportSignal > 0 && openImportSignal !== lastImportSignalRef.current) {
+      lastImportSignalRef.current = openImportSignal;
+      setImportMode("url");
+      setImportError(null);
+      setShowImport(true);
+    }
+  }, [openImportSignal]);
+  const lastCategoryNonceRef = useRef(0);
+  useEffect(() => {
+    if (initialCategoryFilter && initialCategoryFilter.nonce !== lastCategoryNonceRef.current) {
+      lastCategoryNonceRef.current = initialCategoryFilter.nonce;
+      setCategoryFilter(initialCategoryFilter.category);
+      setFilter("all");
+      setTagFilter(null);
+    }
+  }, [initialCategoryFilter]);
+  const [refreshing, setRefreshing] = useState(false);
   const [syncingFolder, setSyncingFolder] = useState(false);
   const [syncBanner, setSyncBanner] = useState<string | null>(null);
-  const [folderPath, setFolderPath] = useState(
+  const [folderPath, setFolderPath] = useState(() =>
     typeof window !== "undefined"
       ? window.localStorage.getItem("lexitrace.mdFolder") || ""
       : ""
   );
 
-  // Import modal states
-  const [importMode, setImportMode] = useState<"url" | "paste" | "ai_note">("url");
-  const [urlInput, setUrlInput] = useState("");
-  const [fetchingUrl, setFetchingUrl] = useState(false);
+  const [importMode, setImportMode] = useState<"url" | "html" | "md" | "paste" | "ai_note" | "pdf" | "clipper">(
+    "url"
+  );
   const [importError, setImportError] = useState<string | null>(null);
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
 
   const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
-  const [tagsInput, setTagsInput] = useState("AI Engineering");
+  const [tagsInput, setTagsInput] = useState("");
   const [contentInput, setContentInput] = useState("");
 
-  const filtered = useMemo(() => {
-    return documents.filter((d) => {
-      if (filter === "article" && d.kind !== "article") return false;
-      if (filter === "ai_note" && d.kind !== "ai_note") return false;
-      if (filter === "bookmarked" && !d.bookmarked) return false;
-      if (!query.trim()) return true;
-      const q = query.toLowerCase();
-      return (
-        d.title.toLowerCase().includes(q) ||
-        (d.author || "").toLowerCase().includes(q) ||
-        (d.summary || "").toLowerCase().includes(q) ||
-        d.tags.some((t) => t.toLowerCase().includes(q))
-      );
+  // PDF importer state
+  const [pdfParsing, setPdfParsing] = useState(false);
+  const [pdfProgress, setPdfProgress] = useState<{ done: number; total: number } | null>(null);
+  const manualPdf = useRef<File | undefined>(undefined);
+  const [pdfBook, setPdfBook] = useState<ExtractedPdfBook | null>(null);
+  const [pdfTitle, setPdfTitle] = useState("");
+  const [pdfAuthor, setPdfAuthor] = useState("");
+  const [pdfTags, setPdfTags] = useState("");
+  const [pdfSplitMode, setPdfSplitMode] = useState<PdfSplitMode>("auto");
+  const [pdfPagesPerChapter, setPdfPagesPerChapter] = useState(15);
+  const [selectedChapterIds, setSelectedChapterIds] = useState<Record<string, boolean>>({});
+  const [pdfImportMode, setPdfImportMode] = useState<"auto" | "manual">(() =>
+    typeof window !== "undefined" && window.localStorage.getItem("lexitrace.pdfImportMode") === "manual" ? "manual" : "auto"
+  );
+  const [pdfAutoBusy, setPdfAutoBusy] = useState<{
+    fileName: string;
+    index: number;
+    total: number;
+    percent: number;
+    stageLabel: string;
+  } | null>(null);
+  const autoCancelRef = useRef(false);
+  const quickPdfInputRef = useRef<HTMLInputElement | null>(null);
+  const [copiedServerUrl, setCopiedServerUrl] = useState(false);
+
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
+  const singleMdInputRef = useRef<HTMLInputElement | null>(null);
+  const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const pdfChapters = useMemo(() => {
+    if (!pdfBook) return [];
+    return splitPdfPagesIntoChapters({
+      bookTitle: pdfTitle || pdfBook.bookTitle,
+      pageParagraphs: pdfBook.pageParagraphs,
+      outline: pdfBook.outline,
+      mode: pdfSplitMode,
+      pagesPerChapter: pdfPagesPerChapter,
+      richPages: pdfBook.richPages,
+      imageUrls: pdfBook.imageUrls,
+      chapterOnlyTitles: true,
+      skipTrivialFrontMatter: true,
     });
-  }, [documents, filter, query]);
+  }, [pdfBook, pdfTitle, pdfSplitMode, pdfPagesPerChapter]);
+
+  const isChapterSelected = (id: string) => selectedChapterIds[id] !== false;
+
+  const highlightCountByDoc = useMemo(() => {
+    const m = new Map<string, { words: number; sentences: number }>();
+    for (const h of highlights) {
+      const cur = m.get(h.documentId) || { words: 0, sentences: 0 };
+      if (h.type === "word") cur.words++;
+      else cur.sentences++;
+      m.set(h.documentId, cur);
+    }
+    return m;
+  }, [highlights]);
+
+  const categories = useMemo(() => new Map(documents.map(d => [d.id, getDocCategory(d)])), [documents]);
+  const categoryCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const c of categories.values()) {
+      m.set(c, (m.get(c) || 0) + 1);
+    }
+    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+  }, [categories]);
+
+  const popularTags = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const d of documents) {
+      for (const t of cleanTags(d.tags)) m.set(t, (m.get(t) || 0) + 1);
+    }
+    return [...m.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 12)
+      .map(([t]) => t);
+  }, [documents]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return documents
+      .filter((d) => {
+        const ct = getDocContentType(d);
+        if (filter === "book" && ct !== "book") return false;
+        if (filter === "article" && (d.kind !== "article" || ct === "book")) return false;
+        if (filter === "ai_note" && d.kind !== "ai_note") return false;
+        if (filter === "bookmarked" && !d.bookmarked) return false;
+        if (format !== "all" && fileType(d).label !== format) return false;
+        if (categoryFilter !== "all" && categories.get(d.id) !== categoryFilter) return false;
+        if (tagFilter && !cleanTags(d.tags).includes(tagFilter)) return false;
+        if (!q) return true;
+        return (
+          d.title.toLowerCase().includes(q) ||
+          (d.author || "").toLowerCase().includes(q) ||
+          (d.summary || "").toLowerCase().includes(q) ||
+          (d.sourceUrl || "").toLowerCase().includes(q) ||
+          (d.meta?.htmlFileName || "").toLowerCase().includes(q) ||
+          categories.get(d.id)?.toLowerCase().includes(q) ||
+          cleanTags(d.tags).some((t) => t.toLowerCase().includes(q))
+        );
+      })
+      .sort((a, b) => {
+        const direction = ascending ? 1 : -1;
+        if (sortBy === "title") return direction * a.title.localeCompare(b.title, "zh-Hans-CN", { numeric: true });
+        if (sortBy === "category") return direction * categories.get(a.id)!.localeCompare(categories.get(b.id)!, "zh-Hans-CN");
+        if (sortBy === "progress") return direction * (progressValue(a, readingProgress[a.id]) - progressValue(b, readingProgress[b.id]));
+        const key = sortBy === "updated" ? "updatedAt" : "createdAt";
+        return direction * (a[key] || "").localeCompare(b[key] || "");
+      });
+  }, [documents, filter, query, categories, categoryFilter, tagFilter, sortBy, ascending, format, readingProgress]);
+
+  const filterCounts = {
+    all: documents.length,
+    book: documents.filter((d) => getDocContentType(d) === "book").length,
+    article: documents.filter((d) => d.kind === "article" && getDocContentType(d) !== "book").length,
+    ai_note: documents.filter((d) => d.kind === "ai_note").length,
+    bookmarked: documents.filter((d) => d.bookmarked).length,
+  };
+
+  const hasActiveFilters =
+    filter !== "all" || format !== "all" || categoryFilter !== "all" || Boolean(tagFilter) || Boolean(query.trim());
+
+  const clearAllFilters = () => {
+    setFilter("all");
+    setFormat("all");
+    setCategoryFilter("all");
+    setTagFilter(null);
+    setQuery("");
+  };
+
+  const openEditDialog = (doc: DocumentItem) => {
+    setEditingDoc(doc);
+    setEditTitle(doc.title);
+    setEditAuthor(doc.author || "");
+    setEditCategory(getDocCategory(doc));
+    setEditTags(cleanTags(doc.tags).join(", "));
+  };
+
+  const saveEditDialog = () => {
+    if (!editingDoc) return;
+    onUpdateDoc(editingDoc.id, {
+      title: editTitle.trim() || editingDoc.title,
+      author: editAuthor.trim() || undefined,
+      tags: cleanTags(editTags),
+      meta: {
+        ...(editingDoc.meta || {}),
+        category: editCategory,
+      },
+    });
+    setEditingDoc(null);
+  };
+
+  const flashBanner = (msg: string) => {
+    setSyncBanner(msg);
+    if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+    bannerTimerRef.current = setTimeout(() => setSyncBanner(null), 6000);
+  };
+
+  const existingDocMeta = () =>
+    documents.map((d) => ({ id: d.id, title: d.title, subtitle: d.subtitle }));
 
   const handleSyncLocalFolder = async () => {
     if (syncingFolder) return;
     setSyncingFolder(true);
     setSyncBanner(null);
     try {
+      try {
+        window.localStorage.setItem("lexitrace.mdFolder", folderPath);
+      } catch {
+        // ignore storage error
+      }
       const res = await fetch("/api/import-local", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ folderPath }),
+        body: JSON.stringify({ folderPath, existingDocuments: existingDocMeta() }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "同步失败");
-      if (data.state) onReplaceState(data.state);
-      setSyncBanner(
-        `同步完成：共扫描 ${data.totalFound} 个 Markdown 文件（新导入 ${data.importedCount} 篇，更新 ${data.updatedCount} 篇）`
+      onMergeImported({
+        imported: Array.isArray(data.imported) ? data.imported : [],
+        updated: Array.isArray(data.updated) ? data.updated : [],
+      });
+      flashBanner(
+        `目录同步完成：新增 ${data.importedCount || 0} 篇，更新 ${data.updatedCount || 0} 篇（共扫描 ${
+          data.totalFound || 0
+        } 个文件）`
       );
-      setTimeout(() => setSyncBanner(null), 5000);
     } catch (err) {
       setSyncBanner(err instanceof Error ? `同步失败：${err.message}` : "同步失败");
     } finally {
@@ -111,7 +395,10 @@ export function LibraryView({
 
   const handleUploadMarkdownFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
+    setImportError(null);
+    setUploadStatus(`正在导入 ${file.name}…`);
     try {
       const text = await file.text();
       const res = await fetch("/api/import-local", {
@@ -121,37 +408,454 @@ export function LibraryView({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "导入失败");
-      if (data.state) onReplaceState(data.state);
+      const imported: DocumentItem[] = Array.isArray(data.imported) ? data.imported : [];
+      onMergeImported({ imported });
       setShowImport(false);
-      if (data.imported?.[0]?.id) {
-        onOpenDoc(data.imported[0].id);
-      }
+      flashBanner("Markdown 导入成功");
+      if (imported[0]?.id) onOpenDoc(imported[0].id);
     } catch (err) {
       setImportError(err instanceof Error ? err.message : "上传解析失败");
+    } finally {
+      setUploadStatus(null);
     }
   };
 
-  const handleFetchUrl = async () => {
-    if (!urlInput.trim() || fetchingUrl) return;
-    setFetchingUrl(true);
+  const handleUploadMarkdownFolder = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const fileList = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (fileList.length === 0) return;
+
     setImportError(null);
+    setUploadStatus("正在读取文件夹…");
+
     try {
-      const res = await fetch("/api/import-url", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: urlInput.trim() }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "抓取失败");
-      setTitle(data.title || "");
-      setAuthor(data.author || "");
-      setContentInput((data.paragraphs || []).join("\n\n"));
-      setImportMode("paste");
+      const mdFiles: { file: File; relPath: string }[] = [];
+      const imgFiles: { file: File; relPath: string }[] = [];
+
+      for (const file of fileList) {
+        const relPath = normalizeRelPath(
+          (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name
+        );
+        if (relPath.split("/").some((seg) => seg.startsWith("."))) continue;
+        const lower = file.name.toLowerCase();
+        if (lower.endsWith(".md") || lower.endsWith(".markdown")) {
+          mdFiles.push({ file, relPath });
+        } else if (IMAGE_EXT_RE.test(file.name) || file.type.startsWith("image/")) {
+          imgFiles.push({ file, relPath });
+        }
+      }
+
+      if (mdFiles.length === 0) {
+        setImportError("所选文件夹中没有找到 .md 文件。");
+        setUploadStatus(null);
+        return;
+      }
+
+      // Compress & encode only referenced images once (cached by relative path).
+      const compressedCache = new Map<string, Promise<string | null>>();
+      const getCompressed = (img: { file: File; relPath: string }) => {
+        const hit = compressedCache.get(img.relPath);
+        if (hit) return hit;
+        const p = fileToCompressedDataUrl(img.file, {
+          maxBytes: 180 * 1024,
+          maxDimension: 1400,
+        })
+          .then((r) => r.dataUrl)
+          .catch(() => null);
+        compressedCache.set(img.relPath, p);
+        return p;
+      };
+
+      const bundle: {
+        docId: string;
+        filename: string;
+        relativePath: string;
+        markdownContent: string;
+        imageMap: Record<string, string>;
+      }[] = [];
+
+      for (let idx = 0; idx < mdFiles.length; idx++) {
+        const item = mdFiles[idx];
+        setUploadStatus(`正在处理文件 (${idx + 1}/${mdFiles.length})：${item.file.name}`);
+        const content = await item.file.text();
+        const refs = extractImageRefsFromMarkdown(content).slice(0, 20);
+        const mdDir = dirnamePosix(item.relPath);
+        const imageMap: Record<string, string> = {};
+        const usedImages = new Set<string>();
+        let embeddedCount = 0;
+
+        for (const ref of refs) {
+          if (embeddedCount >= 10) break;
+          if (/^https?:\/\//i.test(ref) || ref.startsWith("data:image/")) continue;
+          const cleanRef = safeDecode(ref.split(/[?#]/)[0]);
+          const targetRel = normalizeRelPath(joinPosix(mdDir, cleanRef));
+          const targetBase = basenamePosix(cleanRef).toLowerCase();
+
+          const hit =
+            imgFiles.find((img) => img.relPath.toLowerCase() === targetRel.toLowerCase()) ||
+            imgFiles.find((img) =>
+              img.relPath.toLowerCase().endsWith(`/${normalizeRelPath(cleanRef).toLowerCase()}`)
+            ) ||
+            imgFiles.find((img) => basenamePosix(img.relPath).toLowerCase() === targetBase);
+
+          if (hit && !usedImages.has(hit.relPath)) {
+            const dataUrl = await getCompressed(hit);
+            if (dataUrl) {
+              imageMap[hit.relPath] = dataUrl;
+              usedImages.add(hit.relPath);
+              embeddedCount++;
+            }
+          }
+        }
+
+        bundle.push({
+          docId: `doc-md-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+          filename: item.file.name,
+          relativePath: item.relPath,
+          markdownContent: content,
+          imageMap,
+        });
+      }
+
+      // Split into body-size-safe batches (Vercel request body cap is ~4.5MB).
+      const batches: (typeof bundle)[] = [];
+      let currentBatch: typeof bundle = [];
+      let currentChars = 0;
+      for (const b of bundle) {
+        const len = JSON.stringify(b).length;
+        if (currentBatch.length > 0 && currentChars + len > MAX_BUNDLE_CHARS) {
+          batches.push(currentBatch);
+          currentBatch = [];
+          currentChars = 0;
+        }
+        currentBatch.push(b);
+        currentChars += len;
+      }
+      if (currentBatch.length > 0) batches.push(currentBatch);
+
+      const allImported: DocumentItem[] = [];
+      for (let bi = 0; bi < batches.length; bi++) {
+        setUploadStatus(
+          batches.length > 1
+            ? `正在导入第 ${bi + 1}/${batches.length} 批（共 ${bundle.length} 篇）…`
+            : `正在导入 ${bundle.length} 篇文档…`
+        );
+        const res = await fetch("/api/import-local", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ bundle: batches[bi] }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "导入文件夹失败");
+        if (Array.isArray(data.imported)) allImported.push(...data.imported);
+      }
+
+      onMergeImported({ imported: allImported });
+      setShowImport(false);
+      flashBanner(`已导入 ${allImported.length} 篇 Markdown`);
+      if (allImported[0]?.id) onOpenDoc(allImported[0].id);
     } catch (err) {
-      setImportError(err instanceof Error ? err.message : "抓取失败");
+      setImportError(err instanceof Error ? err.message : "上传文件夹失败");
     } finally {
-      setFetchingUrl(false);
+      setUploadStatus(null);
     }
+  };
+
+  const switchPdfImportMode = (mode: "auto" | "manual") => {
+    setPdfImportMode(mode);
+    try { window.localStorage.setItem("lexitrace.pdfImportMode", mode); } catch { /* ignore */ }
+  };
+
+  const handleSelectPdfFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (files.length === 0) return;
+    if (pdfImportMode === "auto") {
+      await autoImportPdfFiles(files);
+    } else {
+      setImportMode("pdf");
+      setShowImport(true);
+      await handleSelectPdfManual(files[0]);
+    }
+  };
+
+  const handleSelectPdfManual = async (file: File) => {
+    setImportError(null);
+    setPdfBook(null);
+    setPdfParsing(true);
+    setPdfProgress({ done: 0, total: 1 });
+    setSelectedChapterIds({});
+
+    try {
+      const extracted = await extractPdfInBrowser(file, (done, total) => {
+        setPdfProgress({ done, total });
+      });
+      manualPdf.current = file;
+      setPdfBook(extracted);
+      const stem = file.name.replace(/\.pdf$/i, "").trim();
+      const cleanTitle = stem.length >= 2 && !/^[\d_-]{4,}$/.test(stem) ? stem : extracted.bookTitle;
+      setPdfTitle(cleanTitle);
+      setPdfAuthor(extracted.author || "");
+      setPdfTags(inferAutoTags(cleanTitle, extracted.pageParagraphs.slice(0, 3).flat().slice(0, 30).join(" ")).join(", "));
+      setPdfCategory("auto");
+      setPdfSplitMode("auto");
+      setPdfAsBook(true);
+    } catch (err) {
+      setImportError(
+        err instanceof Error
+          ? `PDF 解析失败：${err.message}`
+          : "PDF 解析失败，请确认文件未加密且包含文字层"
+      );
+    } finally {
+      setPdfParsing(false);
+      setPdfProgress(null);
+    }
+  };
+
+  // Fully automatic local PDF pipeline (zero AI / zero token cost):
+  // parse layout -> restore bold/italic, tables, lists, callouts & H2/H3 hierarchy -> chapter merge into ONE book
+  // -> auto category + tags -> upload illustrations to cloud asset storage -> add to library & open.
+  const autoImportPdfFiles = async (files: File[]) => {
+    const pdfFiles = files.filter((f) => /\.pdf$/i.test(f.name) || f.type === "application/pdf");
+    if (pdfFiles.length === 0 || pdfParsing) return;
+
+    setImportError(null);
+    setPdfBook(null);
+    setPdfParsing(true);
+    setShowImport(false); // close modal immediately; progress lives in a lightweight top banner
+    autoCancelRef.current = false;
+
+    let importedCount = 0;
+    let firstInfo = "";
+    let firstOpenedId = "";
+    let totalCloudImages = 0;
+    let lastError = "";
+
+    for (let fi = 0; fi < pdfFiles.length; fi++) {
+      if (autoCancelRef.current) break;
+      const file = pdfFiles[fi];
+      const stem = file.name.replace(/\.pdf$/i, "").trim();
+      const fallbackLabel = stem || file.name;
+      const bookId = `doc-book-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      let cloudImages = 0;
+
+      setPdfAutoBusy({
+        fileName: fallbackLabel,
+        index: fi + 1,
+        total: pdfFiles.length,
+        percent: 2,
+        stageLabel: "解析文字层与字体样式…",
+      });
+
+      try {
+        const extracted = await extractPdfInBrowser(
+          file,
+          (done, total) => {
+            const ratio = total > 0 ? done / total : 0;
+            setPdfAutoBusy((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    percent: Math.max(prev.percent, Math.min(88, Math.round(ratio * 88))),
+                    stageLabel: ratio < 0.75 ? "解析排版、粗斜体与表格…" : "绘制插画并上传云端…",
+                  }
+                : prev
+            );
+          },
+          {
+            uploadIllustration: async (blob, key, pageNum) => {
+              try {
+                const ext = blob.type === "image/jpeg" ? ".jpg" : ".webp";
+                const fd = new FormData();
+                const safeKey = key.replace(/[^a-zA-Z0-9_-]/g, "_");
+                fd.append("file", new File([blob], `p${pageNum}-${safeKey}${ext}`, { type: blob.type || "image/webp" }));
+                fd.append("persist", "true");
+                fd.append("docId", bookId);
+                const res = await fetch("/api/assets/upload", { method: "POST", body: fd });
+                if (!res.ok) return null;
+                const data = await res.json();
+                if (data && typeof data.url === "string" && data.url.startsWith("/api/assets/")) {
+                  cloudImages++;
+                  return data.url as string;
+                }
+                return null;
+              } catch {
+                return null;
+              }
+            },
+          }
+        );
+
+        if (autoCancelRef.current) break;
+
+        const cleanTitle = stem.length >= 2 && !/^[\d_-]{4,}$/.test(stem) ? stem : extracted.bookTitle;
+        const chapters = splitPdfPagesIntoChapters({
+          bookTitle: cleanTitle,
+          pageParagraphs: extracted.pageParagraphs,
+          outline: extracted.outline,
+          mode: "auto",
+          richPages: extracted.richPages,
+          imageUrls: extracted.imageUrls,
+          chapterOnlyTitles: true,
+          skipTrivialFrontMatter: true,
+        }).filter((ch) => ch.paragraphs.some((p) => p.trim().length > 2));
+
+        if (chapters.length === 0 || extracted.likelyScanned) {
+          throw new Error(
+            extracted.likelyScanned
+              ? "未检测到可选中的文字层（疑似纯扫描件），建议先 OCR 转成文字版后再导入"
+              : "未能识别出有效正文段落"
+          );
+        }
+
+        setPdfAutoBusy((prev) =>
+          prev ? { ...prev, percent: 94, stageLabel: "自动分类、打标签并保存…" } : prev
+        );
+        const bodySample = chapters
+          .flatMap((ch) => ch.paragraphs)
+          .filter((p) => !p.startsWith("[图片]"))
+          .slice(0, 80)
+          .join(" ");
+        const autoTags = inferAutoTags(cleanTitle, bodySample);
+        const book = buildBookFromChapterDrafts({
+          bookTitle: cleanTitle,
+          author: extracted.author,
+          tags: autoTags,
+          category: "auto",
+          chapters,
+          id: bookId,
+          nowIso: new Date().toISOString(),
+        });
+
+        if (!await onImportPdf([book], file)) throw new Error("保存未确认，请在文库重试保存，暂勿重复导入");
+        importedCount++;
+        totalCloudImages += cloudImages;
+        if (!firstOpenedId) {
+          firstOpenedId = book.id;
+          firstInfo = `${chapters.length} 章 · ${book.meta?.category || "其他"}`;
+        }
+        setPdfAutoBusy((prev) => (prev ? { ...prev, percent: 100 } : prev));
+      } catch (err) {
+        lastError = `《${fallbackLabel}》${err instanceof Error ? err.message : "解析失败"}`;
+      }
+    }
+
+    setPdfParsing(false);
+    setPdfAutoBusy(null);
+
+    if (lastError) {
+      setImportError(`自动导入未完成：${lastError}`);
+    }
+    if (importedCount > 0 && !lastError) {
+      const cloudNote = totalCloudImages > 0 ? ` · ${totalCloudImages} 张插画已存云端` : "";
+      const msg =
+        importedCount === 1
+          ? `已导入《${pdfFiles[0].name.replace(/\.pdf$/i, "")}》（${firstInfo}${cloudNote}），正在打开`
+          : `已自动导入 ${importedCount} 本书${cloudNote}，已为你打开第 1 本`;
+      flashBanner(msg);
+      if (firstOpenedId) onOpenDoc(firstOpenedId);
+    }
+  };
+
+  const saveSelectedPdf = async (docs: DocumentItem[]) => {
+    setPdfParsing(true);
+    const saved = await onImportPdf(docs, manualPdf.current);
+    manualPdf.current = undefined;
+    setPdfParsing(false);
+    if (!saved) {
+      setShowImport(false);
+      setPdfBook(null);
+      setImportError("保存未确认，请在文库重试保存，暂勿重复导入");
+    }
+    return saved;
+  };
+
+  const handleImportPdfChapters = async () => {
+    const chosen = pdfChapters.filter((ch) => isChapterSelected(ch.id));
+    if (chosen.length === 0) {
+      setImportError("请至少选择一个章节");
+      return;
+    }
+    if (!pdfBook) return;
+
+    const nowBase = Date.now();
+    const tags = cleanTags(pdfTags);
+    const bookLabel = pdfTitle.trim() || pdfBook.bookTitle;
+
+    // Default: combine selected chapters into ONE book with in-reader chapter navigation.
+    if (pdfAsBook || chosen.length === 1) {
+      const book = buildBookFromChapterDrafts({
+        bookTitle: bookLabel,
+        author: pdfAuthor,
+        tags,
+        category: pdfCategory,
+        chapters: chosen,
+        id: `doc-book-${nowBase}-${Math.random().toString(36).slice(2, 6)}`,
+        nowIso: new Date(nowBase).toISOString(),
+      });
+      if (!await saveSelectedPdf([book])) return;
+      setShowImport(false);
+      setPdfBook(null);
+      setImportError(null);
+      flashBanner(`已导入《${book.title}》（共 ${chosen.length} 章，阅读页内点「目录」跳转）`);
+      onOpenDoc(book.id);
+      return;
+    }
+
+    // Opt-in: import as separate articles when user explicitly unchecks "merge as one book".
+    const newDocs: DocumentItem[] = chosen.map((ch, i) => {
+      const now = new Date(nowBase + i).toISOString();
+      const category =
+        pdfCategory !== "auto"
+          ? pdfCategory
+          : inferDocumentCategory(ch.title, ch.paragraphs.slice(0, 20).join(" "), "其他");
+      return {
+        id: `doc-pdf-${nowBase}-${i}-${Math.random().toString(36).slice(2, 5)}`,
+        title: ch.title,
+        subtitle: `${ch.startPage}–${ch.endPage} 页`,
+        author: pdfAuthor.trim() || undefined,
+        kind: "article",
+        status: "unread",
+        bookmarked: false,
+        tags,
+        paragraphs: ch.paragraphs,
+        meta: { contentType: "article", category, pdfPages: ch.paragraphs.map((_, n) => ch.paragraphExtras?.[n]?.pdfPage ?? ch.startPage) },
+        createdAt: now,
+        updatedAt: now,
+      };
+    });
+
+    if (!await saveSelectedPdf(newDocs)) return;
+
+    setShowImport(false);
+    setPdfBook(null);
+    setImportError(null);
+    flashBanner(`已导入 ${newDocs.length} 篇文章`);
+    if (newDocs[0]) onOpenDoc(newDocs[0].id);
+  };
+
+  const openImport = (mode: typeof importMode) => {
+    setImportMode(mode);
+    setImportError(null);
+    setShowImport(true);
+  };
+
+  const removeDocs = async (docs: DocumentItem[]) => {
+    // The sync API accepts at most 1,000 document tombstones in one request.
+    if (docs.length > 1000) {
+      flashBanner("每次最多删除 1,000 份文档，请分批选择。");
+      return false;
+    }
+    const ok = await confirm({
+      title: docs.length === 1 ? "删除这份文档？" : `删除选中的 ${docs.length} 份文档？`,
+      message: (docs.length === 1 ? `《${docs[0].title}》的` : "所选文档的") +
+        "划线、笔记、对话与阅读记录会一并移除，已加入单词本的单词卡会保留。",
+      confirmLabel: "确认删除",
+    });
+    if (ok) onDeleteDocs(docs.map(d => d.id));
+    return ok;
   };
 
   const handleCreateDoc = () => {
@@ -160,165 +864,344 @@ export function LibraryView({
       .map((p) => p.trim())
       .filter(Boolean);
     if (!title.trim() || paragraphs.length === 0) {
-      setImportError("请填写标题和正文内容");
+      setImportError("请填写标题和正文");
       return;
     }
 
     const now = new Date().toISOString();
+    const cleanTitle = title.trim();
+    const category =
+      textCategory !== "auto"
+        ? textCategory
+        : inferDocumentCategory(cleanTitle, paragraphs.slice(0, 30).join(" "), "其他");
     const newDoc: DocumentItem = {
-      id: `doc-${Date.now()}`,
-      title: title.trim(),
-      author: author.trim() || (importMode === "ai_note" ? "与 AI 对话总结" : "个人导入"),
-      sourceUrl: urlInput.trim() || undefined,
+      id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      title: cleanTitle,
+      author: author.trim() || undefined,
       kind: importMode === "ai_note" ? "ai_note" : "article",
       status: "unread",
       bookmarked: false,
-      tags: tagsInput
-        .split(/[,，]/)
-        .map((t) => t.trim())
-        .filter(Boolean),
+      tags: cleanTags(tagsInput),
       paragraphs,
+      meta: { contentType: "article", category },
       createdAt: now,
       updatedAt: now,
     };
 
     onAddDoc(newDoc);
     setShowImport(false);
-    setUrlInput("");
     setTitle("");
     setAuthor("");
+    setTagsInput("");
+    setTextCategory("auto");
     setContentInput("");
     setImportError(null);
     onOpenDoc(newDoc.id);
   };
 
+  const currentOrigin =
+    typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
+
   return (
-    <div className="flex-1 overflow-y-auto px-6 md:px-10 py-8">
-      <div className="max-w-5xl mx-auto">
-        {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-stone-900">文章与 AI 笔记库</h1>
-            <p className="text-sm text-stone-500 mt-1">
-              导入任何英文 AI 文章开启划词精读，或保存与 AI 聊天后的知识总结
-            </p>
+    <div className="flex-1 overflow-y-auto bg-[#F5F5F7] px-4 sm:px-8 py-6 sm:py-9 h-full">
+      <div className="max-w-[1200px] mx-auto">
+        {/* Hidden file inputs */}
+        <input
+          ref={(el) => {
+            folderInputRef.current = el;
+            if (el) {
+              el.setAttribute("webkitdirectory", "");
+              el.setAttribute("directory", "");
+            }
+          }}
+          type="file"
+          multiple
+          onChange={handleUploadMarkdownFolder}
+          className="hidden"
+        />
+        <input
+          ref={singleMdInputRef}
+          type="file"
+          accept=".md,.markdown,.txt"
+          onChange={handleUploadMarkdownFile}
+          className="hidden"
+        />
+
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+          <div className="flex items-baseline gap-3">
+            <h1 className="text-[26px] font-semibold tracking-tight">文库</h1>
+            <span className="text-[13px] text-[#6e6e73]">{hasActiveFilters ? `${filtered.length} / ` : ""}{documents.length} 项</span>
+            {onRefreshCloud && (
+              <button title="同步云端文库" aria-label="同步云端文库" disabled={refreshing}
+                className="apple-icon-btn self-center" onClick={async () => {
+                  setRefreshing(true);
+                  try { await onRefreshCloud(); } finally { setRefreshing(false); }
+                }}>
+                <RefreshCw size={15} className={refreshing ? "animate-spin" : ""} />
+              </button>
+            )}
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handleSyncLocalFolder}
-              disabled={syncingFolder}
-              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-white border border-stone-200 text-stone-800 text-sm font-medium hover:bg-stone-50 disabled:opacity-60"
-              title={`扫描同步 ${folderPath} 下的所有 .md 文件`}
-            >
-              {syncingFolder ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <FolderSync className="w-4 h-4 text-amber-600" />
-              )}
-              同步本地 Markdown 文件夹
+          <div className="flex items-center flex-wrap gap-1.5 sm:gap-2 [&>button]:!px-2 sm:[&>button]:!px-3 [&>button]:!text-xs sm:[&>button]:!text-[12.5px]">
+            <button onClick={() => openImport("url")} className="apple-btn">
+              <Globe size={15} /> 导入网页
+            </button>
+            <button onClick={() => openImport("html")} className="apple-btn">
+              <FileCode2 size={15} /> HTML
             </button>
             <button
-              onClick={() => setShowImport(true)}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-stone-900 text-white text-sm font-medium hover:bg-stone-800 shadow-sm"
+              type="button"
+              onClick={() => quickPdfInputRef.current?.click()}
+              disabled={pdfParsing}
+              className="apple-btn !text-[12.5px]"
+              title={
+                pdfImportMode === "auto"
+                  ? "选好 PDF 后自动解析、合并成一本书、自动分类并直接打开（支持多选批量导入）"
+                  : "当前为手动确认模式：选好 PDF 后确认章节与标签"
+              }
             >
-              <Plus className="w-4 h-4" />
-              导入文章 / 新建 AI 笔记
+              {pdfParsing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileUp className="w-3.5 h-3.5" />}
+              导入 PDF
+            </button>
+            <input
+              ref={quickPdfInputRef}
+              type="file"
+              accept="application/pdf,.pdf"
+              multiple
+              className="hidden"
+              onChange={handleSelectPdfFile}
+            />
+            <button onClick={() => openImport("md")} className="apple-btn-primary">
+              <Plus className="w-4 h-4" /> <span>更多<span className="hidden sm:inline">导入</span></span>
             </button>
           </div>
         </div>
 
-        {syncBanner && (
-          <div className="mb-4 px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-center justify-between gap-2">
-            <span>{syncBanner}</span>
-            <button onClick={() => setSyncBanner(null)} className="text-emerald-700">
+        {syncingFolder && <p role="status" className="mb-4 text-sm text-[#6e6e73]">正在同步本机 Markdown 目录…</p>}
+        {pdfAutoBusy && (
+          <div className="mb-4 rounded-2xl bg-white border border-black/[0.06] px-4 py-3 text-[12.5px]">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0071E3] shrink-0" />
+                <span className="truncate font-medium text-[#1d1d1f]">
+                  {pdfAutoBusy.total > 1 ? `(${pdfAutoBusy.index}/${pdfAutoBusy.total}) ` : ""}
+                  {pdfAutoBusy.fileName}
+                </span>
+                <span className="text-[#6e6e73] shrink-0 hidden sm:inline">· {pdfAutoBusy.stageLabel}</span>
+              </div>
+              <div className="flex items-center gap-3 shrink-0">
+                <span className="text-[#6e6e73] tabular-nums">{Math.min(100, Math.max(0, pdfAutoBusy.percent))}%</span>
+                {pdfAutoBusy.total > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => { autoCancelRef.current = true; }}
+                    className="text-[12px] text-[#6e6e73] hover:text-[#1d1d1f]"
+                  >
+                    取消剩余
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="mt-2 h-1 rounded-full bg-black/[0.06] overflow-hidden">
+              <div
+                className="h-full bg-[#0071E3] transition-all duration-200"
+                style={{ width: `${Math.max(3, Math.min(100, pdfAutoBusy.percent))}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {uploadStatus && (
+          <div className="mb-4 px-4 py-2.5 rounded-2xl bg-white border border-black/[0.06] text-[#3a3a3e] text-[12.5px] flex items-center gap-2.5">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0071E3] shrink-0" />
+            <span>{uploadStatus}</span>
+          </div>
+        )}
+
+        {importError && !showImport && (
+          <div className="mb-4 px-4 py-2.5 rounded-2xl bg-red-50 text-red-600 text-[12.5px] flex items-center justify-between gap-2">
+            <span>{importError}</span>
+            <button onClick={() => setImportError(null)} className="apple-icon-btn !w-6 !h-6">
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
         )}
 
-        {/* Search & Filter */}
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-          <div className="relative flex-1 min-w-[240px] max-w-md">
-            <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索标题、作者、标签或摘要..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-stone-300"
-            />
+        {syncBanner && (
+          <div className="mb-4 px-4 py-2.5 rounded-2xl bg-white border border-black/[0.06] text-[#1d1d1f] text-[12.5px] flex items-center justify-between gap-2">
+            <span>{syncBanner}</span>
+            <button onClick={() => setSyncBanner(null)} className="apple-icon-btn !w-6 !h-6">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        <div className="mb-4 space-y-4">
+          <div className="flex items-center justify-between gap-3 border-b border-black/[0.09]">
+            <nav className="flex gap-3 sm:gap-7 overflow-x-auto" aria-label="文库分组">
+              {([["all", "全部"], ["book", "书籍"], ["article", "文章"], ["ai_note", "笔记"], ["bookmarked", "收藏"]] as const).map(([k, label]) => (
+                <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}
+                  className={`text-[13px] pb-3 pt-1 font-medium border-b-2 whitespace-nowrap ${filter === k ? "text-[#0071e3] border-[#0071e3]" : "text-[#6e6e73] border-transparent hover:text-[#1d1d1f]"}`}>
+                  {label}<span className="hidden sm:inline ml-1.5 text-[11px] tabular-nums opacity-80">{filterCounts[k]}</span>
+                </button>
+              ))}
+            </nav>
+            <div className="apple-segmented mb-2 shrink-0">
+              <button title="列表视图" aria-pressed={view === "list"} data-active={view === "list"} onClick={() => changeView("list")} className="!px-2 !py-1.5"><List size={16} /></button>
+              <button title="卡片视图" aria-pressed={view === "grid"} data-active={view === "grid"} onClick={() => changeView("grid")} className="!px-2 !py-1.5"><LayoutGrid size={16} /></button>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[210px] mr-auto">
+              <Search className="w-4 h-4 text-[#86868b] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input type="search" aria-label="搜索文库" value={query} onChange={e => setQuery(e.target.value)}
+                placeholder="搜索名称、作者、网址或标签…" className="apple-input !pl-9 !py-2" />
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 [&>select]:!rounded-[10px] [&>select]:!py-2 max-sm:[&>select]:!px-1.5">
+              <select aria-label="来源筛选" value={format} onChange={e => setFormat(e.target.value)} className="apple-input !w-auto !text-[12px] cursor-pointer">
+                <option value="all">全部来源</option>
+                <option>网页</option><option>HTML</option>
+              </select>
+              <select
+                aria-label="行业分类筛选"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="apple-input !w-auto !py-1.5 !text-[12px] !rounded-full cursor-pointer"
+              >
+                <option value="all">全部分类</option>
+                {categoryCounts.map(([cat, n]) => (
+                  <option key={cat} value={cat}>
+                    {cat} ({n})
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="排序方式"
+                value={sortBy}
+                onChange={e => sortByField(e.target.value as LibrarySort)}
+                className="apple-input !w-auto !text-[12px] cursor-pointer"
+              >
+                <option value="imported">导入时间</option>
+                <option value="updated">更新时间</option>
+                <option value="title">名称</option>
+                <option value="progress">阅读进度</option>
+                <option value="category">分类</option>
+              </select>
+              <button className="apple-icon-btn bg-white border border-black/10 !rounded-[10px] !h-9" onClick={() => setAscending(!ascending)}
+                title={ascending ? "升序，点击降序排列" : "降序，点击升序排列"}>
+                {ascending ? <ArrowUp size={15} /> : <ArrowDown size={15} />}
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-1.5 bg-white p-1 rounded-xl border border-stone-200">
-            {(
-              [
-                ["all", "全部"],
-                ["article", "英文精读"],
-                ["ai_note", "AI 总结笔记"],
-                ["bookmarked", "已收藏"],
-              ] as const
-            ).map(([k, label]) => (
-              <button
-                key={k}
-                onClick={() => setFilter(k)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                  filter === k ? "bg-stone-900 text-white" : "text-stone-600 hover:bg-stone-100"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          {(popularTags.length > 0 || hasActiveFilters) && (
+            <div className="flex sm:flex-wrap items-center gap-1.5 text-[11.5px] max-sm:overflow-x-auto [&>button]:shrink-0">
+              {popularTags.length > 0 && <span className="text-[#86868b] mr-1 shrink-0">标签</span>}
+              {popularTags.map((tag) => {
+                const active = tagFilter === tag;
+                return (
+                  <button
+                    key={tag}
+                    onClick={() => setTagFilter(active ? null : tag)}
+                    className={`px-2.5 py-1 rounded-full transition-colors whitespace-nowrap ${
+                      active
+                        ? "bg-[#0071E3] text-white font-medium"
+                        : "bg-white text-[#5e5e63] border border-black/[0.07] hover:border-[#0071E3]/40 hover:text-[#0071E3]"
+                    }`}
+                  >
+                    {tag}
+                  </button>
+                );
+              })}
+              {hasActiveFilters && (
+                <button
+                  onClick={clearAllFilters}
+                  className="ml-auto text-[#0071E3] hover:underline px-1 py-1 max-sm:order-first max-sm:ml-0"
+                >
+                  清除筛选
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Cards Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {view === "list" && filtered.length > 0 && (
+          <LibraryList key={JSON.stringify([filter, format, tagFilter, categoryFilter, query])}
+            docs={filtered} progress={readingProgress} marks={highlightCountByDoc} categories={categories}
+            sort={sortBy} ascending={ascending} onSort={sortByField}
+            onRead={onOpenDoc} onEdit={openEditDialog} onBookmark={onToggleBookmark}
+            onRemove={removeDocs} onBookmarkMany={onBookmarkDocs} />
+        )}
+        {view === "grid" && <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filtered.map((doc) => {
-            const wordCount = highlights.filter(
-              (h) => h.documentId === doc.id && h.type === "word"
-            ).length;
-            const sentCount = highlights.filter(
-              (h) => h.documentId === doc.id && h.type === "sentence"
-            ).length;
-            const lookupCount = lookupHistory.filter((l) => l.documentId === doc.id).length;
+            const hlCounts = highlightCountByDoc.get(doc.id) || { words: 0, sentences: 0 };
             const prog = readingProgress[doc.id];
-            const readMins = prog ? Math.max(1, Math.round(prog.totalReadingSeconds / 60)) : 0;
+            const isBook = getDocContentType(doc) === "book";
+            const category = categories.get(doc.id);
+            const tags = cleanTags(doc.tags);
+            const subtitleText = getCleanCardSubtitle(doc);
+            const chapterCount =
+              doc.meta?.chapters?.filter((c) => (c.level ?? 1) === 1).length || 0;
+            const importLabel = formatImportTime(doc.createdAt);
+            const statusText =
+              doc.status === "done" || (prog && prog.progressPercent >= 98)
+                ? "已读完"
+                : doc.status === "reading" || (prog && prog.progressPercent > 0)
+                ? prog && prog.progressPercent > 0
+                  ? `阅读中 ${prog.progressPercent}%`
+                  : "阅读中"
+                : "未读";
 
             return (
-              <div
+              <article
                 key={doc.id}
-                className="bg-white rounded-2xl border border-stone-200/90 p-5 hover:border-stone-300 hover:shadow-sm transition-all flex flex-col justify-between"
+                onClick={() => onOpenDoc(doc.id)}
+                className="apple-surface p-5 sm:p-5 flex flex-col justify-between gap-3.5 group transition-all cursor-pointer hover:shadow-[0_6px_24px_rgba(0,0,0,0.05)]"
               >
                 <div>
-                  <div className="flex items-start justify-between gap-2 mb-2">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
-                          doc.kind === "ai_note"
-                            ? "bg-violet-100 text-violet-700"
-                            : "bg-stone-100 text-stone-700"
-                        }`}
-                      >
-                        {doc.kind === "ai_note" ? "AI 笔记" : "英文文章"}
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <div className="flex items-center gap-1.5 text-[11.5px] text-[#86868b]">
+                      {isBook ? (
+                        <BookOpen className="w-3.5 h-3.5 text-[#0071E3]" />
+                      ) : (
+                        <FileText className="w-3.5 h-3.5 text-[#a1a1a6]" />
+                      )}
+                      <span className={isBook ? "text-[#3a3a3c] font-medium" : ""}>
+                        {fileType(doc).label}
                       </span>
-                      <span className="text-xs text-stone-400">
-                        {doc.status === "done" ? "已读" : doc.status === "reading" ? "精读中" : "待读"}
-                      </span>
+                      <span className="text-[#d2d2d7]">·</span>
+                      <span>{statusText}</span>
                     </div>
-                    <div className="flex items-center gap-1">
+                    <div
+                      className="flex items-center gap-0.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <button
-                        onClick={() => onToggleBookmark(doc.id)}
-                        className={`p-1 rounded-lg ${
-                          doc.bookmarked ? "text-amber-500" : "text-stone-300 hover:text-stone-500"
-                        }`}
+                        onClick={() => openEditDialog(doc)}
+                        className="apple-icon-btn !w-7 !h-7"
+                        title="编辑标签、分类与信息"
+                        aria-label="编辑标签与分类"
                       >
-                        <Bookmark className="w-4 h-4" fill={doc.bookmarked ? "currentColor" : "none"} />
+                        <Pencil className="w-3.5 h-3.5 text-[#6e6e73]" />
                       </button>
                       <button
-                        onClick={() => {
-                          if (confirm(`确定删除《${doc.title}》吗？`)) onDeleteDoc(doc.id);
-                        }}
-                        className="p-1 rounded-lg text-stone-300 hover:text-red-500"
+                        onClick={() => onToggleBookmark(doc.id)}
+                        className="apple-icon-btn !w-7 !h-7"
+                        title={doc.bookmarked ? "取消收藏" : "收藏"}
+                        aria-label="收藏文章"
+                      >
+                        <Bookmark
+                          className={`w-4 h-4 ${
+                            doc.bookmarked ? "text-[#0071E3]" : "text-[#c7c7cc]"
+                          }`}
+                          fill={doc.bookmarked ? "currentColor" : "none"}
+                        />
+                      </button>
+                      <button
+                        onClick={() => void removeDocs([doc])}
+                        className="apple-icon-btn !w-7 !h-7 opacity-60 hover:opacity-100 hover:!text-red-500"
                         title="删除"
+                        aria-label="删除文章"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -326,236 +1209,686 @@ export function LibraryView({
                   </div>
 
                   <h3
-                    onClick={() => onOpenDoc(doc.id)}
-                    className="font-semibold text-base text-stone-900 hover:underline cursor-pointer line-clamp-2"
+                    className={`${
+                      isBook ? "font-serif-reading text-[19px]" : "font-serif-reading text-[17px]"
+                    } font-semibold text-[#1d1d1f] leading-[1.38] line-clamp-2 group-hover:text-[#0071E3] transition-colors`}
                   >
                     {doc.title}
                   </h3>
-                  {doc.author && <p className="text-xs text-stone-500 mt-1">{doc.author}</p>}
+                  {subtitleText && (
+                    <p className="text-[12px] text-[#86868b] mt-1.5 line-clamp-1">{subtitleText}</p>
+                  )}
                   {doc.summary && (
-                    <p className="text-xs text-stone-600 mt-2.5 line-clamp-2 leading-relaxed">
+                    <p className="text-[12.5px] text-[#6e6e73] mt-2 line-clamp-2 leading-relaxed">
                       {doc.summary}
                     </p>
                   )}
-                  {prog && (
-                    <div className="mt-3 space-y-1">
-                      <div className="flex items-center justify-between text-[11px] text-stone-400">
-                        <span>
-                          已读 {prog.progressPercent}% · 第 {prog.lastParagraphIndex + 1}/
-                          {doc.paragraphs.length} 段
-                        </span>
-                        <span>累计 {readMins} 分钟</span>
-                      </div>
-                      <div className="h-1.5 bg-stone-100 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-amber-400 rounded-full transition-all"
-                          style={{ width: `${Math.max(4, prog.progressPercent)}%` }}
-                        />
-                      </div>
+
+                  {prog && prog.progressPercent > 0 && statusText !== "已读完" && (
+                    <div className="mt-3.5 h-1 bg-black/[0.05] rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[#0071E3] rounded-full transition-all"
+                        style={{ width: `${Math.max(3, prog.progressPercent)}%` }}
+                      />
                     </div>
                   )}
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-stone-100 flex items-center justify-between">
-                  <div className="flex items-center gap-2.5 text-xs text-stone-500">
-                    <span>{doc.paragraphs.length} 段</span>
-                    <span>{wordCount} 词卡</span>
-                    <span>{sentCount} 长难句</span>
-                    {lookupCount > 0 && (
-                      <span className="text-amber-700 font-medium">查过 {lookupCount} 次</span>
+                <div className="pt-3 border-t border-black/[0.05] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#f5f5f7] text-[#3a3a3c] font-medium">
+                      {category}
+                    </span>
+                    {importLabel && (
+                      <span
+                        className="text-[#86868b]"
+                        title={`导入时间：${new Date(doc.createdAt).toLocaleString("zh-CN")}`}
+                      >
+                        导入于 {importLabel}
+                      </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-2">
-                    {doc.sourceUrl && (
-                      <a
-                        href={doc.sourceUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        title="外部原网页参考链接"
-                        className="text-[11px] text-stone-400 hover:text-stone-700 inline-flex items-center gap-0.5"
-                      >
-                        来源 <ExternalLink className="w-3 h-3" />
-                      </a>
-                    )}
-                    <button
-                      onClick={() => onOpenDoc(doc.id)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-stone-900 text-white text-xs font-medium hover:bg-stone-800"
-                    >
-                      <BookOpen className="w-3.5 h-3.5" /> 阅读全文
-                    </button>
+
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      <span className="text-[11.5px] text-[#86868b] mr-0.5 whitespace-nowrap">
+                        {isBook
+                          ? chapterCount > 0
+                            ? `共 ${chapterCount} 章`
+                            : `共 ${doc.paragraphs.length} 段`
+                          : `${doc.paragraphs.length} 段`}
+                        {hlCounts.words > 0 ? ` · ${hlCounts.words} 生词` : ""}
+                      </span>
+                      {tags.slice(0, 3).map((t) => (
+                        <span
+                          key={t}
+                          className="px-2 py-0.5 rounded-full bg-[#f5f5f7] text-[#5e5e63] text-[11px] whitespace-nowrap"
+                        >
+                          {t}
+                        </span>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                      {doc.sourceUrl && /^https?:\/\//i.test(doc.sourceUrl) && (
+                        <a
+                          href={doc.sourceUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="打开原始网页"
+                          onClick={(e) => e.stopPropagation()}
+                          className="apple-icon-btn !w-6 !h-6"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                      <span className="inline-flex items-center gap-0.5 text-[12px] font-medium text-[#0071E3]">
+                        阅读
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </span>
+                    </div>
                   </div>
                 </div>
-              </div>
+              </article>
             );
           })}
-        </div>
+        </div>}
+
+        {filtered.length === 0 && (
+          <div className="apple-surface p-14 text-center space-y-3">
+            <BookOpen className="w-7 h-7 text-[#c7c7cc] mx-auto" />
+            <p className="text-[14px] text-[#6e6e73]">
+              {documents.length === 0 ? "文库还是空的" : "没有匹配的内容"}
+            </p>
+            {documents.length === 0 && (
+              <button
+                onClick={() => openImport("url")}
+                className="apple-btn-primary mt-1"
+              >
+                导入第一篇文章
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Import Modal */}
       {showImport && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl border border-stone-200 overflow-hidden">
-            <div className="px-5 py-4 border-b border-stone-100 flex items-center justify-between">
-              <h2 className="font-semibold text-base text-stone-900">导入资料 / 新建 AI 总结</h2>
+        <div
+          className="fixed inset-0 z-50 apple-modal-backdrop flex items-center justify-center p-3 sm:p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !uploadStatus) setShowImport(false);
+          }}
+        >
+          <div role="dialog" aria-label="导入内容" aria-modal="true" className="apple-modal w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="px-6 pt-5 pb-3 flex items-center justify-between shrink-0">
+              <h2 className="text-[17px] font-semibold text-[#1d1d1f]">导入内容</h2>
               <button
                 onClick={() => setShowImport(false)}
-                className="p-1.5 rounded-lg hover:bg-stone-100 text-stone-400"
+                className="apple-icon-btn"
+                aria-label="关闭导入窗口"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
-              {/* Mode switcher */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                <button
-                  onClick={() => setImportMode("url")}
-                  className={`flex items-center justify-center gap-1.5 py-2.5 rounded-xl border text-xs font-medium ${
-                    importMode === "url"
-                      ? "bg-stone-900 text-white border-stone-900"
-                      : "bg-stone-50 text-stone-700 border-stone-200"
-                  }`}
-                >
-                  <Globe className="w-3.5 h-3.5" /> 网页链接抓取
-                </button>
-                <button
-                  onClick={() => setImportMode("paste")}
-                  className={`flex items-center justify-center gap-1.5 py-2.5 rounded-xl border text-xs font-medium ${
-                    importMode === "paste"
-                      ? "bg-stone-900 text-white border-stone-900"
-                      : "bg-stone-50 text-stone-700 border-stone-200"
-                  }`}
-                >
-                  <FileText className="w-3.5 h-3.5" /> 粘贴英文文章
-                </button>
-                <button
-                  onClick={() => setImportMode("ai_note")}
-                  className={`flex items-center justify-center gap-1.5 py-2.5 rounded-xl border text-xs font-medium ${
-                    importMode === "ai_note"
-                      ? "bg-stone-900 text-white border-stone-900"
-                      : "bg-stone-50 text-stone-700 border-stone-200"
-                  }`}
-                >
-                  <Sparkles className="w-3.5 h-3.5" /> 新建 AI 总结
-                </button>
-                <label className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 text-xs font-medium cursor-pointer hover:bg-amber-100">
-                  <Upload className="w-3.5 h-3.5" /> 上传 .md 文件
-                  <input
-                    type="file"
-                    accept=".md,.markdown,.txt"
-                    onChange={handleUploadMarkdownFile}
-                    className="hidden"
-                  />
-                </label>
+            <div className="px-6 pb-5 space-y-4 overflow-y-auto flex-1 text-[13px]">
+              <div className="apple-segmented w-full flex overflow-x-auto max-sm:!flex-wrap">
+                {(
+                  [
+                    ["url", "网页"],
+                    ["html", "HTML"],
+                    ["md", "Markdown"],
+                    ["pdf", "PDF"],
+                    ["paste", "粘贴"],
+                    ["ai_note", "笔记"],
+                    ["clipper", "插件"],
+                  ] as const
+                ).map(([m, label]) => (
+                  <button
+                    key={m}
+                    className="flex-1 !px-2"
+                    data-active={importMode === m}
+                    onClick={() => {
+                      setImportMode(m);
+                      setImportError(null);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
 
-              <div className="flex items-center gap-2 bg-stone-50 border border-stone-200/80 rounded-xl px-3 py-2 text-xs">
-                <FolderSync className="w-3.5 h-3.5 text-stone-500 shrink-0" />
-                <span className="text-stone-500 shrink-0">同步目录：</span>
-                <input
-                  value={folderPath}
-                  onChange={(e) => setFolderPath(e.target.value)}
-                  className="flex-1 bg-transparent text-stone-800 focus:outline-none"
-                />
-                <button
-                  onClick={() => {
-                    setShowImport(false);
-                    handleSyncLocalFolder();
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-stone-900 text-white text-[11px] font-medium shrink-0"
-                >
-                  一键扫描同步
-                </button>
-              </div>
+              {(importMode === "url" || importMode === "html") && (
+                <WebImport key={importMode} mode={importMode} onSave={doc => {
+                  onAddDoc(doc);
+                  setShowImport(false);
+                  onOpenDoc(doc.id);
+                }} />
+              )}
 
-              {importMode === "url" && (
-                <div className="space-y-2">
-                  <label className="text-xs font-medium text-stone-700">
-                    粘贴英文文章 URL（自动提取正文段落）
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      value={urlInput}
-                      onChange={(e) => setUrlInput(e.target.value)}
-                      placeholder="https://openai.com/index/... 或任意英文博客链接"
-                      className="flex-1 rounded-xl border border-stone-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-stone-300"
-                    />
+              {importMode === "md" && (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <button
-                      onClick={handleFetchUrl}
-                      disabled={fetchingUrl || !urlInput.trim()}
-                      className="px-4 py-2 rounded-xl bg-stone-900 text-white text-xs font-medium hover:bg-stone-800 disabled:opacity-50 flex items-center gap-1.5"
+                      type="button"
+                      onClick={() => singleMdInputRef.current?.click()}
+                      disabled={Boolean(uploadStatus)}
+                      className="flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#F5F5F7] text-[#1d1d1f] text-[12.5px] font-medium hover:bg-[#ECECEF] transition-colors"
                     >
-                      {fetchingUrl && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                      提取正文
+                      <Upload className="w-3.5 h-3.5" /> 选择 .md 文件
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => folderInputRef.current?.click()}
+                      disabled={Boolean(uploadStatus)}
+                      className="flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#F5F5F7] text-[#1d1d1f] text-[12.5px] font-medium hover:bg-[#ECECEF] transition-colors"
+                    >
+                      <FolderUp className="w-3.5 h-3.5" /> 选择含图 Markdown 文件夹
+                    </button>
+                  </div>
+
+                  {canSyncLocalFolder && (
+                    <div className="flex items-center gap-2 bg-[#F5F5F7] rounded-xl px-3 py-2 text-[12px]">
+                      <FolderSync className="w-3.5 h-3.5 text-[#86868b] shrink-0" />
+                      <input
+                        value={folderPath}
+                        onChange={(e) => setFolderPath(e.target.value)}
+                        placeholder="本机 Markdown 目录绝对路径"
+                        className="flex-1 bg-transparent text-[#1d1d1f] focus:outline-none"
+                      />
+                      <button
+                        onClick={() => {
+                          setShowImport(false);
+                          void handleSyncLocalFolder();
+                        }}
+                        disabled={syncingFolder || Boolean(uploadStatus)}
+                        className="text-[#0071E3] font-medium text-[11.5px] shrink-0"
+                      >
+                        {syncingFolder ? "同步中…" : "扫描"}
+                      </button>
+                    </div>
+                  )}
+
+                </>
+              )}
+              {uploadStatus && (
+                <div className="p-3 rounded-xl bg-[#0071E3]/[0.06] text-[#0071E3] text-[12.5px] flex items-center gap-2">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <span>{uploadStatus}</span>
+                </div>
+              )}
+
+              {importMode === "pdf" && (
+                <div className="space-y-4">
+                  <div className="flex items-center gap-1 rounded-xl bg-[#F5F5F7] p-1 text-[12px]">
+                    <button
+                      type="button"
+                      onClick={() => switchPdfImportMode("auto")}
+                      className={`flex-1 rounded-lg py-1.5 px-2 font-medium transition-colors ${
+                        pdfImportMode === "auto" ? "bg-white text-[#1d1d1f] shadow-sm" : "text-[#6e6e73]"
+                      }`}
+                    >
+                      一键自动导入（推荐）
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => switchPdfImportMode("manual")}
+                      className={`flex-1 rounded-lg py-1.5 px-2 font-medium transition-colors ${
+                        pdfImportMode === "manual" ? "bg-white text-[#1d1d1f] shadow-sm" : "text-[#6e6e73]"
+                      }`}
+                    >
+                      手动挑选章节
+                    </button>
+                  </div>
+                  <label className="flex flex-col items-center justify-center gap-2 p-6 rounded-2xl border border-dashed border-black/15 bg-[#F9F9FB] hover:bg-[#F5F5F7] cursor-pointer transition-colors">
+                    <FileUp className="w-6 h-6 text-[#0071E3]" />
+                    <div className="text-[13.5px] font-medium text-[#1d1d1f]">
+                      {pdfParsing
+                        ? "正在浏览器内解析 PDF…"
+                        : pdfImportMode === "auto"
+                        ? "点击选择 PDF（支持多选批量导入）"
+                        : "点击选择 PDF 书籍或论文"}
+                    </div>
+                    <p className="text-[11.5px] text-[#86868b] text-center">
+                      {pdfImportMode === "auto"
+                        ? "纯本地规则：自动分章合成 1 本书、还原粗斜体与表格、自动分类打标签并打开"
+                        : "手动确认章节范围、书名、行业分类与标签后再导入（默认合并为 1 本书）"}
+                    </p>
+                    <input
+                      type="file"
+                      accept="application/pdf,.pdf"
+                      multiple={pdfImportMode === "auto"}
+                      onChange={handleSelectPdfFile}
+                      disabled={pdfParsing}
+                      className="hidden"
+                    />
+                  </label>
+
+                  {pdfParsing && pdfProgress && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[12px] text-[#6e6e73]">
+                        <span>正在解析排版与插图…</span>
+                        <span>
+                          {pdfProgress.done} / {pdfProgress.total} 页
+                        </span>
+                      </div>
+                      <div className="h-1.5 bg-black/[0.06] rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-[#0071E3] transition-all"
+                          style={{
+                            width: `${Math.max(
+                              5,
+                              Math.round((pdfProgress.done / Math.max(1, pdfProgress.total)) * 100)
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {pdfBook && (
+                    <div className="space-y-3.5">
+                      {pdfBook.likelyScanned && (
+                        <div className="p-3.5 rounded-xl bg-[#F5F5F7] text-[#3a3a3e] text-[12.5px] flex items-start gap-2">
+                          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+                          <div>
+                            这本 PDF 可能是纯图片扫描件（{pdfBook.totalPages} 页仅提取到{" "}
+                            {pdfBook.totalChars} 个字符），建议先 OCR 转成文字版后再导入。
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div>
+                          <label className="text-[11.5px] text-[#6e6e73]">书名</label>
+                          <input
+                            value={pdfTitle}
+                            onChange={(e) => setPdfTitle(e.target.value)}
+                            className="apple-input mt-1"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[11.5px] text-[#6e6e73]">作者</label>
+                          <input
+                            value={pdfAuthor}
+                            onChange={(e) => setPdfAuthor(e.target.value)}
+                            className="apple-input mt-1"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[11.5px] text-[#6e6e73]">标签</label>
+                          <input
+                            value={pdfTags}
+                            onChange={(e) => setPdfTags(e.target.value)}
+                            placeholder="可选，如：创业, AI"
+                            className="apple-input mt-1"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="text-[11.5px] text-[#6e6e73]">行业分类</label>
+                          <select
+                            aria-label="PDF 行业分类"
+                            value={pdfCategory}
+                            onChange={(e) => setPdfCategory(e.target.value)}
+                            className="apple-input mt-1"
+                          >
+                            <option value="auto">自动识别</option>
+                            {INDUSTRY_CATEGORIES.map((c) => (
+                              <option key={c} value={c}>
+                                {c}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <label className="flex items-center gap-2 mt-5 text-[12.5px] text-[#1d1d1f] cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={pdfAsBook}
+                            onChange={(e) => setPdfAsBook(e.target.checked)}
+                            className="accent-[#0071E3] w-3.5 h-3.5"
+                          />
+                          <span>合并为一本书（阅读页内提供章节导航）</span>
+                        </label>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#F5F5F7] rounded-xl p-2.5 text-[12px]">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {(
+                            [
+                              ["auto", "自动"],
+                              ["outline", `目录 (${pdfBook.outline.length})`],
+                              ["chunks", "按页数"],
+                              ["single", "单篇"],
+                            ] as const
+                          ).map(([m, label]) => (
+                            <button
+                              key={m}
+                              type="button"
+                              onClick={() => setPdfSplitMode(m)}
+                              className={`px-2.5 py-1 rounded-lg text-[11.5px] font-medium transition-colors ${
+                                pdfSplitMode === m
+                                  ? "bg-white text-[#1d1d1f] shadow-xs"
+                                  : "text-[#6e6e73] hover:text-[#1d1d1f]"
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                        {(pdfSplitMode === "chunks" ||
+                          (pdfSplitMode === "auto" &&
+                            pdfBook.totalPages > 20 &&
+                            pdfBook.outline.length < 2)) && (
+                          <div className="flex items-center gap-1.5 text-[#6e6e73]">
+                            <span>每章</span>
+                            <input
+                              type="number"
+                              min={3}
+                              max={80}
+                              value={pdfPagesPerChapter}
+                              onChange={(e) =>
+                                setPdfPagesPerChapter(Math.max(3, Number(e.target.value) || 15))
+                              }
+                              className="w-14 rounded-lg border border-black/10 bg-white px-2 py-0.5 text-center text-[12px]"
+                            />
+                            <span>页</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="border border-black/[0.08] rounded-xl overflow-hidden">
+                        <div className="px-3 py-2 bg-[#F5F5F7] border-b border-black/[0.06] flex items-center justify-between text-[12px]">
+                          <span className="text-[#3a3a3e]">
+                            {pdfChapters.length === 1 ? "共 1 篇" : `共 ${pdfChapters.length} 章`} · 已选{" "}
+                            {pdfChapters.filter((c) => isChapterSelected(c.id)).length}{" "}
+                            {pdfChapters.length === 1 ? "篇" : "章"}
+                          </span>
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedChapterIds({})}
+                              className="text-[#0071E3]"
+                            >
+                              全选
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const none: Record<string, boolean> = {};
+                                pdfChapters.forEach((c) => {
+                                  none[c.id] = false;
+                                });
+                                setSelectedChapterIds(none);
+                              }}
+                              className="text-[#6e6e73]"
+                            >
+                              清空
+                            </button>
+                          </div>
+                        </div>
+                        <div className="max-h-48 overflow-y-auto divide-y divide-black/[0.05]">
+                          {pdfChapters.map((ch) => {
+                            const checked = isChapterSelected(ch.id);
+                            return (
+                              <button
+                                key={ch.id}
+                                type="button"
+                                onClick={() =>
+                                  setSelectedChapterIds((prev) => ({
+                                    ...prev,
+                                    [ch.id]: !checked,
+                                  }))
+                                }
+                                className="w-full px-3 py-2 text-left hover:bg-[#FAFAFC] flex items-center justify-between gap-2 text-[12px]"
+                              >
+                                <span className="flex items-center gap-2 min-w-0">
+                                  {checked ? (
+                                    <CheckSquare className="w-4 h-4 text-[#0071E3] shrink-0" />
+                                  ) : (
+                                    <Square className="w-4 h-4 text-[#c7c7cc] shrink-0" />
+                                  )}
+                                  <span className="truncate font-medium text-[#1d1d1f]">
+                                    {ch.title}
+                                  </span>
+                                </span>
+                                <span className="text-[11px] text-[#86868b] shrink-0">
+                                  第 {ch.startPage}–{ch.endPage} 页 · {ch.wordCount.toLocaleString()} 词
+                                </span>
+                              </button>
+                            );
+                          })}
+                          {pdfChapters.length === 0 && (
+                            <div className="p-4 text-center text-[12px] text-[#86868b]">
+                              未提取到可导入的正文段落
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {importMode === "clipper" && (
+                <div className="space-y-3 text-[12.5px] text-[#3a3a3e] leading-relaxed">
+                  <p className="text-[#6e6e73]">
+                    浏览器剪藏插件可以直接抓取当前网页的正文与图片（包括需要登录或动态加载的页面），保存到 LexiTrace。
+                  </p>
+                  <div className="p-4 rounded-2xl bg-[#F5F5F7] space-y-2">
+                    <div className="font-medium text-[#1d1d1f] flex items-center gap-1.5">
+                      <Puzzle className="w-4 h-4 text-[#0071E3]" /> 安装到 Chrome（开发者模式）
+                    </div>
+                    <ol className="list-decimal list-inside space-y-1 text-[#5e5e63]">
+                      <li>
+                        Chrome 打开 <code className="px-1.5 py-0.5 rounded bg-white">chrome://extensions</code>
+                        ，开启右上角「开发者模式」
+                      </li>
+                      <li>点击「加载已解压的扩展程序」，选择项目里的 <code className="px-1.5 py-0.5 rounded bg-white">chrome-extension</code> 文件夹</li>
+                      <li>点击浏览器工具栏的插件图标，填入下方地址即可使用</li>
+                    </ol>
+                  </div>
+
+                  <div className="p-3.5 rounded-xl border border-black/[0.08] space-y-2">
+                    <div className="text-[12px] font-medium text-[#3a3a3e]">当前服务地址</div>
+                    <div className="flex items-center gap-2">
+                      <code className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#F5F5F7] font-mono text-[11.5px] text-[#1d1d1f] truncate">
+                        {currentOrigin}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(currentOrigin);
+                          setCopiedServerUrl(true);
+                          setTimeout(() => setCopiedServerUrl(false), 2000);
+                        }}
+                        className="apple-btn !py-1.5 !px-3 !text-[11.5px]"
+                      >
+                        {copiedServerUrl && <Check className="w-3 h-3" />}
+                        {copiedServerUrl ? "已复制" : "复制"}
+                      </button>
+                    </div>
+                    <p className="text-[11.5px] text-[#86868b]">
+                      线上版本需在插件弹窗内登录账号后剪藏；网页版数据直接保存在你的浏览器或云端账号中。
+                    </p>
                   </div>
                 </div>
               )}
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-medium text-stone-700">标题</label>
-                  <input
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder={
-                      importMode === "ai_note"
-                        ? "例如：和 Claude 聊 RAG 优化的核心总结"
-                        : "文章标题"
-                    }
-                    className="mt-1 w-full rounded-xl border border-stone-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-stone-300"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-medium text-stone-700">作者 / 来源 & 标签</label>
-                  <input
-                    value={tagsInput}
-                    onChange={(e) => setTagsInput(e.target.value)}
-                    placeholder="用逗号分隔，如 AI, Agents, 英语"
-                    className="mt-1 w-full rounded-xl border border-stone-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-stone-300"
-                  />
-                </div>
-              </div>
+              {(importMode === "paste" || importMode === "ai_note") && (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="text-[12px] font-medium text-[#3a3a3e] block mb-1">标题</label>
+                      <input
+                        value={title}
+                        onChange={(e) => setTitle(e.target.value)}
+                        placeholder={importMode === "ai_note" ? "笔记标题" : "文章标题"}
+                        className="apple-input"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[12px] font-medium text-[#3a3a3e] block mb-1">标签</label>
+                      <input
+                        value={tagsInput}
+                        onChange={(e) => setTagsInput(e.target.value)}
+                        placeholder="逗号分隔（可选）"
+                        className="apple-input"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[12px] font-medium text-[#3a3a3e] block mb-1">行业分类</label>
+                      <select
+                        value={textCategory}
+                        onChange={(e) => setTextCategory(e.target.value)}
+                        className="apple-input"
+                      >
+                        <option value="auto">自动识别</option>
+                        {INDUSTRY_CATEGORIES.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
 
-              <div>
-                <label className="text-xs font-medium text-stone-700">
-                  正文内容（按换行自动分段，方便划词与原位跳转）
-                </label>
-                <textarea
-                  rows={8}
-                  value={contentInput}
-                  onChange={(e) => setContentInput(e.target.value)}
-                  placeholder={
-                    importMode === "ai_note"
-                      ? "把你和 GPT / Gemini / Claude 聊完后的总结粘贴到这里..."
-                      : "把英文文章全文粘贴到这里..."
-                  }
-                  className="mt-1 w-full rounded-xl border border-stone-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-stone-300"
-                />
-              </div>
-
-              {importError && (
-                <div className="p-2.5 rounded-xl bg-red-50 text-red-700 text-xs">{importError}</div>
+                  <div>
+                    <label className="text-[12px] font-medium text-[#3a3a3e] block mb-1">正文</label>
+                    <textarea
+                      rows={8}
+                      value={contentInput}
+                      onChange={(e) => setContentInput(e.target.value)}
+                      placeholder="粘贴英文正文，换行分段…"
+                      className="apple-input"
+                    />
+                  </div>
+                </>
               )}
 
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  onClick={() => setShowImport(false)}
-                  className="px-4 py-2 rounded-xl border border-stone-200 text-xs font-medium text-stone-600 hover:bg-stone-50"
-                >
+              {importError && (
+                <div className="p-3 rounded-xl bg-red-50 text-red-600 text-[12.5px] leading-relaxed">
+                  {importError}
+                </div>
+              )}
+            </div>
+
+            {(importMode === "paste" ||
+              importMode === "ai_note" ||
+              (importMode === "pdf" && pdfBook)) && (
+              <div className="px-6 py-4 border-t border-black/[0.06] flex justify-end gap-2 shrink-0">
+                <button onClick={() => setShowImport(false)} className="apple-btn">
                   取消
                 </button>
-                <button
-                  onClick={handleCreateDoc}
-                  className="px-4 py-2 rounded-xl bg-stone-900 text-white text-xs font-medium hover:bg-stone-800"
-                >
-                  保存并进入沉浸精读
-                </button>
+                {importMode === "pdf" && pdfBook ? (
+                  <button
+                    onClick={handleImportPdfChapters}
+                    disabled={pdfParsing || pdfChapters.filter((c) => isChapterSelected(c.id)).length === 0}
+                    className="apple-btn-primary"
+                  >
+                    {pdfAsBook
+                      ? `导入为 1 本书（共 ${pdfChapters.filter((c) => isChapterSelected(c.id)).length} 章）`
+                      : `导入所选 ${pdfChapters.filter((c) => isChapterSelected(c.id)).length} 篇`}
+                  </button>
+                ) : (
+                  <button onClick={handleCreateDoc} className="apple-btn-primary">
+                    保存并阅读
+                  </button>
+                )}
               </div>
+            )}
+          </div>
+        </div>
+      )}
+      {editingDoc && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4"
+          onClick={() => setEditingDoc(null)}
+        >
+          <div
+            className="bg-white rounded-2xl w-full max-w-md shadow-xl border border-black/[0.06] overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 pt-5 pb-4 border-b border-black/[0.06] flex items-center justify-between">
+              <h3 className="text-[16px] font-semibold text-[#1d1d1f]">编辑标签与分类</h3>
+              <button
+                onClick={() => setEditingDoc(null)}
+                className="apple-icon-btn !w-7 !h-7"
+                aria-label="关闭编辑"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <div>
+                <label className="text-[12px] font-medium text-[#3a3a3e] block mb-1.5">标题</label>
+                <input
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  className="apple-input"
+                />
+              </div>
+              <div>
+                <label className="text-[12px] font-medium text-[#3a3a3e] block mb-1.5">作者（可选）</label>
+                <input
+                  value={editAuthor}
+                  onChange={(e) => setEditAuthor(e.target.value)}
+                  placeholder="留空则不显示作者"
+                  className="apple-input"
+                />
+              </div>
+              <div>
+                <label className="text-[12px] font-medium text-[#3a3a3e] block mb-1.5">行业分类</label>
+                <select
+                  value={editCategory}
+                  onChange={(e) => setEditCategory(e.target.value)}
+                  className="apple-input"
+                >
+                  {INDUSTRY_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-[12px] font-medium text-[#3a3a3e] block mb-1.5">
+                  标签（用逗号分隔，最多 6 个）
+                </label>
+                <input
+                  value={editTags}
+                  onChange={(e) => setEditTags(e.target.value)}
+                  placeholder="如：创业, AI, 产品"
+                  className="apple-input"
+                />
+                {cleanTags(editTags).length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mt-2.5">
+                    {cleanTags(editTags).map((t) => (
+                      <span
+                        key={t}
+                        className="px-2 py-0.5 rounded-full bg-[#f5f5f7] text-[#5e5e63] text-[11px]"
+                      >
+                        {t}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="px-6 py-4 border-t border-black/[0.06] flex justify-end gap-2">
+              <button onClick={() => setEditingDoc(null)} className="apple-btn">
+                取消
+              </button>
+              <button onClick={saveEditDialog} className="apple-btn-primary">
+                保存修改
+              </button>
             </div>
           </div>
         </div>
       )}
+      {confirmDialog}
     </div>
   );
 }

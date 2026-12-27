@@ -1,0 +1,310 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  width: 370px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", sans-serif;
+  background: #faf9f6;
+  color: #1c1917;
+  font-size: 13px;
+}
+
+.app {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.logo {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: #1c1917;
+  color: #fef3c7;
+  font-weight: 800;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  letter-spacing: 0.5px;
+}
+
+.brand-title {
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 1.2;
+}
+
+.brand-sub {
+  font-size: 11px;
+  color: #78716c;
+}
+
+.badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 999px;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.badge-muted {
+  background: #e7e5e4;
+  color: #57534e;
+}
+
+.badge-ok {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.badge-warn {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.badge-err {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.card {
+  background: #ffffff;
+  border: 1px solid #e7e5e4;
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.login-card {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.login-title {
+  font-weight: 700;
+  font-size: 12px;
+  color: #92400e;
+}
+
+.hint {
+  margin: 0;
+  font-size: 11px;
+  color: #78716c;
+  line-height: 1.45;
+}
+
+.row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.preset-group {
+  display: flex;
+  gap: 4px;
+}
+
+.chip {
+  border: 1px solid #d6d3d1;
+  background: #f5f5f4;
+  color: #44403c;
+  border-radius: 7px;
+  padding: 2px 7px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.chip:hover {
+  background: #e7e5e4;
+}
+
+.server-row {
+  display: flex;
+  gap: 6px;
+}
+
+.label {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: #57534e;
+  margin-bottom: 4px;
+}
+
+input[type="text"],
+input[type="url"],
+input[type="email"],
+input[type="password"] {
+  width: 100%;
+  border: 1px solid #d6d3d1;
+  border-radius: 9px;
+  padding: 7px 10px;
+  font-size: 12px;
+  color: #1c1917;
+  background: #ffffff;
+  outline: none;
+}
+
+input:focus {
+  border-color: #1c1917;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.stats-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #57534e;
+  background: #f5f5f4;
+  padding: 6px 9px;
+  border-radius: 8px;
+}
+
+.link-btn {
+  border: none;
+  background: transparent;
+  color: #047857;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+
+.link-btn:hover {
+  text-decoration: underline;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 11px;
+  color: #44403c;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.checkbox-row input {
+  margin-top: 2px;
+}
+
+.btn-primary {
+  border: none;
+  border-radius: 10px;
+  background: #1c1917;
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 12px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: #292524;
+}
+
+.btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-lg {
+  padding: 10px 14px;
+  font-size: 13px;
+}
+
+.btn-secondary {
+  border: 1px solid #d6d3d1;
+  border-radius: 9px;
+  background: #fafaf9;
+  color: #292524;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-secondary:hover {
+  background: #f5f5f4;
+}
+
+.btn-emerald {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+  background: #047857;
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 12px;
+  padding: 9px 12px;
+  border-radius: 10px;
+}
+
+.btn-emerald:hover {
+  background: #065f46;
+}
+
+.status-box {
+  padding: 9px 11px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.status-info {
+  background: #f5f5f4;
+  color: #44403c;
+  border: 1px solid #e7e5e4;
+}
+
+.status-ok {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+}
+
+.status-err {
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+
+.hidden {
+  display: none !important;
+}

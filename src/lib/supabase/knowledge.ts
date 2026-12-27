@@ -1,17 +1,27 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
+  AISettings,
   ArticleStudyGuide,
   ChatMessage,
   ConceptCard,
   CornellNote,
   CustomReadingSkill,
   DocumentItem,
+  DocumentMeta,
   HighlightItem,
   KnowledgeState,
   LookupHistoryItem,
   ReadingProgress,
   VocabCard,
 } from "@/lib/types";
+import { sanitizeLocalStateForMigration } from "@/lib/local-data-summary";
+import { sanitizeDocumentMeta } from "@/lib/doc-meta";
+import {
+  buildTombstoneIndex,
+  filterRowsByTombstones,
+  planSafeDocumentMerge,
+} from "@/lib/sync-tombstones";
+import type { DocRowLike, SyncDeletionsInput, TombstoneRow } from "@/lib/sync-tombstones";
 
 export type CloudKnowledgeData = Omit<KnowledgeState, "settings">;
 
@@ -29,6 +39,7 @@ interface DocumentRow {
   paragraphs: string[];
   summary: string | null;
   study_guide: ArticleStudyGuide | null;
+  meta?: DocumentMeta | Record<string, unknown> | null;
   sort_order: number;
   created_at: string;
   updated_at: string;
@@ -159,10 +170,204 @@ function asIso(value?: string): string {
   return Number.isNaN(ts) ? new Date().toISOString() : new Date(ts).toISOString();
 }
 
-export async function readCloudKnowledge(
+interface RawBundleRows {
+  documents: DocumentRow[];
+  vocab_cards: VocabCardRow[];
+  highlights: HighlightRow[];
+  concepts: ConceptRow[];
+  cornell_notes: CornellNoteRow[];
+  chat_messages: ChatMessageRow[];
+  lookup_history: LookupHistoryRow[];
+  reading_progress: ReadingProgressRow[];
+  custom_skills: CustomSkillRow[];
+  profile?: { username?: string | null } | null;
+}
+
+function mapBundleRows(bundle: RawBundleRows): CloudKnowledgeData {
+  const documents: DocumentItem[] = ((bundle.documents) as DocumentRow[]).map((r) => ({
+    id: r.id,
+    title: r.title,
+    subtitle: r.subtitle ?? undefined,
+    author: r.author ?? undefined,
+    sourceUrl: r.source_url ?? undefined,
+    kind: r.kind,
+    status: r.status,
+    bookmarked: r.bookmarked,
+    tags: r.tags || [],
+    paragraphs: Array.isArray(r.paragraphs) ? r.paragraphs : [],
+    summary: r.summary ?? undefined,
+    studyGuide: r.study_guide ?? undefined,
+    meta: sanitizeDocumentMeta(r.meta),
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  }));
+
+  const vocabCards: VocabCard[] = ((bundle.vocab_cards) as VocabCardRow[]).map((r) => ({
+    id: r.id,
+    word: r.word,
+    lemma: r.lemma,
+    phonetic: r.phonetic ?? undefined,
+    pos: r.pos ?? undefined,
+    meaning: r.meaning,
+    collocations: r.collocations?.length ? r.collocations : undefined,
+    personalNote: r.personal_note ?? undefined,
+    bookmarked: r.bookmarked,
+    status: r.status,
+    srsStage: r.srs_stage,
+    nextReviewAt: r.next_review_at,
+    reviewCount: r.review_count,
+    createdAt: r.created_at,
+  }));
+
+  const highlights: HighlightItem[] = ((bundle.highlights) as HighlightRow[]).map((r) => ({
+    id: r.id,
+    documentId: r.document_id,
+    type: r.type,
+    selectedText: r.selected_text,
+    lemma: r.lemma ?? undefined,
+    contextSentence: r.context_sentence,
+    paragraphIndex: r.paragraph_index,
+    startOffset: r.start_offset,
+    endOffset: r.end_offset,
+    translation: r.translation ?? undefined,
+    grammarNote: r.grammar_note ?? undefined,
+    phrase: r.phrase ?? undefined,
+    phraseMeaning: r.phrase_meaning ?? undefined,
+    explainNote: r.explain_note ?? undefined,
+    userNote: r.user_note ?? undefined,
+    createdAt: r.created_at,
+  }));
+
+  const concepts: ConceptCard[] = ((bundle.concepts) as ConceptRow[]).map((r) => ({
+    id: r.id,
+    documentId: r.document_id ?? undefined,
+    title: r.title,
+    englishTerm: r.english_term ?? undefined,
+    summary: r.summary,
+    example: r.example ?? undefined,
+    relatedWords: r.related_words || [],
+    createdAt: r.created_at,
+  }));
+
+  const cornellNotes: CornellNote[] = ((bundle.cornell_notes) as CornellNoteRow[]).map((r) => ({
+    id: r.id,
+    documentId: r.document_id,
+    cues: Array.isArray(r.cues) ? r.cues : [],
+    summary: r.summary || "",
+    retelling: r.retelling || "",
+    updatedAt: r.updated_at,
+  }));
+
+  const chatsByDoc: Record<string, ChatMessage[]> = {};
+  for (const r of (bundle.chat_messages) as ChatMessageRow[]) {
+    if (!chatsByDoc[r.document_id]) {
+      chatsByDoc[r.document_id] = [];
+    }
+    chatsByDoc[r.document_id].push({
+      id: r.id,
+      role: r.role,
+      content: r.content,
+      quote: r.quote ?? undefined,
+      skillName: r.skill_name ?? undefined,
+      elapsedMs: r.elapsed_ms ?? undefined,
+      engineUsed: r.engine_used ?? undefined,
+      createdAt: r.created_at,
+    });
+  }
+
+  const lookupHistory: LookupHistoryItem[] = ((bundle.lookup_history) as LookupHistoryRow[]).map(
+    (r) => ({
+      id: r.id,
+      mode: r.mode,
+      source: r.source ?? undefined,
+      documentId: r.document_id,
+      selectedText: r.selected_text,
+      lemma: r.lemma ?? undefined,
+      phonetic: r.phonetic ?? undefined,
+      pos: r.pos ?? undefined,
+      translation: r.translation,
+      grammarNote: r.grammar_note ?? undefined,
+      phrase: r.phrase ?? undefined,
+      phraseMeaning: r.phrase_meaning ?? undefined,
+      synonyms: r.synonyms?.length ? r.synonyms : undefined,
+      collocations: r.collocations?.length ? r.collocations : undefined,
+      explainText: r.explain_text ?? undefined,
+      contextSentence: r.context_sentence,
+      paragraphIndex: r.paragraph_index,
+      startOffset: r.start_offset,
+      endOffset: r.end_offset,
+      usedMock: r.used_mock,
+      createdAt: r.created_at,
+    })
+  );
+
+  const readingProgress: Record<string, ReadingProgress> = {};
+  for (const r of (bundle.reading_progress) as ReadingProgressRow[]) {
+    readingProgress[r.document_id] = {
+      documentId: r.document_id,
+      lastParagraphIndex: r.last_paragraph_index,
+      maxParagraphIndex: r.max_paragraph_index,
+      progressPercent: r.progress_percent,
+      totalReadingSeconds: r.total_reading_seconds,
+      lastReadAt: r.last_read_at,
+      openCount: r.open_count,
+    };
+  }
+
+  const customSkills: CustomReadingSkill[] = ((bundle.custom_skills) as CustomSkillRow[]).map(
+    (r) => ({
+      id: r.id,
+      name: r.name,
+      shortDesc: r.short_desc,
+      prompt: r.prompt,
+    })
+  );
+
+  return {
+    documents,
+    highlights,
+    vocabCards,
+    concepts,
+    cornellNotes,
+    chatsByDoc,
+    lookupHistory,
+    readingProgress,
+    customSkills,
+  };
+}
+
+
+
+async function fetchBundleRows(
   supabase: SupabaseClient,
   userId: string
-): Promise<CloudKnowledgeData> {
+): Promise<RawBundleRows> {
+  try {
+    const { data, error } = await supabase.rpc("get_knowledge_bundle");
+    if (!error && data && typeof data === "object") {
+      const b = data as Record<string, unknown>;
+      const arr = (v: unknown) => (Array.isArray(v) ? v : []);
+      return {
+        documents: arr(b.documents) as DocumentRow[],
+        vocab_cards: arr(b.vocab_cards) as VocabCardRow[],
+        highlights: arr(b.highlights) as HighlightRow[],
+        concepts: arr(b.concepts) as ConceptRow[],
+        cornell_notes: arr(b.cornell_notes) as CornellNoteRow[],
+        chat_messages: arr(b.chat_messages) as ChatMessageRow[],
+        lookup_history: arr(b.lookup_history) as LookupHistoryRow[],
+        reading_progress: arr(b.reading_progress) as ReadingProgressRow[],
+        custom_skills: arr(b.custom_skills) as CustomSkillRow[],
+        profile: (b.profile as { username?: string | null } | null) || null,
+      };
+    }
+    // Fall back to per-table queries if the RPC isn't installed yet in this database
+    if (process.env.NODE_ENV !== "production" && error) {
+      console.warn("[knowledge] RPC bundle fallback:", error.message);
+    }
+  } catch {
+    // network or function lookup error: fall back to parallel REST queries
+  }
+
   const [
     docsRes,
     vocabRes,
@@ -173,6 +378,7 @@ export async function readCloudKnowledge(
     lookupRes,
     progressRes,
     skillsRes,
+    profileRes,
   ] = await Promise.all([
     supabase
       .from("documents")
@@ -217,6 +423,7 @@ export async function readCloudKnowledge(
       .select("*")
       .eq("user_id", userId)
       .order("sort_order", { ascending: true }),
+    supabase.from("profiles").select("username").eq("user_id", userId).maybeSingle(),
   ]);
 
   const errors = [
@@ -235,155 +442,38 @@ export async function readCloudKnowledge(
     throw new Error(`Supabase read failed: ${errors[0]?.message}`);
   }
 
-  const documents: DocumentItem[] = ((docsRes.data || []) as DocumentRow[]).map((r) => ({
-    id: r.id,
-    title: r.title,
-    subtitle: r.subtitle ?? undefined,
-    author: r.author ?? undefined,
-    sourceUrl: r.source_url ?? undefined,
-    kind: r.kind,
-    status: r.status,
-    bookmarked: r.bookmarked,
-    tags: r.tags || [],
-    paragraphs: Array.isArray(r.paragraphs) ? r.paragraphs : [],
-    summary: r.summary ?? undefined,
-    studyGuide: r.study_guide ?? undefined,
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
-  }));
-
-  const vocabCards: VocabCard[] = ((vocabRes.data || []) as VocabCardRow[]).map((r) => ({
-    id: r.id,
-    word: r.word,
-    lemma: r.lemma,
-    phonetic: r.phonetic ?? undefined,
-    pos: r.pos ?? undefined,
-    meaning: r.meaning,
-    collocations: r.collocations?.length ? r.collocations : undefined,
-    personalNote: r.personal_note ?? undefined,
-    bookmarked: r.bookmarked,
-    status: r.status,
-    srsStage: r.srs_stage,
-    nextReviewAt: r.next_review_at,
-    reviewCount: r.review_count,
-    createdAt: r.created_at,
-  }));
-
-  const highlights: HighlightItem[] = ((hlRes.data || []) as HighlightRow[]).map((r) => ({
-    id: r.id,
-    documentId: r.document_id,
-    type: r.type,
-    selectedText: r.selected_text,
-    lemma: r.lemma ?? undefined,
-    contextSentence: r.context_sentence,
-    paragraphIndex: r.paragraph_index,
-    startOffset: r.start_offset,
-    endOffset: r.end_offset,
-    translation: r.translation ?? undefined,
-    grammarNote: r.grammar_note ?? undefined,
-    phrase: r.phrase ?? undefined,
-    phraseMeaning: r.phrase_meaning ?? undefined,
-    explainNote: r.explain_note ?? undefined,
-    userNote: r.user_note ?? undefined,
-    createdAt: r.created_at,
-  }));
-
-  const concepts: ConceptCard[] = ((conceptsRes.data || []) as ConceptRow[]).map((r) => ({
-    id: r.id,
-    documentId: r.document_id ?? undefined,
-    title: r.title,
-    englishTerm: r.english_term ?? undefined,
-    summary: r.summary,
-    example: r.example ?? undefined,
-    relatedWords: r.related_words || [],
-    createdAt: r.created_at,
-  }));
-
-  const cornellNotes: CornellNote[] = ((cornellRes.data || []) as CornellNoteRow[]).map((r) => ({
-    id: r.id,
-    documentId: r.document_id,
-    cues: Array.isArray(r.cues) ? r.cues : [],
-    summary: r.summary || "",
-    retelling: r.retelling || "",
-    updatedAt: r.updated_at,
-  }));
-
-  const chatsByDoc: Record<string, ChatMessage[]> = {};
-  for (const r of (chatsRes.data || []) as ChatMessageRow[]) {
-    if (!chatsByDoc[r.document_id]) {
-      chatsByDoc[r.document_id] = [];
-    }
-    chatsByDoc[r.document_id].push({
-      id: r.id,
-      role: r.role,
-      content: r.content,
-      quote: r.quote ?? undefined,
-      skillName: r.skill_name ?? undefined,
-      elapsedMs: r.elapsed_ms ?? undefined,
-      engineUsed: r.engine_used ?? undefined,
-      createdAt: r.created_at,
-    });
-  }
-
-  const lookupHistory: LookupHistoryItem[] = ((lookupRes.data || []) as LookupHistoryRow[]).map(
-    (r) => ({
-      id: r.id,
-      mode: r.mode,
-      source: r.source ?? undefined,
-      documentId: r.document_id,
-      selectedText: r.selected_text,
-      lemma: r.lemma ?? undefined,
-      phonetic: r.phonetic ?? undefined,
-      pos: r.pos ?? undefined,
-      translation: r.translation,
-      grammarNote: r.grammar_note ?? undefined,
-      phrase: r.phrase ?? undefined,
-      phraseMeaning: r.phrase_meaning ?? undefined,
-      synonyms: r.synonyms?.length ? r.synonyms : undefined,
-      collocations: r.collocations?.length ? r.collocations : undefined,
-      explainText: r.explain_text ?? undefined,
-      contextSentence: r.context_sentence,
-      paragraphIndex: r.paragraph_index,
-      startOffset: r.start_offset,
-      endOffset: r.end_offset,
-      usedMock: r.used_mock,
-      createdAt: r.created_at,
-    })
-  );
-
-  const readingProgress: Record<string, ReadingProgress> = {};
-  for (const r of (progressRes.data || []) as ReadingProgressRow[]) {
-    readingProgress[r.document_id] = {
-      documentId: r.document_id,
-      lastParagraphIndex: r.last_paragraph_index,
-      maxParagraphIndex: r.max_paragraph_index,
-      progressPercent: r.progress_percent,
-      totalReadingSeconds: r.total_reading_seconds,
-      lastReadAt: r.last_read_at,
-      openCount: r.open_count,
-    };
-  }
-
-  const customSkills: CustomReadingSkill[] = ((skillsRes.data || []) as CustomSkillRow[]).map(
-    (r) => ({
-      id: r.id,
-      name: r.name,
-      shortDesc: r.short_desc,
-      prompt: r.prompt,
-    })
-  );
-
   return {
-    documents,
-    highlights,
-    vocabCards,
-    concepts,
-    cornellNotes,
-    chatsByDoc,
-    lookupHistory,
-    readingProgress,
-    customSkills,
+    documents: (docsRes.data || []) as DocumentRow[],
+    vocab_cards: (vocabRes.data || []) as VocabCardRow[],
+    highlights: (hlRes.data || []) as HighlightRow[],
+    concepts: (conceptsRes.data || []) as ConceptRow[],
+    cornell_notes: (cornellRes.data || []) as CornellNoteRow[],
+    chat_messages: (chatsRes.data || []) as ChatMessageRow[],
+    lookup_history: (lookupRes.data || []) as LookupHistoryRow[],
+    reading_progress: (progressRes.data || []) as ReadingProgressRow[],
+    custom_skills: (skillsRes.data || []) as CustomSkillRow[],
+    profile: (profileRes.data as { username?: string | null } | null) || null,
   };
+}
+
+export async function readCloudKnowledge(
+  supabase: SupabaseClient,
+  userId: string
+): Promise<CloudKnowledgeData> {
+  const bundle = await fetchBundleRows(supabase, userId);
+  return mapBundleRows(bundle);
+}
+
+export async function readCloudKnowledgeWithProfile(
+  supabase: SupabaseClient,
+  userId: string
+): Promise<{ data: CloudKnowledgeData; profileUsername: string | null }> {
+  const bundle = await fetchBundleRows(supabase, userId);
+  const profileUsername =
+    bundle.profile && typeof bundle.profile.username === "string" && bundle.profile.username.trim()
+      ? bundle.profile.username
+      : null;
+  return { data: mapBundleRows(bundle), profileUsername };
 }
 
 async function deleteByIds(
@@ -426,57 +516,31 @@ async function upsertRows<T extends object>(
   }
 }
 
-export async function writeCloudKnowledge(
-  supabase: SupabaseClient,
+type GenericRow = Record<string, unknown>;
+type TableMap = Map<string, GenericRow>;
+
+interface CloudTableSnapshot {
+  tables: Record<string, TableMap>;
+}
+
+const cloudBaselineCache = new Map<string, { at: number; snapshot: CloudTableSnapshot }>();
+const BASELINE_TTL_MS = 5 * 60 * 1000;
+
+function jsonEqual(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function buildCloudTableMaps(
   userId: string,
-  state: CloudKnowledgeData
-): Promise<void> {
-  // Fetch current IDs across all 9 tables in parallel to compute minimal deletes
-  const [
-    exDocs,
-    exVocab,
-    exHl,
-    exConcepts,
-    exCornell,
-    exChats,
-    exLookups,
-    exProgress,
-    exSkills,
-  ] = await Promise.all([
-    supabase.from("documents").select("id").eq("user_id", userId),
-    supabase.from("vocab_cards").select("id, lemma").eq("user_id", userId),
-    supabase.from("highlights").select("id").eq("user_id", userId),
-    supabase.from("concepts").select("id").eq("user_id", userId),
-    supabase.from("cornell_notes").select("id, document_id").eq("user_id", userId),
-    supabase.from("chat_messages").select("id").eq("user_id", userId),
-    supabase.from("lookup_history").select("id").eq("user_id", userId),
-    supabase.from("reading_progress").select("document_id").eq("user_id", userId),
-    supabase.from("custom_skills").select("id").eq("user_id", userId),
-  ]);
-
-  const fetchErr = [
-    exDocs.error,
-    exVocab.error,
-    exHl.error,
-    exConcepts.error,
-    exCornell.error,
-    exChats.error,
-    exLookups.error,
-    exProgress.error,
-    exSkills.error,
-  ].filter(Boolean)[0];
-  if (fetchErr) {
-    throw new Error(`Supabase pre-sync failed: ${fetchErr.message}`);
-  }
-
-  // 1. Documents (deduplicated by id)
-  const seenDocs = new Set<string>();
-  const docRows: DocumentRow[] = [];
+  state: CloudKnowledgeData,
+  existingDocIds: string[] = [],
+  documentOrder?: Map<string, number>
+): Record<string, TableMap> {
+  const docMap: TableMap = new Map();
   for (let i = 0; i < (state.documents || []).length; i++) {
     const d = state.documents[i];
-    if (!d?.id || seenDocs.has(d.id)) continue;
-    seenDocs.add(d.id);
-    docRows.push({
+    if (!d?.id || docMap.has(d.id)) continue;
+    docMap.set(d.id, {
       user_id: userId,
       id: d.id,
       title: d.title || "Untitled",
@@ -490,31 +554,22 @@ export async function writeCloudKnowledge(
       paragraphs: Array.isArray(d.paragraphs) ? d.paragraphs : [],
       summary: d.summary ?? null,
       study_guide: d.studyGuide ?? null,
-      sort_order: i,
+      meta: sanitizeDocumentMeta(d.meta),
+      sort_order: documentOrder?.get(d.id) ?? i,
       created_at: asIso(d.createdAt),
       updated_at: asIso(d.updatedAt),
     });
   }
+  const seenDocs = new Set([...existingDocIds, ...docMap.keys()]);
 
-  // Wave 1: Upsert documents first (parent of FK tables), then prune deleted documents
-  await upsertRows(supabase, "documents", docRows, "user_id,id");
-  const removedDocIds = (exDocs.data || [])
-    .map((r) => r.id as string)
-    .filter((id) => !seenDocs.has(id));
-  await deleteByIds(supabase, "documents", userId, "id", removedDocIds);
-
-  // Prepare child rows
-  // 2. Vocab cards (deduplicate by lemma to satisfy unique (user_id, lemma))
-  const seenVocabIds = new Set<string>();
+  const vocabMap: TableMap = new Map();
   const seenLemmas = new Set<string>();
-  const vocabRows: VocabCardRow[] = [];
   for (const v of state.vocabCards || []) {
-    if (!v?.id) continue;
+    if (!v?.id || vocabMap.has(v.id)) continue;
     const lemmaKey = (v.lemma || v.word || v.id).toLowerCase();
-    if (seenVocabIds.has(v.id) || seenLemmas.has(lemmaKey)) continue;
-    seenVocabIds.add(v.id);
+    if (seenLemmas.has(lemmaKey)) continue;
     seenLemmas.add(lemmaKey);
-    vocabRows.push({
+    vocabMap.set(v.id, {
       user_id: userId,
       id: v.id,
       word: v.word || lemmaKey,
@@ -532,17 +587,11 @@ export async function writeCloudKnowledge(
       created_at: asIso(v.createdAt),
     });
   }
-  const removedVocabIds = (exVocab.data || [])
-    .filter((r) => !seenVocabIds.has(r.id as string))
-    .map((r) => r.id as string);
 
-  // 3. Highlights (filtered to existing documents)
-  const seenHlIds = new Set<string>();
-  const hlRows: HighlightRow[] = [];
+  const hlMap: TableMap = new Map();
   for (const h of state.highlights || []) {
-    if (!h?.id || !seenDocs.has(h.documentId) || seenHlIds.has(h.id)) continue;
-    seenHlIds.add(h.id);
-    hlRows.push({
+    if (!h?.id || !seenDocs.has(h.documentId) || hlMap.has(h.id)) continue;
+    hlMap.set(h.id, {
       user_id: userId,
       id: h.id,
       document_id: h.documentId,
@@ -562,17 +611,11 @@ export async function writeCloudKnowledge(
       created_at: asIso(h.createdAt),
     });
   }
-  const removedHlIds = (exHl.data || [])
-    .map((r) => r.id as string)
-    .filter((id) => !seenHlIds.has(id));
 
-  // 4. Concepts (nullify document_id if document was deleted)
-  const seenConceptIds = new Set<string>();
-  const conceptRows: ConceptRow[] = [];
+  const conceptMap: TableMap = new Map();
   for (const c of state.concepts || []) {
-    if (!c?.id || seenConceptIds.has(c.id)) continue;
-    seenConceptIds.add(c.id);
-    conceptRows.push({
+    if (!c?.id || conceptMap.has(c.id)) continue;
+    conceptMap.set(c.id, {
       user_id: userId,
       id: c.id,
       document_id: c.documentId && seenDocs.has(c.documentId) ? c.documentId : null,
@@ -584,20 +627,14 @@ export async function writeCloudKnowledge(
       created_at: asIso(c.createdAt),
     });
   }
-  const removedConceptIds = (exConcepts.data || [])
-    .map((r) => r.id as string)
-    .filter((id) => !seenConceptIds.has(id));
 
-  // 5. Cornell notes (unique per (user_id, document_id))
-  const seenCornellIds = new Set<string>();
+  const cornellMap: TableMap = new Map();
   const seenCornellDocs = new Set<string>();
-  const cornellRows: CornellNoteRow[] = [];
   for (const cn of state.cornellNotes || []) {
-    if (!cn?.id || !seenDocs.has(cn.documentId)) continue;
-    if (seenCornellIds.has(cn.id) || seenCornellDocs.has(cn.documentId)) continue;
-    seenCornellIds.add(cn.id);
+    if (!cn?.id || !seenDocs.has(cn.documentId) || cornellMap.has(cn.id)) continue;
+    if (seenCornellDocs.has(cn.documentId)) continue;
     seenCornellDocs.add(cn.documentId);
-    cornellRows.push({
+    cornellMap.set(cn.id, {
       user_id: userId,
       id: cn.id,
       document_id: cn.documentId,
@@ -607,20 +644,14 @@ export async function writeCloudKnowledge(
       updated_at: asIso(cn.updatedAt),
     });
   }
-  const removedCornellIds = (exCornell.data || [])
-    .map((r) => r.id as string)
-    .filter((id) => !seenCornellIds.has(id));
 
-  // 6. Chat messages (filtered to existing documents)
-  const seenChatIds = new Set<string>();
-  const chatRows: ChatMessageRow[] = [];
+  const chatMap: TableMap = new Map();
   for (const [docId, messages] of Object.entries(state.chatsByDoc || {})) {
     if (!seenDocs.has(docId) || !Array.isArray(messages)) continue;
     for (let i = 0; i < messages.length; i++) {
       const m = messages[i];
-      if (!m?.id || seenChatIds.has(m.id)) continue;
-      seenChatIds.add(m.id);
-      chatRows.push({
+      if (!m?.id || chatMap.has(m.id)) continue;
+      chatMap.set(m.id, {
         user_id: userId,
         id: m.id,
         document_id: docId,
@@ -635,17 +666,11 @@ export async function writeCloudKnowledge(
       });
     }
   }
-  const removedChatIds = (exChats.data || [])
-    .map((r) => r.id as string)
-    .filter((id) => !seenChatIds.has(id));
 
-  // 7. Lookup history
-  const seenLookupIds = new Set<string>();
-  const lookupRows: LookupHistoryRow[] = [];
+  const lookupMap: TableMap = new Map();
   for (const lk of state.lookupHistory || []) {
-    if (!lk?.id || seenLookupIds.has(lk.id)) continue;
-    seenLookupIds.add(lk.id);
-    lookupRows.push({
+    if (!lk?.id || lookupMap.has(lk.id)) continue;
+    lookupMap.set(lk.id, {
       user_id: userId,
       id: lk.id,
       mode: lk.mode === "sentence" ? "sentence" : "word",
@@ -666,21 +691,15 @@ export async function writeCloudKnowledge(
       paragraph_index: Number.isFinite(lk.paragraphIndex) ? lk.paragraphIndex : 0,
       start_offset: Number.isFinite(lk.startOffset) ? lk.startOffset : 0,
       end_offset: Number.isFinite(lk.endOffset) ? lk.endOffset : 0,
-      used_mock: Boolean(lk.usedMock),
+      used_mock: false,
       created_at: asIso(lk.createdAt),
     });
   }
-  const removedLookupIds = (exLookups.data || [])
-    .map((r) => r.id as string)
-    .filter((id) => !seenLookupIds.has(id));
 
-  // 8. Reading progress (filtered to existing documents)
-  const seenProgressDocs = new Set<string>();
-  const progressRows: ReadingProgressRow[] = [];
+  const progressMap: TableMap = new Map();
   for (const [docId, prog] of Object.entries(state.readingProgress || {})) {
-    if (!prog || !seenDocs.has(docId) || seenProgressDocs.has(docId)) continue;
-    seenProgressDocs.add(docId);
-    progressRows.push({
+    if (!prog || !seenDocs.has(docId) || progressMap.has(docId)) continue;
+    progressMap.set(docId, {
       user_id: userId,
       document_id: docId,
       last_paragraph_index: Number.isFinite(prog.lastParagraphIndex) ? prog.lastParagraphIndex : 0,
@@ -693,18 +712,12 @@ export async function writeCloudKnowledge(
       open_count: Number.isFinite(prog.openCount) ? prog.openCount : 0,
     });
   }
-  const removedProgressDocs = (exProgress.data || [])
-    .map((r) => r.document_id as string)
-    .filter((id) => !seenProgressDocs.has(id));
 
-  // 9. Custom skills
-  const seenSkillIds = new Set<string>();
-  const skillRows: CustomSkillRow[] = [];
+  const skillMap: TableMap = new Map();
   for (let i = 0; i < (state.customSkills || []).length; i++) {
     const sk = state.customSkills[i];
-    if (!sk?.id || seenSkillIds.has(sk.id)) continue;
-    seenSkillIds.add(sk.id);
-    skillRows.push({
+    if (!sk?.id || skillMap.has(sk.id)) continue;
+    skillMap.set(sk.id, {
       user_id: userId,
       id: sk.id,
       name: sk.name || "",
@@ -713,46 +726,210 @@ export async function writeCloudKnowledge(
       sort_order: i,
     });
   }
-  const removedSkillIds = (exSkills.data || [])
-    .map((r) => r.id as string)
-    .filter((id) => !seenSkillIds.has(id));
 
-  // Wave 2: Sync all 8 child/sibling tables in parallel (prune removed first for unique constraints)
-  await Promise.all([
-    (async () => {
-      await deleteByIds(supabase, "vocab_cards", userId, "id", removedVocabIds);
-      await upsertRows(supabase, "vocab_cards", vocabRows, "user_id,id");
-    })(),
-    (async () => {
-      await deleteByIds(supabase, "highlights", userId, "id", removedHlIds);
-      await upsertRows(supabase, "highlights", hlRows, "user_id,id");
-    })(),
-    (async () => {
-      await deleteByIds(supabase, "concepts", userId, "id", removedConceptIds);
-      await upsertRows(supabase, "concepts", conceptRows, "user_id,id");
-    })(),
-    (async () => {
-      await deleteByIds(supabase, "cornell_notes", userId, "id", removedCornellIds);
-      await upsertRows(supabase, "cornell_notes", cornellRows, "user_id,id");
-    })(),
-    (async () => {
-      await deleteByIds(supabase, "chat_messages", userId, "id", removedChatIds);
-      await upsertRows(supabase, "chat_messages", chatRows, "user_id,id");
-    })(),
-    (async () => {
-      await deleteByIds(supabase, "lookup_history", userId, "id", removedLookupIds);
-      await upsertRows(supabase, "lookup_history", lookupRows, "user_id,id");
-    })(),
-    (async () => {
-      await deleteByIds(supabase, "reading_progress", userId, "document_id", removedProgressDocs);
-      await upsertRows(supabase, "reading_progress", progressRows, "user_id,document_id");
-    })(),
-    (async () => {
-      await deleteByIds(supabase, "custom_skills", userId, "id", removedSkillIds);
-      await upsertRows(supabase, "custom_skills", skillRows, "user_id,id");
-    })(),
-  ]);
+  return {
+    documents: docMap,
+    vocab_cards: vocabMap,
+    highlights: hlMap,
+    concepts: conceptMap,
+    cornell_notes: cornellMap,
+    chat_messages: chatMap,
+    lookup_history: lookupMap,
+    reading_progress: progressMap,
+    custom_skills: skillMap,
+  };
 }
+
+async function loadCloudBaseline(
+  supabase: SupabaseClient,
+  userId: string,
+  nextMaps: Record<string, TableMap>,
+  forceRefresh = false
+): Promise<Record<string, TableMap>> {
+  const cached = cloudBaselineCache.get(userId);
+  if (!forceRefresh && cached && Date.now() - cached.at < BASELINE_TTL_MS) {
+    return cached.snapshot.tables;
+  }
+  // Only fetch tables from DB if we can build a complete baseline. Use the canonical reader.
+  const domain = await readCloudKnowledge(supabase, userId);
+  const maps = buildCloudTableMaps(userId, domain);
+  cloudBaselineCache.set(userId, { at: Date.now(), snapshot: { tables: maps } });
+  void nextMaps;
+  return maps;
+}
+
+function diffTable(
+  prevMap: TableMap | undefined,
+  nextMap: TableMap
+): { upserts: GenericRow[]; removedKeys: string[] } {
+  const removedKeys: string[] = [];
+  if (prevMap) {
+    for (const key of prevMap.keys()) {
+      if (!nextMap.has(key)) removedKeys.push(key);
+    }
+  }
+  const upserts: GenericRow[] = [];
+  for (const [key, row] of nextMap.entries()) {
+    const prevRow = prevMap?.get(key);
+    if (!prevRow || !jsonEqual(prevRow, row)) upserts.push(row);
+  }
+  return { upserts, removedKeys };
+}
+
+export function invalidateCloudBaseline(userId?: string): void {
+  if (userId) cloudBaselineCache.delete(userId);
+  else cloudBaselineCache.clear();
+}
+
+/**
+ * Safe multi-device / multi-tab merge write.
+ * - Never deletes rows implicitly via snapshot diff (a stale tab missing newer books must not wipe them).
+ * - Only deletes rows explicitly listed in `deletions`, recording tombstones in sync_tombstones.
+ * - Filters all incoming document/child upserts against tombstones so deleted items never resurrect.
+ * - Skips overwriting a document row in DB if its updated_at is >1s newer than the incoming row.
+ */
+export async function writeCloudKnowledge(
+  supabase: SupabaseClient,
+  userId: string,
+  state: CloudKnowledgeData,
+  deletions?: SyncDeletionsInput,
+  documentOrder?: Map<string, number>
+): Promise<void> {
+
+  const [tombRes, docMetaRes] = await Promise.all([
+    supabase.from("sync_tombstones").select("entity_type, entity_id, deleted_at").eq("user_id", userId),
+    supabase.from("documents").select("id, updated_at").eq("user_id", userId),
+  ]);
+  if (tombRes.error) {
+    throw new Error(`Supabase load tombstones failed: ${tombRes.error.message}`);
+  }
+  if (docMetaRes.error) {
+    throw new Error(`Supabase load document metadata failed: ${docMetaRes.error.message}`);
+  }
+
+  const tombRows = (tombRes.data || []) as TombstoneRow[];
+  const tombIndex = buildTombstoneIndex(tombRows);
+  const dbDocIds: string[] = [];
+  const dbDocUpdatedMs = new Map<string, number>();
+  for (const r of docMetaRes.data || []) {
+    if (!r || typeof r.id !== "string") continue;
+    dbDocIds.push(r.id);
+    const ms = Date.parse(String(r.updated_at || ""));
+    if (Number.isFinite(ms)) dbDocUpdatedMs.set(r.id, ms);
+  }
+
+  const nowIso = new Date().toISOString();
+  // A delta may contain a new highlight or progress row without retransmitting the book.
+  const nextMaps = buildCloudTableMaps(userId, state, dbDocIds, documentOrder);
+  const plan = planSafeDocumentMerge({
+    incomingRows: Array.from(nextMaps.documents.values()) as unknown as DocRowLike[],
+    dbDocIds,
+    dbDocUpdatedMs,
+    tombstones: tombIndex,
+    deletions,
+    nowIso,
+  });
+
+  // 1. Persist tombstones BEFORE deleting/upserting anything so any concurrent stale write
+  //    that runs afterwards already sees the tombstones and cannot resurrect deleted items.
+  if (plan.tombstoneUpserts.length > 0) {
+    await upsertRows(
+      supabase,
+      "sync_tombstones",
+      plan.tombstoneUpserts.map((t) => ({ ...t, user_id: userId })),
+      "user_id,entity_type,entity_id"
+    );
+  }
+
+  // 2. Clear tombstones for explicitly recreated document ids.
+  if (plan.clearedDocTombstoneIds.length > 0) {
+    for (let i = 0; i < plan.clearedDocTombstoneIds.length; i += 100) {
+      const chunk = plan.clearedDocTombstoneIds.slice(i, i + 100);
+      const { error } = await supabase
+        .from("sync_tombstones")
+        .delete()
+        .eq("user_id", userId)
+        .eq("entity_type", "document")
+        .in("entity_id", chunk);
+      if (error) {
+        throw new Error(`Supabase clear tombstones failed: ${error.message}`);
+      }
+    }
+  }
+
+  // 3. Upsert surviving documents (stale rows never overwrite newer DB rows, tombstoned never revive).
+  const docUpserts = plan.docRowsToUpsert as unknown as DocumentRow[];
+  await upsertRows(supabase, "documents", docUpserts, "user_id,id");
+
+  // 4. Explicit document deletions (DB foreign keys cascade child rows / null concept links).
+  await deleteByIds(supabase, "documents", userId, "id", plan.docIdsToDelete);
+  await deleteByIds(supabase, "lookup_history", userId, "document_id", plan.docIdsToDelete);
+
+  // 5. Explicit child-row deletions (tombstones already persisted in step 1).
+  const del = deletions || {};
+  await deleteByIds(supabase, "highlights", userId, "id", cleanIdListForWrite(del.highlightIds));
+  await deleteByIds(supabase, "vocab_cards", userId, "id", cleanIdListForWrite(del.vocabCardIds));
+  await deleteByIds(supabase, "concepts", userId, "id", cleanIdListForWrite(del.conceptIds));
+  await deleteByIds(supabase, "lookup_history", userId, "id", cleanIdListForWrite(del.lookupIds));
+
+  // 6. Child tables: upsert only rows belonging to surviving documents and not tombstoned.
+  //    Missing rows in a stale snapshot are NEVER implicitly deleted.
+  const tomb = plan.mergedTombstones;
+  const docIdOf = (r: GenericRow) => (typeof r.document_id === "string" ? r.document_id : "");
+  const belongsToAliveDoc = (r: GenericRow) => plan.allowedDocIds.has(docIdOf(r));
+
+  const hlRows = filterRowsByTombstones(
+    Array.from(nextMaps.highlights.values()).filter(belongsToAliveDoc),
+    "highlight",
+    tomb
+  );
+  await upsertRows(supabase, "highlights", hlRows, "user_id,id");
+
+  const vocabRows = filterRowsByTombstones(
+    Array.from(nextMaps.vocab_cards.values()),
+    "vocab_card",
+    tomb
+  );
+  await upsertRows(supabase, "vocab_cards", vocabRows, "user_id,id");
+
+  const conceptRows = filterRowsByTombstones(
+    Array.from(nextMaps.concepts.values()),
+    "concept",
+    tomb
+  );
+  await upsertRows(supabase, "concepts", conceptRows, "user_id,id");
+
+  const cornellRows = Array.from(nextMaps.cornell_notes.values()).filter(belongsToAliveDoc);
+  await upsertRows(supabase, "cornell_notes", cornellRows, "user_id,id");
+
+  const chatRows = Array.from(nextMaps.chat_messages.values()).filter(belongsToAliveDoc);
+  await upsertRows(supabase, "chat_messages", chatRows, "user_id,id");
+
+  const lookupRows = filterRowsByTombstones(
+    Array.from(nextMaps.lookup_history.values()).filter((r) => !docIdOf(r) || belongsToAliveDoc(r)),
+    "lookup",
+    tomb
+  );
+  await upsertRows(supabase, "lookup_history", lookupRows, "user_id,id");
+
+  const progressRows = Array.from(nextMaps.reading_progress.values()).filter(belongsToAliveDoc);
+  await upsertRows(supabase, "reading_progress", progressRows, "user_id,document_id");
+
+  const skillRows = Array.from(nextMaps.custom_skills.values());
+  await upsertRows(supabase, "custom_skills", skillRows, "user_id,id");
+
+  invalidateCloudBaseline(userId);
+}
+
+function cleanIdListForWrite(list: string[] | undefined): string[] {
+  if (!Array.isArray(list)) return [];
+  return Array.from(
+    new Set(
+      list.filter((s): s is string => typeof s === "string" && s.length > 0 && s.length <= 200)
+    )
+  ).slice(0, 1000);
+}
+
 
 export async function mergeLocalIntoCloud(
   supabase: SupabaseClient,
@@ -769,6 +946,7 @@ export async function mergeLocalIntoCloud(
     lookupHistory: number;
   };
 }> {
+  localData = sanitizeLocalStateForMigration(localData);
   const cloud = await readCloudKnowledge(supabase, userId);
   const toTs = (s?: string) => {
     const t = s ? Date.parse(s) : NaN;
@@ -813,7 +991,16 @@ export async function mergeLocalIntoCloud(
   const vocabCards = [...mergedExistingVocab, ...addedVocab];
 
   const cloudHlIds = new Set(cloud.highlights.map((h) => h.id));
-  const addedHl = localData.highlights.filter((h) => !cloudHlIds.has(h.id));
+  const anchorKey = (h: HighlightItem) =>
+    `${h.documentId}|${h.type}|${h.paragraphIndex}|${h.startOffset}|${h.endOffset}|${h.selectedText.trim().toLowerCase()}`;
+  const cloudAnchors = new Set(cloud.highlights.map(anchorKey));
+  const addedHl: HighlightItem[] = [];
+  for (const h of localData.highlights) {
+    const ak = anchorKey(h);
+    if (cloudHlIds.has(h.id) || cloudAnchors.has(ak)) continue;
+    cloudAnchors.add(ak);
+    addedHl.push(h);
+  }
   const highlights = [...cloud.highlights, ...addedHl];
 
   const cloudConceptIds = new Set(cloud.concepts.map((c) => c.id));
@@ -896,4 +1083,64 @@ export async function mergeLocalIntoCloud(
       lookupHistory: addedLookups.length,
     },
   };
+}
+
+interface UserSettingsRow {
+  user_id: string;
+  provider: "openai-compatible" | "gemini";
+  api_key: string;
+  base_url: string;
+  model: string;
+  updated_at: string;
+}
+
+export async function readCloudAISettings(
+  supabase: SupabaseClient,
+  userId: string
+): Promise<Pick<AISettings, "provider" | "apiKey" | "baseUrl" | "model"> | null> {
+  const { data, error } = await supabase
+    .from("user_settings")
+    .select("user_id, provider, api_key, base_url, model, updated_at")
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (error || !data) {
+    // Gracefully fall back if table is not migrated yet or user has no saved row yet
+    return null;
+  }
+
+  const row = data as UserSettingsRow;
+  return {
+    provider: row.provider === "gemini" ? "gemini" : "openai-compatible",
+    apiKey: row.api_key || "",
+    baseUrl: row.base_url || "https://api.openai.com/v1",
+    model: row.model || "gpt-4o-mini",
+  };
+}
+
+export async function writeCloudAISettings(
+  supabase: SupabaseClient,
+  userId: string,
+  settings: AISettings
+): Promise<void> {
+  const payload = {
+    user_id: userId,
+    provider: settings.provider === "gemini" ? "gemini" : "openai-compatible",
+    api_key: settings.apiKey || "",
+    base_url: settings.baseUrl || "https://api.openai.com/v1",
+    model: settings.model || "gpt-4o-mini",
+    updated_at: new Date().toISOString(),
+  };
+
+  const { error } = await supabase
+    .from("user_settings")
+    .upsert(payload, { onConflict: "user_id" });
+
+  if (error) {
+    // Don't break whole knowledge save if migration hasn't been applied on an older instance
+    if (/user_settings/i.test(error.message) && /does not exist|schema cache/i.test(error.message)) {
+      return;
+    }
+    throw new Error(`同步 AI API 配置到 Supabase 失败：${error.message}`);
+  }
 }

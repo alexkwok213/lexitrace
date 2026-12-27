@@ -1,14 +1,22 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { ArrowUpRight, Search, Volume2, Trash2 } from "lucide-react";
+import { ArrowUpRight, Search, Volume2, Trash2, Quote, Copy, Check } from "lucide-react";
 import type { DocumentItem, HighlightItem } from "@/lib/types";
+import { markColorLabel, markStyleLabel } from "@/lib/highlight-marks";
 
+import { useConfirm } from "./ConfirmDialog";
 interface SentencesViewProps {
   highlights: HighlightItem[];
   documents: DocumentItem[];
-  onJumpToSource: (docId: string, paragraphIndex: number, highlightId: string, selectedText: string) => void;
+  onJumpToSource: (
+    docId: string,
+    paragraphIndex: number,
+    highlightId: string,
+    selectedText: string
+  ) => void;
   onDeleteHighlight: (id: string) => void;
+  onGoToLibrary?: () => void;
 }
 
 function speak(text: string) {
@@ -24,109 +32,236 @@ export function SentencesView({
   documents,
   onJumpToSource,
   onDeleteHighlight,
+  onGoToLibrary,
 }: SentencesViewProps) {
+  const { confirm, confirmDialog } = useConfirm();
   const [query, setQuery] = useState("");
+  const [filterMode, setFilterMode] = useState<"all" | "marks" | "saved">("all");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const docMap = useMemo(() => new Map(documents.map((d) => [d.id, d])), [documents]);
 
+  const getDocMark = (h: HighlightItem) =>
+    docMap.get(h.documentId)?.meta?.highlightMarks?.[h.id];
+
+  const allSentenceItems = useMemo(
+    () => highlights.filter((h) => h.type === "sentence"),
+    [highlights]
+  );
+  const markTotal = useMemo(
+    () => allSentenceItems.filter((h) => Boolean(getDocMark(h))).length,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allSentenceItems, docMap]
+  );
+  const savedTotal = allSentenceItems.length - markTotal;
+
   const sentences = useMemo(() => {
-    return highlights.filter((h) => {
-      if (h.type !== "sentence") return false;
-      if (!query.trim()) return true;
-      const q = query.toLowerCase();
-      return (
-        h.selectedText.toLowerCase().includes(q) ||
-        (h.translation || "").toLowerCase().includes(q) ||
-        (h.grammarNote || "").toLowerCase().includes(q)
+    const q = query.trim().toLowerCase();
+    return allSentenceItems
+      .filter((h) => {
+        const isMark = Boolean(getDocMark(h));
+        if (filterMode === "marks" && !isMark) return false;
+        if (filterMode === "saved" && isMark) return false;
+        return true;
+      })
+      .filter((h) => {
+        if (!q) return true;
+        return (
+          h.selectedText.toLowerCase().includes(q) ||
+          (h.userNote || "").toLowerCase().includes(q) ||
+          (h.translation || "").toLowerCase().includes(q) ||
+          (h.grammarNote || "").toLowerCase().includes(q) ||
+          (docMap.get(h.documentId)?.title || "").toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allSentenceItems, query, filterMode, docMap]);
+
+  const handleCopy = async (s: HighlightItem) => {
+    try {
+      await navigator.clipboard.writeText(
+        s.translation ? `${s.selectedText}\n${s.translation}` : s.selectedText
       );
-    });
-  }, [highlights, query]);
+      setCopiedId(s.id);
+      setTimeout(() => setCopiedId((cur) => (cur === s.id ? null : cur)), 1600);
+    } catch {
+      // ignore clipboard denial
+    }
+  };
 
   return (
-    <div className="flex-1 overflow-y-auto px-6 md:px-10 py-8">
+    <div className="flex-1 overflow-y-auto bg-[#F5F5F7] px-4 sm:px-8 py-6 sm:py-9 h-full">
       <div className="max-w-4xl mx-auto">
-        <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+        <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
           <div>
-            <h1 className="text-2xl font-bold text-stone-900">长难句库 ({sentences.length})</h1>
-            <p className="text-sm text-stone-500 mt-1">
-              所有划选收藏的英文长难句与 AI 句法拆解，随时一键跳回原文上下文
+            <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-[#1d1d1f]">句子</h1>
+            <p className="text-[13px] text-[#6e6e73] mt-1">
+              {filterMode === "marks"
+                ? `共 ${sentences.length} 条划线标记`
+                : filterMode === "saved"
+                ? `共收藏 ${sentences.length} 句`
+                : `共 ${sentences.length} 条（划线标记 ${markTotal} · 收藏句子 ${savedTotal}）`}
             </p>
           </div>
-          <div className="relative w-64">
-            <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索原句或译文..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-stone-300"
-            />
+          <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto justify-end">
+            <div className="apple-segmented shrink-0">
+              <button data-active={filterMode === "all"} onClick={() => setFilterMode("all")}>
+                全部
+              </button>
+              <button data-active={filterMode === "marks"} onClick={() => setFilterMode("marks")}>
+                划线标记
+              </button>
+              <button data-active={filterMode === "saved"} onClick={() => setFilterMode("saved")}>
+                收藏句子
+              </button>
+            </div>
+            <div className="relative w-full sm:w-64">
+              <Search className="w-4 h-4 text-[#86868b] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="搜索句子、批注或文章…"
+                className="apple-input !pl-9 !rounded-full !bg-white"
+              />
+            </div>
           </div>
         </div>
 
-        <div className="space-y-4">
+        <div className="space-y-3">
           {sentences.map((s) => {
             const doc = docMap.get(s.documentId);
+            const mark = getDocMark(s);
             return (
-              <div
-                key={s.id}
-                className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-stone-500 truncate">
-                    《{doc?.title || "未知文章"}》 · 第 {s.paragraphIndex + 1} 段
+              <article key={s.id} className="apple-surface p-5 sm:p-6 group">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <span className="inline-flex items-center gap-2 text-[12px] text-[#86868b] truncate min-w-0">
+                    {mark && (
+                      <span className="inline-flex items-center gap-1.5 shrink-0 text-[#424245] font-medium">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full inline-block"
+                          style={{ backgroundColor: mark.color }}
+                        />
+                        {markStyleLabel(mark.style)} · {markColorLabel(mark.color)}
+                      </span>
+                    )}
+                    <span className="truncate">
+                      {doc ? doc.title : "已删除的文章"} · 第 {s.paragraphIndex + 1} 段
+                    </span>
                   </span>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-0.5 shrink-0">
                     <button
                       onClick={() => speak(s.selectedText)}
-                      className="p-1.5 rounded-lg hover:bg-stone-100 text-stone-500"
-                      title="朗读句子"
+                      className="apple-icon-btn !w-7 !h-7"
+                      title="朗读"
+                      aria-label="朗读句子"
                     >
                       <Volume2 className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => handleCopy(s)}
+                      className="apple-icon-btn !w-7 !h-7"
+                      title="复制"
+                      aria-label="复制句子"
+                    >
+                      {copiedId === s.id ? (
+                        <Check className="w-3.5 h-3.5 text-[#0071E3]" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
                     </button>
                     {doc && (
                       <button
                         onClick={() =>
-                          onJumpToSource(s.documentId, s.paragraphIndex, s.id, s.selectedText.slice(0, 20))
+                          onJumpToSource(
+                            s.documentId,
+                            s.paragraphIndex,
+                            s.id,
+                            s.selectedText.slice(0, 20)
+                          )
                         }
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600 text-white text-xs font-medium hover:bg-sky-700"
+                        className="apple-icon-btn !w-7 !h-7"
+                        title="回到原文"
+                        aria-label="回到原文"
                       >
-                        跳回原文 <ArrowUpRight className="w-3.5 h-3.5" />
+                        <ArrowUpRight className="w-4 h-4" />
                       </button>
                     )}
                     <button
-                      onClick={() => onDeleteHighlight(s.id)}
-                      className="p-1.5 rounded-lg text-stone-300 hover:text-red-500"
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: mark ? "删除这条划线标记？" : "删除这条划线句子？",
+                          message: "原文中对应的高亮也会一并移除。",
+                          confirmLabel: "删除",
+                        });
+                        if (ok) onDeleteHighlight(s.id);
+                      }}
+                      className="apple-icon-btn !w-7 !h-7 hover:!text-red-500"
                       title="删除"
+                      aria-label="删除句子"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
 
-                <p className="text-base text-stone-900 leading-relaxed font-medium">
+                <p
+                  className="font-serif-reading text-[17px] sm:text-[18px] text-[#1d1d1f] leading-[1.65]"
+                  style={mark ? { borderLeft: `3px solid ${mark.color}`, paddingLeft: "12px" } : undefined}
+                >
                   {s.selectedText}
                 </p>
 
+                {s.userNote && (
+                  <p className="mt-2.5 px-3 py-2 rounded-lg bg-black/[0.03] text-[13px] text-[#424245] leading-relaxed">
+                    <span className="text-[#86868b] font-medium mr-1.5">批注</span>
+                    {s.userNote}
+                  </p>
+                )}
+
                 {s.translation && (
-                  <p className="text-sm text-stone-600 leading-relaxed">{s.translation}</p>
+                  <p className="text-[14px] text-[#424245] leading-relaxed mt-2.5">
+                    {s.translation}
+                  </p>
                 )}
 
                 {s.grammarNote && (
-                  <div className="p-3 rounded-xl bg-stone-50 border border-stone-100 text-xs text-stone-700 leading-relaxed">
-                    <strong className="text-stone-900">句法拆解：</strong>
+                  <div className="mt-3 pt-3 border-t border-black/[0.05] text-[12.5px] text-[#6e6e73] leading-relaxed">
                     {s.grammarNote}
                   </div>
                 )}
-              </div>
+              </article>
             );
           })}
 
           {sentences.length === 0 && (
-            <div className="bg-white rounded-2xl border border-dashed border-stone-300 p-12 text-center text-sm text-stone-400">
-              还没有收藏长难句。在「沉浸精读」中选中任意英文长句，点击「存长难句」即可自动沉淀到这里。
+            <div className="apple-surface p-12 text-center space-y-3">
+              <Quote className="w-7 h-7 text-[#c7c7cc] mx-auto" />
+              <p className="text-[14px] text-[#6e6e73]">
+                {query.trim()
+                  ? "没有找到匹配的内容"
+                  : filterMode === "marks"
+                  ? "还没有划线标记"
+                  : "还没有收藏句子"}
+              </p>
+              {!query.trim() && (
+                <>
+                  <p className="text-[12px] text-[#98989f]">
+                    {filterMode === "marks"
+                      ? "在阅读页选中文字，点弹窗顶部的颜色笔即可添加荧光笔或下划线标记。"
+                      : "在阅读中划选句子，点击「保存句子」即可保存到这里。"}
+                  </p>
+                  {onGoToLibrary && (
+                    <button onClick={onGoToLibrary} className="apple-btn-primary mt-2">
+                      去选择文章
+                    </button>
+                  )}
+                </>
+              )}
             </div>
           )}
         </div>
       </div>
+      {confirmDialog}
     </div>
   );
 }

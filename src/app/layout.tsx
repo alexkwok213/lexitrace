@@ -1,10 +1,15 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "LexiTrace · 词迹 — AI 英文精读与语境溯源知识库",
-  description:
-    "LexiTrace（词迹）：开源 AI 英文精读与个人知识库，支持双语讲解、划词翻译、词卡跨文章原位回溯与本地 CLI 伴读",
+  title: "LexiTrace · 英文精读",
+  description: "干净的英文精读、生词收藏与个人阅读笔记。",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#f5f5f7",
+  width: "device-width",
+  initialScale: 1,
 };
 
 export default function RootLayout({

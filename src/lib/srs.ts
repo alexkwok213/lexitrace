@@ -18,6 +18,17 @@ export function computeNextReview(currentStage: number, remembered: boolean) {
   return { srsStage: nextStage, nextReviewAt: nextDate, status };
 }
 
+/** Human-readable next interval label without mutating the card. */
+export function describeNextReview(currentStage: number, remembered: boolean): string {
+  if (!remembered) return "明天";
+  const nextStage = Math.min(currentStage + 1, SRS_INTERVAL_DAYS.length);
+  if (nextStage >= SRS_INTERVAL_DAYS.length) {
+    return "已掌握 · 30 天后";
+  }
+  const days = SRS_INTERVAL_DAYS[Math.max(0, nextStage - 1)] ?? 1;
+  return days === 1 ? "明天" : `${days} 天后`;
+}
+
 export function isDueForReview(nextReviewAt: string): boolean {
   return new Date(nextReviewAt).getTime() <= Date.now();
 }

@@ -5,11 +5,6 @@ import {
   Search,
   Volume2,
   ArrowUpRight,
-  BookA,
-  Quote,
-  Clock,
-  Flame,
-  BookOpen,
   Trash2,
   Check,
   History,
@@ -37,6 +32,7 @@ interface StudyHistoryViewProps {
     highlightId: string,
     selectedText: string
   ) => void;
+  onOpenVocab?: () => void;
 }
 
 function speak(text: string) {
@@ -53,7 +49,7 @@ function formatDuration(seconds: number): string {
   if (mins < 60) return `${mins} 分钟`;
   const hours = Math.floor(mins / 60);
   const rem = mins % 60;
-  return `${hours} 小时 ${rem} 分钟`;
+  return `${hours} 小时 ${rem > 0 ? `${rem} 分` : ""}`;
 }
 
 function formatTime(iso: string): string {
@@ -76,6 +72,7 @@ export function StudyHistoryView({
   onPromoteSentence,
   onDeleteLookup,
   onJumpToSource,
+  onOpenVocab,
 }: StudyHistoryViewProps) {
   const [subTab, setSubTab] = useState<"lookups" | "reading">("lookups");
   const [query, setQuery] = useState("");
@@ -97,7 +94,6 @@ export function StudyHistoryView({
     [highlights]
   );
 
-  // Count how many times each word/phrase was looked up
   const lookupFreqMap = useMemo(() => {
     const map = new Map<string, number>();
     for (const item of lookupHistory) {
@@ -128,17 +124,17 @@ export function StudyHistoryView({
   }, [readingProgress, docMap]);
 
   const filteredLookups = useMemo(() => {
+    const q = query.trim().toLowerCase();
     return lookupHistory.filter((item) => {
       const key = (item.lemma || item.selectedText).toLowerCase();
       const freq = lookupFreqMap.get(key) || 1;
       if (filter === "word" && item.mode !== "word") return false;
       if (filter === "sentence" && item.mode !== "sentence") return false;
       if (filter === "frequent" && freq < 2) return false;
-      if (!query.trim()) return true;
-      const q = query.toLowerCase();
+      if (!q) return true;
       return (
         item.selectedText.toLowerCase().includes(q) ||
-        item.translation.toLowerCase().includes(q) ||
+        (item.translation || "").toLowerCase().includes(q) ||
         (item.grammarNote || "").toLowerCase().includes(q) ||
         item.contextSentence.toLowerCase().includes(q)
       );
@@ -147,116 +143,86 @@ export function StudyHistoryView({
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 2600);
+    setTimeout(() => setToast(null), 2200);
   };
 
   return (
-    <div className="flex-1 overflow-y-auto px-6 md:px-10 py-8 relative">
+    <div className="flex-1 overflow-y-auto bg-[#F5F5F7] px-4 sm:px-8 py-6 sm:py-9 h-full relative">
       {toast && (
-        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 bg-stone-900 text-white text-xs px-4 py-2.5 rounded-full shadow-lg flex items-center gap-2">
-          <Check className="w-3.5 h-3.5 text-emerald-400" />
+        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 bg-[#1d1d1f] text-white text-[12.5px] px-4 py-2 rounded-full shadow-lg flex items-center gap-2">
+          <Check className="w-3.5 h-3.5 text-[#30D158]" />
           {toast}
         </div>
       )}
 
       <div className="max-w-4xl mx-auto space-y-6">
-        {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-stone-900 flex items-center gap-2">
-              <History className="w-6 h-6 text-amber-500" />
-              学习记录与查词历史
-            </h1>
-            <p className="text-sm text-stone-500 mt-1">
-              每次 AI 查词、长难句翻译结果与阅读进度都会自动留痕，支持随时回溯原文或一键转正式词卡
-            </p>
+            <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-[#1d1d1f]">记录</h1>
+            <p className="text-[13px] text-[#6e6e73] mt-1">查词历史与阅读进度</p>
+          </div>
+          <div className="apple-segmented">
+            <button data-active={subTab === "lookups"} onClick={() => setSubTab("lookups")}>
+              查词（{lookupHistory.length}）
+            </button>
+            <button data-active={subTab === "reading"} onClick={() => setSubTab("reading")}>
+              阅读（{readingList.length}）
+            </button>
           </div>
         </div>
 
-        {/* Summary Stats */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <div className="bg-white rounded-2xl border border-stone-200 p-4">
-            <div className="text-xs text-stone-500 flex items-center gap-1">
-              <Search className="w-3.5 h-3.5 text-amber-500" /> 查词 / 查句记录
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="apple-surface p-4">
+            <div className="text-[12px] text-[#86868b]">查词次数</div>
+            <div className="text-[24px] font-semibold tracking-tight text-[#1d1d1f] mt-1 tabular-nums">
+              {lookupHistory.length}
             </div>
-            <div className="text-2xl font-bold text-stone-900 mt-1">{lookupHistory.length}</div>
           </div>
-          <div className="bg-white rounded-2xl border border-stone-200 p-4">
-            <div className="text-xs text-stone-500 flex items-center gap-1">
-              <Flame className="w-3.5 h-3.5 text-orange-500" /> 重复查过 (≥2次)
+          <div className="apple-surface p-4">
+            <div className="text-[12px] text-[#86868b]">重复查过 ≥2 次</div>
+            <div className="text-[24px] font-semibold tracking-tight text-[#1d1d1f] mt-1 tabular-nums">
+              {frequentWordsCount}
             </div>
-            <div className="text-2xl font-bold text-orange-600 mt-1">{frequentWordsCount}</div>
           </div>
-          <div className="bg-white rounded-2xl border border-stone-200 p-4">
-            <div className="text-xs text-stone-500 flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5 text-sky-500" /> 累计阅读时长
-            </div>
-            <div className="text-2xl font-bold text-stone-900 mt-1">
+          <div className="apple-surface p-4">
+            <div className="text-[12px] text-[#86868b]">阅读时长</div>
+            <div className="text-[20px] font-semibold tracking-tight text-[#1d1d1f] mt-1.5">
               {formatDuration(totalReadingSeconds)}
             </div>
           </div>
-          <div className="bg-white rounded-2xl border border-stone-200 p-4">
-            <div className="text-xs text-stone-500 flex items-center gap-1">
-              <BookOpen className="w-3.5 h-3.5 text-emerald-600" /> 阅读过的文章
+          <div className="apple-surface p-4">
+            <div className="text-[12px] text-[#86868b]">读过文章</div>
+            <div className="text-[24px] font-semibold tracking-tight text-[#1d1d1f] mt-1 tabular-nums">
+              {readingList.length}
             </div>
-            <div className="text-2xl font-bold text-stone-900 mt-1">{readingList.length}</div>
           </div>
         </div>
 
-        {/* Sub-Tabs */}
-        <div className="flex items-center gap-6 border-b border-stone-200">
-          <button
-            onClick={() => setSubTab("lookups")}
-            className={`pb-3 text-sm font-medium relative transition-colors ${
-              subTab === "lookups" ? "text-stone-950 font-semibold" : "text-stone-400 hover:text-stone-700"
-            }`}
-          >
-            AI 查词与翻译历史 ({lookupHistory.length})
-            {subTab === "lookups" && (
-              <span className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-amber-400 rounded-full" />
-            )}
-          </button>
-          <button
-            onClick={() => setSubTab("reading")}
-            className={`pb-3 text-sm font-medium relative transition-colors ${
-              subTab === "reading" ? "text-stone-950 font-semibold" : "text-stone-400 hover:text-stone-700"
-            }`}
-          >
-            阅读进度与足迹 ({readingList.length})
-            {subTab === "reading" && (
-              <span className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-amber-400 rounded-full" />
-            )}
-          </button>
-        </div>
-
-        {/* Tab 1: Lookup History */}
         {subTab === "lookups" && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="relative flex-1 min-w-[220px] max-w-md">
-                <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <div className="relative flex-1 min-w-[200px] max-w-md">
+                <Search className="w-3.5 h-3.5 text-[#86868b] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="搜索查过的单词、AI 译文或原句..."
-                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-stone-300"
+                  placeholder="搜索查过的词、释义或原句…"
+                  className="apple-input !pl-9 !rounded-full"
                 />
               </div>
-              <div className="flex items-center gap-1.5 bg-white p-1 rounded-xl border border-stone-200">
+              <div className="apple-segmented">
                 {(
                   [
                     ["all", "全部"],
-                    ["word", "查单词"],
-                    ["sentence", "查长难句"],
-                    ["frequent", "高频遗忘 (≥2次)"],
+                    ["word", "单词"],
+                    ["sentence", "句子"],
+                    ["frequent", "常查"],
                   ] as const
                 ).map(([k, label]) => (
                   <button
                     key={k}
+                    data-active={filter === k}
                     onClick={() => setFilter(k)}
-                    className={`px-3 py-1 rounded-lg text-xs font-medium ${
-                      filter === k ? "bg-stone-900 text-white" : "text-stone-600 hover:bg-stone-100"
-                    }`}
                   >
                     {label}
                   </button>
@@ -277,85 +243,73 @@ export function StudyHistoryView({
                   savedSentenceTexts.has(item.selectedText.trim().toLowerCase());
 
                 return (
-                  <div
-                    key={item.id}
-                    className="bg-white rounded-2xl border border-stone-200 p-5 space-y-2.5 hover:border-stone-300 transition-colors"
-                  >
+                  <article key={item.id} className="apple-surface p-5 space-y-2.5">
                     <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                            item.mode === "word"
-                              ? item.source === "dict"
-                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200/70"
-                                : "bg-amber-100 text-amber-800"
-                              : "bg-sky-100 text-sky-800"
-                          }`}
-                        >
-                          {item.mode === "word"
-                            ? item.source === "dict"
-                              ? "离线词典"
-                              : "AI 语境"
-                            : "查长难句"}
-                        </span>
-                        <span className="font-bold text-base text-stone-950">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+                        <span className="font-semibold text-[16px] text-[#1d1d1f] break-words">
                           {item.selectedText}
                         </span>
                         {item.pos && (
-                          <span className="text-xs px-1.5 py-0.5 rounded bg-stone-100 text-stone-600">
-                            {item.pos}
-                          </span>
+                          <span className="text-[12px] text-[#0071E3]">{item.pos}</span>
                         )}
                         {item.phonetic && (
-                          <span className="text-xs text-stone-400">{item.phonetic}</span>
+                          <span className="text-[12px] text-[#86868b]">{item.phonetic}</span>
                         )}
                         <button
                           onClick={() => speak(item.selectedText)}
-                          className="p-1 rounded hover:bg-stone-100 text-stone-500"
-                          title="朗读发音"
+                          className="apple-icon-btn !w-7 !h-7"
+                          title="朗读"
+                          aria-label="朗读"
                         >
                           <Volume2 className="w-3.5 h-3.5" />
                         </button>
-                        {freq >= 2 && (
-                          <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-orange-100 text-orange-800">
-                            累计查过 {freq} 次
-                          </span>
-                        )}
+                        <span className="text-[11px] text-[#98989f]">
+                          {item.mode === "sentence"
+                            ? "句子"
+                            : item.source === "dict"
+                            ? "词典"
+                            : "语境"}
+                          {freq >= 2 ? ` · 查过 ${freq} 次` : ""}
+                        </span>
                       </div>
 
-                      <div className="flex items-center gap-1.5 text-xs">
-                        <span className="text-[11px] text-stone-400 mr-1">
+                      <div className="flex items-center gap-1.5 flex-wrap text-[12px]">
+                        <span className="text-[11px] text-[#98989f] mr-1">
                           {formatTime(item.createdAt)}
                         </span>
                         {item.mode === "word" ? (
-                          <button
-                            onClick={() => {
-                              onPromoteWord(item);
-                              showToast(`已将「${item.selectedText}」转入正式单词本并加上原文金线`);
-                            }}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium ${
-                              alreadyInVocab
-                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                : "bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300"
-                            }`}
-                          >
-                            <BookA className="w-3.5 h-3.5" />
-                            {alreadyInVocab ? "已在单词本（再加锚点）" : "转为单词卡"}
-                          </button>
+                          alreadyInVocab ? (
+                            <button
+                              onClick={onOpenVocab}
+                              className="apple-pill-tag !py-1 hover:bg-[#0071E3]/10 hover:text-[#0071E3] transition-colors"
+                              title={onOpenVocab ? "已在单词本，点击查看" : "已在单词本"}
+                            >
+                              <Check className="w-3 h-3 text-[#0071E3]" /> 已收藏
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() => {
+                                onPromoteWord(item);
+                                showToast("已加入单词本");
+                              }}
+                              className="apple-btn !py-1 !px-3 !text-[12px]"
+                            >
+                              加入单词
+                            </button>
+                          )
+                        ) : alreadyInSentences ? (
+                          <span className="apple-pill-tag !py-1">
+                            <Check className="w-3 h-3 text-[#0071E3]" /> 已收藏
+                          </span>
                         ) : (
                           <button
                             onClick={() => {
                               onPromoteSentence(item);
-                              showToast("已转入长难句库并加上原文蓝线");
+                              showToast("已收藏句子");
                             }}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium ${
-                              alreadyInSentences
-                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                : "bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200"
-                            }`}
+                            className="apple-btn !py-1 !px-3 !text-[12px]"
                           >
-                            <Quote className="w-3.5 h-3.5" />
-                            {alreadyInSentences ? "已在句子库" : "转为长难句"}
+                            收藏句子
                           </button>
                         )}
                         {doc && (
@@ -368,106 +322,89 @@ export function StudyHistoryView({
                                 item.selectedText
                               )
                             }
-                            className="inline-flex items-center gap-0.5 px-2.5 py-1 rounded-lg bg-stone-900 text-white text-xs font-medium hover:bg-stone-800"
+                            className="apple-btn !py-1 !px-3 !text-[12px] !text-[#0071E3]"
                           >
-                            跳回原文 <ArrowUpRight className="w-3.5 h-3.5" />
+                            原文 <ArrowUpRight className="w-3 h-3" />
                           </button>
                         )}
                         <button
                           onClick={() => onDeleteLookup(item.id)}
-                          className="p-1.5 rounded-lg text-stone-300 hover:text-red-500"
-                          title="删除此条记录"
+                          className="apple-icon-btn !w-7 !h-7 hover:!text-red-500"
+                          title="删除记录"
+                          aria-label="删除记录"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
 
-                    {/* Saved AI Translation & Explanation */}
-                    <div className="text-sm text-stone-900 font-medium leading-relaxed">
-                      {item.translation}
-                    </div>
+                    {item.translation && (
+                      <div className="text-[14px] text-[#1d1d1f] leading-relaxed whitespace-pre-line">
+                        {item.translation}
+                      </div>
+                    )}
                     {item.grammarNote && (
-                      <div className="text-xs text-stone-600 bg-stone-50 p-3 rounded-xl leading-relaxed">
+                      <div className="text-[12.5px] text-[#5e5e63] bg-[#F5F5F7] p-3 rounded-xl leading-relaxed">
                         {item.grammarNote}
                       </div>
                     )}
-                    {item.collocations && item.collocations.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {item.collocations.map((c) => (
-                          <span
-                            key={c}
-                            className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-900 text-[11px]"
-                          >
-                            {c}
-                          </span>
-                        ))}
-                      </div>
-                    )}
 
-                    {/* Context Sentence & Source */}
-                    <div className="pt-2 border-t border-stone-100 text-xs text-stone-500 space-y-1">
-                      <p className="font-serif-reading text-stone-700 leading-relaxed">
-                        “{item.contextSentence}”
+                    <div className="pt-2 border-t border-black/[0.05] text-[12px] text-[#86868b] space-y-1">
+                      <p className="font-serif-reading text-[13.5px] text-[#5e5e63] leading-relaxed">
+                        {item.contextSentence}
                       </p>
-                      <div className="text-[11px] text-stone-400">
-                        出自《{doc?.title || "已删除文档"}》 · 第 {item.paragraphIndex + 1} 段
+                      <div className="text-[11px] text-[#98989f]">
+                        {doc ? doc.title : "文章已删除"} · 第 {item.paragraphIndex + 1} 段
                       </div>
                     </div>
-                  </div>
+                  </article>
                 );
               })}
 
               {filteredLookups.length === 0 && (
-                <div className="bg-white rounded-2xl border border-dashed border-stone-300 p-12 text-center text-sm text-stone-400">
-                  暂无查词记录。在「沉浸精读」中划选任意英文单词或句子点 **「AI 语境翻译」**，所有翻译结果都会自动保存在这里。
+                <div className="apple-surface p-12 text-center space-y-2">
+                  <History className="w-6 h-6 text-[#c7c7cc] mx-auto" />
+                  <p className="text-[13.5px] text-[#86868b]">
+                    {lookupHistory.length === 0 ? "还没有查词记录" : "没有匹配的记录"}
+                  </p>
+                  {lookupHistory.length === 0 && (
+                    <p className="text-[12px] text-[#98989f]">在阅读中点选单词即可离线查词。</p>
+                  )}
                 </div>
               )}
             </div>
           </div>
         )}
 
-        {/* Tab 2: Reading Footprints */}
         {subTab === "reading" && (
           <div className="space-y-3">
             {readingList.map((prog) => {
               const doc = docMap.get(prog.documentId);
               if (!doc) return null;
-              const docLookups = lookupHistory.filter((l) => l.documentId === doc.id).length;
-
               return (
                 <div
                   key={prog.documentId}
-                  className="bg-white rounded-2xl border border-stone-200 p-5 flex flex-wrap items-center justify-between gap-4"
+                  className="apple-surface p-5 flex flex-wrap items-center justify-between gap-4"
                 >
-                  <div className="flex-1 min-w-[240px] space-y-2">
-                    <div className="flex items-center gap-2 text-xs text-stone-400">
-                      <span>最近阅读：{formatTime(prog.lastReadAt)}</span>
+                  <div className="flex-1 min-w-[220px] space-y-2.5">
+                    <div className="flex flex-wrap items-center gap-x-2.5 text-[11.5px] text-[#86868b]">
+                      <span>最近 {formatTime(prog.lastReadAt)}</span>
                       <span>·</span>
-                      <span>累计阅读 {formatDuration(prog.totalReadingSeconds)}</span>
+                      <span>{formatDuration(prog.totalReadingSeconds)}</span>
                       <span>·</span>
                       <span>打开 {prog.openCount} 次</span>
-                      {docLookups > 0 && (
-                        <>
-                          <span>·</span>
-                          <span className="text-amber-700 font-medium">查词 {docLookups} 次</span>
-                        </>
-                      )}
                     </div>
-                    <h3 className="font-semibold text-base text-stone-900">{doc.title}</h3>
-                    <div className="space-y-1 max-w-md">
-                      <div className="flex items-center justify-between text-xs text-stone-500">
-                        <span>
-                          读到第 {prog.lastParagraphIndex + 1} / {doc.paragraphs.length} 段
-                        </span>
-                        <span className="font-medium text-stone-700">{prog.progressPercent}%</span>
-                      </div>
-                      <div className="h-2 bg-stone-100 rounded-full overflow-hidden">
+                    <h3 className="font-semibold text-[15px] text-[#1d1d1f]">{doc.title}</h3>
+                    <div className="flex items-center gap-3 max-w-md">
+                      <div className="flex-1 h-1.5 bg-black/[0.06] rounded-full overflow-hidden">
                         <div
-                          className="h-full bg-amber-400 rounded-full"
-                          style={{ width: `${Math.max(4, prog.progressPercent)}%` }}
+                          className="h-full bg-[#0071E3] rounded-full"
+                          style={{ width: `${Math.max(2, prog.progressPercent)}%` }}
                         />
                       </div>
+                      <span className="text-[12px] text-[#6e6e73] tabular-nums shrink-0">
+                        {prog.progressPercent}%
+                      </span>
                     </div>
                   </div>
 
@@ -477,20 +414,20 @@ export function StudyHistoryView({
                         doc.id,
                         prog.lastParagraphIndex,
                         "",
-                        `上次读到的第 ${prog.lastParagraphIndex + 1} 段`
+                        ""
                       )
                     }
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-stone-900 text-white text-xs font-medium hover:bg-stone-800 shrink-0"
+                    className="apple-btn-primary shrink-0"
                   >
-                    继续精读 <ArrowUpRight className="w-3.5 h-3.5" />
+                    继续阅读 <ArrowUpRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
               );
             })}
 
             {readingList.length === 0 && (
-              <div className="bg-white rounded-2xl border border-dashed border-stone-300 p-12 text-center text-sm text-stone-400">
-                还没有阅读足迹。打开一篇文章滚动阅读后，进度和阅读时长会自动记录在这里。
+              <div className="apple-surface p-12 text-center text-[13.5px] text-[#86868b]">
+                滚动阅读文章后，进度会自动记录在这里。
               </div>
             )}
           </div>
