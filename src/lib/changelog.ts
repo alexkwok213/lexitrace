@@ -20,10 +20,24 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.13.7";
+export const APP_VERSION = "1.13.8";
 export const APP_RELEASE_DATE = "2026-12-27";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.13.8",
+    date: "2026-12-27",
+    dateLabel: "2026年12月27日",
+    summary: "自动识别网页、HTML 与 PDF 的原始发布日期，并支持文库排序、阅读页展示与编辑修正。",
+    sections: [{
+      category: "元数据与文库",
+      items: [
+        { title: "网页与 HTML 导入自动从 JSON-LD、meta、time 标签与正文顶部提取发布日期；PDF 自动从 arXiv/版权页与文件元数据识别发布日期。" },
+        { title: "文库列表与卡片新增「发布日期」展示及「按发布日期」排序，阅读页标题上方优先显示原始发布日期。" },
+        { title: "导入预览与文库编辑弹窗均支持手动补充或修正发布日期；已导入的旧网页与书籍将在启动加载时自动补齐可识别的发布日期。" },
+      ],
+    }],
+  },
   {
     version: "1.13.7",
     date: "2026-12-27",

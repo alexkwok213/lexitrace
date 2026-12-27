@@ -1,6 +1,10 @@
-import { findTrailingBoilerplateCutIndex, pruneMetaIndicesFrom } from "./web-tail-cleanup";
 import { formatImageParagraph, parseImageParagraph } from "./media-blocks";
+import {
+  extractPublishedDateFromParagraphs,
+  extractPublishedDateFromUrl,
+} from "./publish-date";
 import { countEnglishWordsInParagraphs } from "./reader-stats";
+import { findTrailingBoilerplateCutIndex, pruneMetaIndicesFrom } from "./web-tail-cleanup";
 import type { DocumentItem, DocumentMeta, KnowledgeState, ReadingProgress } from "./types";
 
 /**
@@ -8,13 +12,14 @@ import type { DocumentItem, DocumentMeta, KnowledgeState, ReadingProgress } from
  * Existing documents are scanned automatically on load once per version, and only
  * documents with actual safe cleanups are mutated and synced back to cloud.
  */
-export const CONTENT_CLEANUP_VERSION = 1;
+export const CONTENT_CLEANUP_VERSION = 2;
 
 export interface DocumentCleanupResult {
   state: KnowledgeState;
   cleanedDocCount: number;
   trimmedParagraphCount: number;
   cleanedImageCount: number;
+  backfilledDateCount: number;
 }
 
 function isWebOrHtmlArticle(doc: DocumentItem): boolean {
@@ -65,6 +70,7 @@ export function cleanupLegacyDocuments(
   let cleanedDocCount = 0;
   let trimmedParagraphCount = 0;
   let cleanedImageCount = 0;
+  let backfilledDateCount = 0;
   let nextDocs: DocumentItem[] | null = null;
   let nextProgress: Record<string, ReadingProgress> | null = null;
 
@@ -72,8 +78,9 @@ export function cleanupLegacyDocuments(
     const doc = state.documents[di];
     if (doc.bodyDeferred || doc.paragraphs.length === 0) continue;
     if ((doc.meta?.cleanupVersion ?? 0) >= CONTENT_CLEANUP_VERSION) continue;
-    if (!isNonBookArticle(doc)) continue;
+    if (doc.kind !== "article") continue;
 
+    const isBook = !isNonBookArticle(doc);
     let cutAt = doc.paragraphs.length;
     if (isWebOrHtmlArticle(doc)) {
       const candidate = findTrailingBoilerplateCutIndex(doc.paragraphs);
@@ -87,33 +94,52 @@ export function cleanupLegacyDocuments(
     const baseSlice = trimmedHere > 0 ? doc.paragraphs.slice(0, cutAt) : doc.paragraphs;
     let updatedParagraphs: string[] | null = trimmedHere > 0 ? [...baseSlice] : null;
 
-    for (let i = 0; i < baseSlice.length; i++) {
-      const raw = baseSlice[i];
-      const img = parseImageParagraph(raw);
-      if (!img) continue;
-      const formatted = formatImageParagraph(img.url, img.alt);
-      if (formatted !== raw) {
-        if (!updatedParagraphs) updatedParagraphs = [...baseSlice];
-        updatedParagraphs[i] = formatted;
-        imagesCleanedHere++;
+    if (!isBook) {
+      for (let i = 0; i < baseSlice.length; i++) {
+        const raw = baseSlice[i];
+        const img = parseImageParagraph(raw);
+        if (!img) continue;
+        const formatted = formatImageParagraph(img.url, img.alt);
+        if (formatted !== raw) {
+          if (!updatedParagraphs) updatedParagraphs = [...baseSlice];
+          updatedParagraphs[i] = formatted;
+          imagesCleanedHere++;
+        }
       }
     }
 
-    if (!updatedParagraphs) continue;
+    let inferredPublishedAt: string | undefined;
+    if (!doc.meta?.publishedAt) {
+      const activeParas = updatedParagraphs ?? baseSlice;
+      if (isWebOrHtmlArticle(doc)) {
+        inferredPublishedAt =
+          extractPublishedDateFromParagraphs(activeParas, { mode: "web" }) ||
+          extractPublishedDateFromUrl(doc.sourceUrl);
+      } else if (isBook) {
+        inferredPublishedAt = extractPublishedDateFromParagraphs(activeParas.slice(0, 30), { mode: "pdf" });
+      }
+    }
 
+    if (!updatedParagraphs && !inferredPublishedAt) continue;
+
+    const finalParagraphs = updatedParagraphs ?? doc.paragraphs;
     const baseMeta: DocumentMeta = doc.meta ? { ...doc.meta } : {};
     const prunedMeta = trimmedHere > 0 ? pruneMetaIndicesFrom(baseMeta, cutAt) : baseMeta;
     prunedMeta.cleanupVersion = CONTENT_CLEANUP_VERSION;
-    if (typeof prunedMeta.paragraphCount === "number") {
-      prunedMeta.paragraphCount = updatedParagraphs.length;
+    if (inferredPublishedAt) {
+      prunedMeta.publishedAt = inferredPublishedAt;
+      backfilledDateCount++;
     }
-    if (typeof prunedMeta.wordCount === "number") {
-      prunedMeta.wordCount = countEnglishWordsInParagraphs(updatedParagraphs);
+    if (updatedParagraphs && typeof prunedMeta.paragraphCount === "number") {
+      prunedMeta.paragraphCount = finalParagraphs.length;
+    }
+    if (updatedParagraphs && typeof prunedMeta.wordCount === "number") {
+      prunedMeta.wordCount = countEnglishWordsInParagraphs(finalParagraphs);
     }
 
     const updatedDoc: DocumentItem = {
       ...doc,
-      paragraphs: updatedParagraphs,
+      paragraphs: finalParagraphs,
       meta: prunedMeta,
       updatedAt: nowIso,
     };
@@ -123,7 +149,7 @@ export function cleanupLegacyDocuments(
 
     if (trimmedHere > 0) {
       const prog = state.readingProgress[doc.id];
-      const maxValidIdx = Math.max(0, updatedParagraphs.length - 1);
+      const maxValidIdx = Math.max(0, finalParagraphs.length - 1);
       if (prog && (prog.lastParagraphIndex > maxValidIdx || prog.maxParagraphIndex > maxValidIdx)) {
         if (!nextProgress) nextProgress = { ...state.readingProgress };
         nextProgress[doc.id] = {
@@ -140,7 +166,7 @@ export function cleanupLegacyDocuments(
   }
 
   if (!nextDocs) {
-    return { state, cleanedDocCount: 0, trimmedParagraphCount: 0, cleanedImageCount: 0 };
+    return { state, cleanedDocCount: 0, trimmedParagraphCount: 0, cleanedImageCount: 0, backfilledDateCount: 0 };
   }
 
   return {
@@ -152,5 +178,6 @@ export function cleanupLegacyDocuments(
     cleanedDocCount,
     trimmedParagraphCount,
     cleanedImageCount,
+    backfilledDateCount,
   };
 }

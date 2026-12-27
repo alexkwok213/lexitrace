@@ -6,12 +6,18 @@ import {
   IMAGE_BLOCK_PREFIX,
   sanitizeImageCaption,
 } from "./media-blocks";
+import {
+  extractPublishedDateFromParagraphs,
+  extractPublishedDateFromUrl,
+  normalizePublishedAt,
+} from "./publish-date";
 import { findTrailingBoilerplateCutIndex, pruneMetaIndicesFrom } from "./web-tail-cleanup";
 import type { DocumentMeta, InlineStyleSpan } from "./types";
 
 export interface WebArticle {
   title: string;
   author?: string;
+  publishedAt?: string;
   sourceUrl?: string;
   paragraphs: string[];
   meta: DocumentMeta;
@@ -106,6 +112,106 @@ function getImage(el: Element, sourceUrl?: string) {
     const url = new URL(src, sourceUrl);
     if (url.protocol === "https:" && !url.username && !url.password) return url.href;
   } catch { /* Malformed image references are optional. */ }
+}
+
+function* rawElements(root: Tree.ParentNode, depth = 0): Generator<Element> {
+  if (depth > 180) return;
+  for (const n of root.childNodes) {
+    if (!("tagName" in n)) continue;
+    yield n;
+    yield* rawElements(n, depth + 1);
+  }
+}
+
+function findDateInJsonLd(value: unknown, depth = 0): string | undefined {
+  if (!value || typeof value !== "object" || depth > 6) return undefined;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const hit = findDateInJsonLd(item, depth + 1);
+      if (hit) return hit;
+    }
+    return undefined;
+  }
+  const obj = value as Record<string, unknown>;
+  for (const key of ["datePublished", "dateCreated", "uploadDate"]) {
+    const hit = normalizePublishedAt(obj[key]);
+    if (hit) return hit;
+  }
+  if (obj["@graph"]) {
+    const hit = findDateInJsonLd(obj["@graph"], depth + 1);
+    if (hit) return hit;
+  }
+  if (obj.mainEntity) {
+    const hit = findDateInJsonLd(obj.mainEntity, depth + 1);
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+function extractPublishedDateFromHtml(
+  tree: Tree.Document,
+  nodes: Element[],
+  root: Element,
+  paragraphs: string[],
+  sourceUrl?: string
+): string | undefined {
+  // 1. JSON-LD <script type="application/ld+json">
+  for (const el of rawElements(tree)) {
+    if (el.tagName !== "script") continue;
+    const type = (attr(el, "type") || "").toLowerCase();
+    if (!type.includes("ld+json")) continue;
+    const rawJson = el.childNodes.map((c) => ("value" in c ? c.value : "")).join("").trim();
+    if (!rawJson || rawJson.length > 200_000) continue;
+    try {
+      const parsed = JSON.parse(rawJson);
+      const hit = findDateInJsonLd(parsed);
+      if (hit) return hit;
+    } catch {
+      /* ignore malformed JSON-LD */
+    }
+  }
+
+  // 2. Standard <meta> publication date tags
+  const metaDateKeys = new Set([
+    "article:published_time",
+    "og:published_time",
+    "publishdate",
+    "pubdate",
+    "publish_date",
+    "publication_date",
+    "datepublished",
+    "dc.date.issued",
+    "dc.date.created",
+    "dc.date",
+    "dcterms.issued",
+    "dcterms.created",
+    "citation_publication_date",
+    "citation_online_date",
+    "citation_date",
+    "parsely-pub-date",
+    "sailthru.date",
+    "date",
+  ]);
+  for (const n of nodes) {
+    if (n.tagName !== "meta") continue;
+    const key = (attr(n, "property") || attr(n, "name") || attr(n, "itemprop") || "").toLowerCase();
+    if (!key || !metaDateKeys.has(key)) continue;
+    const hit = normalizePublishedAt(attr(n, "content") || "");
+    if (hit) return hit;
+  }
+
+  // 3. Semantic <time datetime="..."> inside the article root
+  for (const el of elements(root)) {
+    if (el.tagName !== "time") continue;
+    const hit = normalizePublishedAt(attr(el, "datetime") || clean(textOf(el)));
+    if (hit) return hit;
+  }
+
+  // 4. Fallback: leading date line in body paragraphs, then URL date path
+  return (
+    extractPublishedDateFromParagraphs(paragraphs, { mode: "web" }) ||
+    extractPublishedDateFromUrl(sourceUrl)
+  );
 }
 
 // Parse to inert nodes in both runtimes. No original markup enters the live DOM.
@@ -227,5 +333,7 @@ export function parseHtmlArticle(html: string, options: { sourceUrl?: string; fi
   flush();
   trimTrailingBoilerplate(paragraphs, meta);
   if (!paragraphs.length) throw new Error("没有找到可读正文。动态或需登录的页面可用剪藏插件或粘贴正文。");
-  return { title, author, sourceUrl: options.sourceUrl, paragraphs, meta };
+  const publishedAt = extractPublishedDateFromHtml(tree, nodes, root, paragraphs, options.sourceUrl);
+  if (publishedAt) meta.publishedAt = publishedAt;
+  return { title, author, publishedAt, sourceUrl: options.sourceUrl, paragraphs, meta };
 }

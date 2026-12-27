@@ -3,10 +3,11 @@
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Bookmark, BookOpen, Check, ExternalLink, FileCode2, FileText, Globe, NotebookPen, Pencil, Trash2, X } from "lucide-react";
 import { formatImportTime, getCleanCardSubtitle, getDocContentType } from "@/lib/doc-meta";
+import { formatPublishedAt } from "@/lib/publish-date";
 import type { DocumentItem, ReadingProgress } from "@/lib/types";
 import styles from "./LibraryList.module.css";
 
-export type LibrarySort = "imported" | "updated" | "title" | "progress" | "category";
+export type LibrarySort = "imported" | "published" | "updated" | "title" | "progress" | "category";
 
 export function progressValue(doc: DocumentItem, progress?: ReadingProgress) {
   const percent = progress?.progressPercent || 0;
@@ -49,7 +50,9 @@ export function LibraryList({ docs, categories, progress, marks, sort, ascending
       {label}{sort === field && <Arrow size={13} />}
     </button>;
   };
-  const dateField = sort === "updated" ? "updated" : "imported";
+  const dateField = sort === "published" ? "published" : sort === "updated" ? "updated" : "imported";
+  const dateHeaderLabel =
+    dateField === "published" ? "发布日期" : dateField === "updated" ? "更新时间" : "导入时间";
   return <div className={styles.frame}>
     {selected.length > 0 && <div className={styles.batch}>
       <span className="font-medium">已选 {selected.length} 项</span>
@@ -68,7 +71,7 @@ export function LibraryList({ docs, categories, progress, marks, sort, ascending
           <th aria-sort={sorted("title")}>{header("title", "名称")}</th>
           <th className={styles.category} aria-sort={sorted("category")}>{header("category", "分类")}</th>
           <th className={styles.progress} aria-sort={sorted("progress")}>{header("progress", "阅读进度")}</th>
-          <th className={styles.date} aria-sort={sorted(dateField)}>{header(dateField, dateField === "updated" ? "更新时间" : "导入时间")}</th>
+          <th className={styles.date} aria-sort={sorted(dateField)}>{header(dateField, dateHeaderLabel)}</th>
           <th className={styles.actions}>操作</th>
         </tr>
       </thead>
@@ -77,6 +80,7 @@ export function LibraryList({ docs, categories, progress, marks, sort, ascending
         const percent = progressValue(doc, progress[doc.id]);
         const status = percent === 100 ? "已读完" : percent ? percent + "%" : doc.status === "reading" ? "阅读中" : "未读";
         const source = doc.meta?.htmlFileName || getCleanCardSubtitle(doc);
+        const publishedLabel = formatPublishedAt(doc.meta?.publishedAt);
         const date = dateField === "updated" ? doc.updatedAt : doc.createdAt;
         const count = marks.get(doc.id);
         const countText = (count?.words || 0) + (count?.sentences || 0);
@@ -97,6 +101,9 @@ export function LibraryList({ docs, categories, progress, marks, sort, ascending
                 <div className={styles.sub}>
                   <span>{label}</span>
                   {source && <span className="truncate" title={source}>{source}</span>}
+                  {publishedLabel && dateField !== "published" && (
+                    <span title={`发布日期：${publishedLabel}`}>发布 {publishedLabel}</span>
+                  )}
                   <span className={styles.size}>{doc.bodyDeferred && !doc.meta?.paragraphCount ? "按需加载" : `${doc.meta?.paragraphCount ?? doc.paragraphs.length} 段`}{countText ? ` · ${countText} 处标注` : ""}</span>
                   <span className={styles.mobileStatus}>{status}</span>
                   {label === "网页" && <a href={doc.sourceUrl} target="_blank" rel="noreferrer" title="打开原始网页" aria-label="打开原始网页" onClick={e => e.stopPropagation()}><ExternalLink size={12} /></a>}
@@ -112,7 +119,15 @@ export function LibraryList({ docs, categories, progress, marks, sort, ascending
               {status}
             </div>
           </td>
-          <td className={styles.date}><time dateTime={date} title={new Date(date).toLocaleString("zh-CN")}>{formatImportTime(date)}</time></td>
+          <td className={styles.date}>
+            {dateField === "published" ? (
+              <span title={`导入时间：${new Date(doc.createdAt).toLocaleString("zh-CN")}`}>
+                {publishedLabel || "—"}
+              </span>
+            ) : (
+              <time dateTime={date} title={new Date(date).toLocaleString("zh-CN")}>{formatImportTime(date)}</time>
+            )}
+          </td>
           <td className={styles.actions} onClick={e => e.stopPropagation()}>
             <div className="flex justify-end">
               <button className="apple-icon-btn" title={doc.bookmarked ? "取消收藏" : "收藏"} aria-pressed={doc.bookmarked} onClick={() => onBookmark(doc.id)}>

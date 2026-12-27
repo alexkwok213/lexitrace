@@ -772,7 +772,7 @@ export default function HomePage() {
           schedulePersist(true);
         }
         if (autoCleanedDocs > 0) {
-          showToast(`已自动净化 ${autoCleanedDocs} 篇旧文章的文末推荐或网址图注`);
+          showToast(`已自动更新 ${autoCleanedDocs} 篇旧文章（清洗杂项/补齐发布日期）`);
         }
 
         const currentActive = activeDocIdRef.current;

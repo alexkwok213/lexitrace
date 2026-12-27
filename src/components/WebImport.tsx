@@ -5,6 +5,7 @@ import { FileCode2, Globe, Loader2 } from "lucide-react";
 import { cleanTags, INDUSTRY_CATEGORIES, inferAutoTags, inferDocumentCategory } from "@/lib/doc-meta";
 import type { WebArticle } from "@/lib/html-import";
 import { parseImageParagraph, sanitizeImageCaption } from "@/lib/media-blocks";
+import { normalizePublishedAt } from "@/lib/publish-date";
 import type { DocumentItem } from "@/lib/types";
 
 type Props = {
@@ -22,6 +23,7 @@ export function WebImport({ mode, initialFile, onResetFile, onSave }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [article, setArticle] = useState<WebArticle>();
+  const [publishedAt, setPublishedAt] = useState("");
   const [tags, setTags] = useState("");
   const [category, setCategory] = useState("auto");
   const [plain, setPlain] = useState<string | null>(null);
@@ -41,6 +43,7 @@ export function WebImport({ mode, initialFile, onResetFile, onSave }: Props) {
     setBusy(true);
     setVia("");
     setArticle(undefined);
+    setPublishedAt("");
     setPlain(null);
     setCategory("auto");
     const request = new AbortController();
@@ -65,6 +68,7 @@ export function WebImport({ mode, initialFile, onResetFile, onSave }: Props) {
         setVia(result.via === "relay" ? "海外节点提取" : "本站提取");
       }
       setTags(inferAutoTags(data.title, sample(data)).join(", "));
+      setPublishedAt(data.publishedAt || data.meta?.publishedAt || "");
       setArticle(data);
     } catch (e) {
       if (!request.signal.aborted) setError(e instanceof Error ? e.message : "提取失败");
@@ -82,13 +86,17 @@ export function WebImport({ mode, initialFile, onResetFile, onSave }: Props) {
     const now = new Date().toISOString();
     const paragraphs = plain === null ? article.paragraphs : plain.split(/\n+/).map(p => p.trim()).filter(Boolean);
     const title = article.title.trim();
+    const normDate = normalizePublishedAt(publishedAt);
+    const baseMeta = plain === null ? { ...article.meta } : { htmlFileName: article.meta.htmlFileName };
+    if (normDate) baseMeta.publishedAt = normDate;
+    else delete baseMeta.publishedAt;
     onSave({
       id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       kind: "article", status: "unread", bookmarked: false, createdAt: now, updatedAt: now,
       title, author: article.author?.trim() || undefined, sourceUrl: article.sourceUrl,
       paragraphs, tags: cleanTags(tags),
       meta: {
-        ...(plain === null ? article.meta : { htmlFileName: article.meta.htmlFileName }),
+        ...baseMeta,
         contentType: "article",
         category: category !== "auto" ? category : inferDocumentCategory(title, plain ?? sample(article)),
       },
@@ -142,11 +150,14 @@ export function WebImport({ mode, initialFile, onResetFile, onSave }: Props) {
           onChange={e => setArticle({ ...article, title: e.target.value })} /></label>
         <label className="col-span-2 sm:col-span-1">作者<input className="apple-input mt-1" value={article.author || ""}
           onChange={e => setArticle({ ...article, author: e.target.value })} /></label>
+        <label className="col-span-2 sm:col-span-1">发布日期<input className="apple-input mt-1" value={publishedAt}
+          placeholder="如 2026-12-11（可选）"
+          onChange={e => setPublishedAt(e.target.value)} /></label>
         <label className="col-span-2 sm:col-span-1">分类<select className="apple-input mt-1" value={category} onChange={e => setCategory(e.target.value)}>
           <option value="auto">自动识别</option>
           {INDUSTRY_CATEGORIES.map(c => <option key={c}>{c}</option>)}
         </select></label>
-        <label className="col-span-2">标签<input className="apple-input mt-1" value={tags} placeholder="逗号分隔（可选）" onChange={e => setTags(e.target.value)} /></label>
+        <label className="col-span-2 sm:col-span-1">标签<input className="apple-input mt-1" value={tags} placeholder="逗号分隔（可选）" onChange={e => setTags(e.target.value)} /></label>
       </div>
       <div>
         <div className="flex justify-between mb-2 items-center">

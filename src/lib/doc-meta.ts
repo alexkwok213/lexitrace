@@ -10,6 +10,7 @@ import type {
   TableData,
 } from "./types";
 import { sanitizeHighlightMark } from "./highlight-marks";
+import { normalizePublishedAt } from "./publish-date";
 
 export const INDUSTRY_CATEGORIES = [
   "人工智能",
@@ -203,6 +204,10 @@ export function sanitizeDocumentMeta(raw: unknown): DocumentMeta {
   if (history) meta.revisions = history;
   if (typeof obj.htmlFileName === "string" && /\.html?$/i.test(obj.htmlFileName)) {
     meta.htmlFileName = obj.htmlFileName.slice(-255);
+  }
+  const publishedAt = normalizePublishedAt(obj.publishedAt);
+  if (publishedAt) {
+    meta.publishedAt = publishedAt;
   }
   if (typeof obj.cleanupVersion === "number" && Number.isSafeInteger(obj.cleanupVersion) && obj.cleanupVersion >= 0) {
     meta.cleanupVersion = obj.cleanupVersion;
@@ -634,6 +639,7 @@ export interface BookChapterInput {
 export function buildBookFromChapterDrafts(opts: {
   bookTitle: string;
   author?: string;
+  publishedAt?: string;
   tags?: string | string[];
   category?: string;
   chapters: BookChapterInput[];
@@ -714,6 +720,8 @@ export function buildBookFromChapterDrafts(opts: {
   const tags = cleanTags(opts.tags);
   const author = (opts.author || "").trim();
 
+  const publishedAt = normalizePublishedAt(opts.publishedAt);
+
   return {
     id: opts.id || `doc-book-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     title: cleanTitle,
@@ -727,6 +735,7 @@ export function buildBookFromChapterDrafts(opts: {
     meta: {
       contentType: "book",
       category,
+      ...(publishedAt ? { publishedAt } : {}),
       chapters: chaptersMeta,
       pdfPages,
       ...(Object.keys(inlineStylesMeta).length > 0 ? { inlineStyles: inlineStylesMeta } : {}),

@@ -1,6 +1,10 @@
 "use client";
 
 import {
+  extractPublishedDateFromParagraphs,
+  parsePdfMetadataDate,
+} from "./publish-date";
+import {
   buildVisualLines,
   estimateBodyFontSize,
   findIllustrationRegions,
@@ -167,6 +171,7 @@ export interface ExtractedPdfBook {
   fontRoles?: Record<string, { bold: boolean; italic: boolean }>;
   bookTitle: string;
   author?: string;
+  publishedAt?: string;
   totalPages: number;
   pageParagraphs: string[][];
   outline: PdfOutlineEntry[];
@@ -396,6 +401,7 @@ async function extractPages(
 
   let metaTitle = "";
   let metaAuthor = "";
+  let metaCreationDate: string | undefined;
   try {
     const meta = await pdf.getMetadata();
     const info = (meta.info || {}) as Record<string, unknown>;
@@ -405,6 +411,7 @@ async function extractPages(
     if (typeof info.Author === "string" && info.Author.trim().length > 1) {
       metaAuthor = info.Author.trim();
     }
+    metaCreationDate = parsePdfMetadataDate(info.CreationDate) || parsePdfMetadataDate(info.ModDate);
   } catch {
     // ignore missing metadata
   }
@@ -576,9 +583,15 @@ async function extractPages(
   const avgCharsPerPage = totalPages > 0 ? totalChars / totalPages : 0;
   const likelyScanned = totalPages >= 2 && avgCharsPerPage < 30;
 
+  const frontMatterParas = pageParagraphs.slice(0, 3).flat().slice(0, 30);
+  const publishedAt =
+    extractPublishedDateFromParagraphs(frontMatterParas, { mode: "pdf" }) ||
+    metaCreationDate;
+
   return {
     bookTitle,
     author: metaAuthor || undefined,
+    publishedAt,
     totalPages,
     pageParagraphs,
     outline,

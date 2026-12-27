@@ -45,6 +45,7 @@ import {
   getDocContentType,
   inferDocumentCategory,
 } from "@/lib/doc-meta";
+import { formatPublishedAt, normalizePublishedAt } from "@/lib/publish-date";
 import { LibraryList, fileType, progressValue, type LibrarySort } from "./LibraryList";
 import { WebImport } from "./WebImport";
 import { useConfirm } from "./ConfirmDialog";
@@ -156,6 +157,7 @@ export function LibraryView({
   const [editingDoc, setEditingDoc] = useState<DocumentItem | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editAuthor, setEditAuthor] = useState("");
+  const [editPublishedAt, setEditPublishedAt] = useState("");
   const [editCategory, setEditCategory] = useState<string>(INDUSTRY_CATEGORIES[INDUSTRY_CATEGORIES.length - 1]);
   const [editTags, setEditTags] = useState("");
   const [textCategory, setTextCategory] = useState<string>("auto");
@@ -209,6 +211,7 @@ export function LibraryView({
   const [pdfBook, setPdfBook] = useState<ExtractedPdfBook | null>(null);
   const [pdfTitle, setPdfTitle] = useState("");
   const [pdfAuthor, setPdfAuthor] = useState("");
+  const [pdfPublishedAt, setPdfPublishedAt] = useState("");
   const [pdfTags, setPdfTags] = useState("");
   const [pdfSplitMode, setPdfSplitMode] = useState<PdfSplitMode>("auto");
   const [pdfPagesPerChapter, setPdfPagesPerChapter] = useState(15);
@@ -306,6 +309,15 @@ export function LibraryView({
         if (sortBy === "title") return direction * a.title.localeCompare(b.title, "zh-Hans-CN", { numeric: true });
         if (sortBy === "category") return direction * categories.get(a.id)!.localeCompare(categories.get(b.id)!, "zh-Hans-CN");
         if (sortBy === "progress") return direction * (progressValue(a, readingProgress[a.id]) - progressValue(b, readingProgress[b.id]));
+        if (sortBy === "published") {
+          const pa = a.meta?.publishedAt || "";
+          const pb = b.meta?.publishedAt || "";
+          if (!pa && !pb) return (b.createdAt || "").localeCompare(a.createdAt || "");
+          if (!pa) return 1;
+          if (!pb) return -1;
+          const cmp = pa.localeCompare(pb);
+          return cmp !== 0 ? direction * cmp : (b.createdAt || "").localeCompare(a.createdAt || "");
+        }
         const key = sortBy === "updated" ? "updatedAt" : "createdAt";
         return direction * (a[key] || "").localeCompare(b[key] || "");
       });
@@ -334,20 +346,22 @@ export function LibraryView({
     setEditingDoc(doc);
     setEditTitle(doc.title);
     setEditAuthor(doc.author || "");
+    setEditPublishedAt(doc.meta?.publishedAt || "");
     setEditCategory(getDocCategory(doc));
     setEditTags(cleanTags(doc.tags).join(", "));
   };
 
   const saveEditDialog = () => {
     if (!editingDoc) return;
+    const nextMeta = { ...(editingDoc.meta || {}), category: editCategory };
+    const normDate = normalizePublishedAt(editPublishedAt);
+    if (normDate) nextMeta.publishedAt = normDate;
+    else delete nextMeta.publishedAt;
     onUpdateDoc(editingDoc.id, {
       title: editTitle.trim() || editingDoc.title,
       author: editAuthor.trim() || undefined,
       tags: cleanTags(editTags),
-      meta: {
-        ...(editingDoc.meta || {}),
-        category: editCategory,
-      },
+      meta: nextMeta,
     });
     setEditingDoc(null);
   };
@@ -648,6 +662,7 @@ export function LibraryView({
       const cleanTitle = stem.length >= 2 && !/^[\d_-]{4,}$/.test(stem) ? stem : extracted.bookTitle;
       setPdfTitle(cleanTitle);
       setPdfAuthor(extracted.author || "");
+      setPdfPublishedAt(extracted.publishedAt || "");
       setPdfTags(inferAutoTags(cleanTitle, extracted.pageParagraphs.slice(0, 3).flat().slice(0, 30).join(" ")).join(", "));
       setPdfCategory("auto");
       setPdfSplitMode("auto");
@@ -780,6 +795,7 @@ export function LibraryView({
         const book = buildBookFromChapterDrafts({
           bookTitle: cleanTitle,
           author: extracted.author,
+          publishedAt: extracted.publishedAt,
           tags: autoTags,
           category: "auto",
           chapters,
@@ -854,6 +870,7 @@ export function LibraryView({
       const book = buildBookFromChapterDrafts({
         bookTitle: bookLabel,
         author: pdfAuthor,
+        publishedAt: pdfPublishedAt,
         tags,
         category: pdfCategory,
         chapters: chosen,
@@ -883,6 +900,7 @@ export function LibraryView({
     }
 
     // Opt-in: import as separate articles when user explicitly unchecks "merge as one book".
+    const normPdfDate = normalizePublishedAt(pdfPublishedAt);
     const newDocs: DocumentItem[] = chosen.map((ch, i) => {
       const now = new Date(nowBase + i).toISOString();
       const category =
@@ -899,7 +917,12 @@ export function LibraryView({
         bookmarked: false,
         tags,
         paragraphs: ch.paragraphs,
-        meta: { contentType: "article", category, pdfPages: ch.paragraphs.map((_, n) => ch.paragraphExtras?.[n]?.pdfPage ?? ch.startPage) },
+        meta: {
+          contentType: "article",
+          category,
+          ...(normPdfDate ? { publishedAt: normPdfDate } : {}),
+          pdfPages: ch.paragraphs.map((_, n) => ch.paragraphExtras?.[n]?.pdfPage ?? ch.startPage),
+        },
         createdAt: now,
         updatedAt: now,
       };
@@ -1151,6 +1174,7 @@ export function LibraryView({
                 className="apple-input !w-auto !text-[12px] cursor-pointer"
               >
                 <option value="imported">导入时间</option>
+                <option value="published">发布日期</option>
                 <option value="updated">更新时间</option>
                 <option value="title">名称</option>
                 <option value="progress">阅读进度</option>
@@ -1211,6 +1235,7 @@ export function LibraryView({
             const subtitleText = getCleanCardSubtitle(doc);
             const chapterCount =
               doc.meta?.chapters?.filter((c) => (c.level ?? 1) === 1).length || 0;
+            const publishedLabel = formatPublishedAt(doc.meta?.publishedAt);
             const importLabel = formatImportTime(doc.createdAt);
             const statusText =
               doc.status === "done" || (prog && prog.progressPercent >= 98)
@@ -1308,14 +1333,21 @@ export function LibraryView({
                     <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#f5f5f7] text-[#3a3a3c] font-medium">
                       {category}
                     </span>
-                    {importLabel && (
-                      <span
-                        className="text-[#86868b]"
-                        title={`导入时间：${new Date(doc.createdAt).toLocaleString("zh-CN")}`}
-                      >
-                        导入于 {importLabel}
-                      </span>
-                    )}
+                    <div className="flex items-center gap-2 text-[#86868b] truncate">
+                      {publishedLabel && (
+                        <span title={`原始发布日期：${publishedLabel}`}>
+                          发布 {publishedLabel}
+                        </span>
+                      )}
+                      {publishedLabel && importLabel && <span className="text-[#d2d2d7]">·</span>}
+                      {importLabel && (
+                        <span
+                          title={`导入时间：${new Date(doc.createdAt).toLocaleString("zh-CN")}`}
+                        >
+                          导入于 {importLabel}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
@@ -1653,7 +1685,7 @@ export function LibraryView({
                         </div>
                       )}
 
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <div>
                           <label className="text-[11.5px] text-[#6e6e73]">书名</label>
                           <input
@@ -1667,6 +1699,15 @@ export function LibraryView({
                           <input
                             value={pdfAuthor}
                             onChange={(e) => setPdfAuthor(e.target.value)}
+                            className="apple-input mt-1"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[11.5px] text-[#6e6e73]">发布日期（可选）</label>
+                          <input
+                            value={pdfPublishedAt}
+                            onChange={(e) => setPdfPublishedAt(e.target.value)}
+                            placeholder="如 2024 或 2026-12-11"
                             className="apple-input mt-1"
                           />
                         </div>
@@ -1966,14 +2007,25 @@ export function LibraryView({
                   className="apple-input"
                 />
               </div>
-              <div>
-                <label className="text-[12px] font-medium text-[#3a3a3e] block mb-1.5">作者（可选）</label>
-                <input
-                  value={editAuthor}
-                  onChange={(e) => setEditAuthor(e.target.value)}
-                  placeholder="留空则不显示作者"
-                  className="apple-input"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[12px] font-medium text-[#3a3a3e] block mb-1.5">作者（可选）</label>
+                  <input
+                    value={editAuthor}
+                    onChange={(e) => setEditAuthor(e.target.value)}
+                    placeholder="留空则不显示作者"
+                    className="apple-input"
+                  />
+                </div>
+                <div>
+                  <label className="text-[12px] font-medium text-[#3a3a3e] block mb-1.5">发布日期（可选）</label>
+                  <input
+                    value={editPublishedAt}
+                    onChange={(e) => setEditPublishedAt(e.target.value)}
+                    placeholder="如 2026-12-11 或 2024"
+                    className="apple-input"
+                  />
+                </div>
               </div>
               <div>
                 <label className="text-[12px] font-medium text-[#3a3a3e] block mb-1.5">行业分类</label>

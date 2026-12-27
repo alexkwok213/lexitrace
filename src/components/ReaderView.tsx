@@ -60,6 +60,7 @@ import {
 } from "./ReaderPopover";
 import type { TextChange } from "@/lib/types";
 import { parseImageParagraph, sanitizeImageCaption } from "@/lib/media-blocks";
+import { formatPublishedAt } from "@/lib/publish-date";
 import { getSelectionOffsetsInParagraph, resolveHighlightSpan } from "@/lib/anchors";
 import { buildParagraphSegments, normalizeMicroDragSelection } from "@/lib/paragraph-spans";
 import { extractDocToc, type TocItem } from "@/lib/doc-meta";
@@ -3480,7 +3481,13 @@ export function ReaderView({
               <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] ${ts.muted} mb-3`}>
                 {activeDoc.author && <span>{activeDoc.author}</span>}
                 {activeDoc.author && <span>·</span>}
-                <span>{activeDoc.createdAt.slice(0, 10)}</span>
+                {formatPublishedAt(activeDoc.meta?.publishedAt) ? (
+                  <span title={`导入于 ${activeDoc.createdAt.slice(0, 10)}`}>
+                    发布于 {formatPublishedAt(activeDoc.meta?.publishedAt)}
+                  </span>
+                ) : (
+                  <span title="导入日期">{activeDoc.createdAt.slice(0, 10)}</span>
+                )}
                 {activeDoc.subtitle && (
                   <>
                     <span>·</span>
