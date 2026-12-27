@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
 import { parseDataUrl } from "@/lib/asset-storage";
+import { CONTENT_CLEANUP_VERSION } from "@/lib/doc-cleanup";
 import { parseMarkdownDocument } from "@/lib/markdown";
 import { formatImageParagraph, isSafeImageSource } from "@/lib/media-blocks";
+import {
+  extractPublishedDateFromParagraphs,
+  extractPublishedDateFromUrl,
+} from "@/lib/publish-date";
+import { countEnglishWordsInParagraphs } from "@/lib/reader-stats";
 import { readState, writeState } from "@/lib/store";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { writeCloudKnowledge } from "@/lib/supabase/knowledge";
@@ -11,6 +17,7 @@ import {
   hasJsonContentType,
   isExtensionOrSameOriginRequest,
 } from "@/lib/security";
+import { findTrailingBoilerplateCutIndex } from "@/lib/web-tail-cleanup";
 import type { DocumentItem } from "@/lib/types";
 
 import { isHostedDeployment, siteOrigin } from "@/lib/deployment";
@@ -131,10 +138,11 @@ export async function POST(request: Request) {
 
         if (block.type === "image") {
           let finalUrl = (block.url || "").trim();
+          let parsedBytes: number | null = null;
           if (block.dataUrl) {
             const parsed = parseDataUrl(block.dataUrl);
             if (parsed && parsed.buffer.length <= 6 * 1024 * 1024) {
-              inlineBytesTotal += parsed.buffer.length;
+              parsedBytes = parsed.buffer.length;
               finalUrl = `data:${parsed.mimeType};base64,${block.dataUrl
                 .slice(block.dataUrl.indexOf(",") + 1)
                 .replace(/\s+/g, "")}`;
@@ -142,7 +150,8 @@ export async function POST(request: Request) {
           }
           if (finalUrl && isSafeImageSource(finalUrl)) {
             if (finalUrl.startsWith("data:image/")) {
-              inlineBytesTotal += Math.round((finalUrl.length - finalUrl.indexOf(",") - 1) * 0.75);
+              inlineBytesTotal +=
+                parsedBytes ?? Math.round((finalUrl.length - finalUrl.indexOf(",") - 1) * 0.75);
             }
             if (inlineBytesTotal > 12 * 1024 * 1024) {
               return jsonWithCors(
@@ -189,13 +198,21 @@ export async function POST(request: Request) {
     if (!title && safeSource.hostname) title = safeSource.hostname;
     if (!title) title = "网页剪藏";
 
-    if (paragraphs.length === 0) {
+    const tailCut = findTrailingBoilerplateCutIndex(paragraphs);
+    const cleanedParagraphs = tailCut < paragraphs.length ? paragraphs.slice(0, tailCut) : paragraphs;
+    imageCount = cleanedParagraphs.filter((p) => p.startsWith("[图片]\n")).length;
+
+    if (cleanedParagraphs.length === 0) {
       return jsonWithCors(
         request,
         { error: "未提取到有效正文段落，请确认当前页面包含可读文章内容" },
         400
       );
     }
+
+    const publishedAt =
+      extractPublishedDateFromParagraphs(cleanedParagraphs, { mode: "web" }) ||
+      extractPublishedDateFromUrl(sourceUrl);
 
     if (!author) author = safeSource.hostname || "网页剪藏";
     if (tags.length === 0) tags = ["网页剪藏"];
@@ -211,7 +228,14 @@ export async function POST(request: Request) {
       bookmarked: false,
       tags,
       summary,
-      paragraphs,
+      paragraphs: cleanedParagraphs,
+      meta: {
+        contentType: "article",
+        paragraphCount: cleanedParagraphs.length,
+        wordCount: countEnglishWordsInParagraphs(cleanedParagraphs),
+        publishedAt,
+        cleanupVersion: CONTENT_CLEANUP_VERSION,
+      },
       createdAt: now,
       updatedAt: now,
     };

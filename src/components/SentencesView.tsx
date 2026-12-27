@@ -1,21 +1,30 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { ArrowUpRight, Search, Volume2, Trash2, Quote, Copy, Check } from "lucide-react";
-import type { DocumentItem, HighlightItem } from "@/lib/types";
+import React, { useEffect, useMemo, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { ArrowUpRight, Search, Volume2, Trash2, Quote, Copy, Check, Pencil, Sparkles, Download, FileText, Loader2 } from "lucide-react";
+import type { AISettings, DocumentItem, HighlightItem, VocabCard } from "@/lib/types";
 import { markColorLabel, markStyleLabel } from "@/lib/highlight-marks";
+import { downloadTextFile, exportSentencesToMarkdown, exportSingleSentenceCardMarkdown } from "@/lib/knowledge-export";
+import { findVocabInSentence } from "@/lib/knowledge-links";
 
 import { useConfirm } from "./ConfirmDialog";
 interface SentencesViewProps {
   highlights: HighlightItem[];
   documents: DocumentItem[];
+  vocabCards?: VocabCard[];
+  settings?: AISettings;
   onJumpToSource: (
     docId: string,
     paragraphIndex: number,
     highlightId: string,
     selectedText: string
   ) => void;
+  onOpenWord?: (lemma: string) => void;
+  onOpenSettings?: () => void;
   onDeleteHighlight: (id: string) => void;
+  onUpdateHighlight?: (id: string, patch: Partial<HighlightItem>) => void;
   onGoToLibrary?: () => void;
 }
 
@@ -30,15 +39,34 @@ function speak(text: string) {
 export function SentencesView({
   highlights,
   documents,
+  vocabCards = [],
+  settings,
   onJumpToSource,
+  onOpenWord,
+  onOpenSettings,
   onDeleteHighlight,
+  onUpdateHighlight,
   onGoToLibrary,
 }: SentencesViewProps) {
   const { confirm, confirmDialog } = useConfirm();
   const [query, setQuery] = useState("");
   const [filterMode, setFilterMode] = useState<"all" | "marks" | "saved">("all");
+  const [docFilter, setDocFilter] = useState<string>("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState("");
+  const [expandedExplain, setExpandedExplain] = useState<Set<string>>(() => new Set());
+  const [explainingId, setExplainingId] = useState<string | null>(null);
+  const [explainError, setExplainError] = useState<{ id: string; message: string; aiMissing?: boolean } | null>(null);
   const docMap = useMemo(() => new Map(documents.map((d) => [d.id, d])), [documents]);
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
 
   const getDocMark = (h: HighlightItem) =>
     docMap.get(h.documentId)?.meta?.highlightMarks?.[h.id];
@@ -54,10 +82,16 @@ export function SentencesView({
   );
   const savedTotal = allSentenceItems.length - markTotal;
 
+  const sentenceDocs = useMemo(() => {
+    const ids = new Set(allSentenceItems.map((h) => h.documentId));
+    return documents.filter((d) => ids.has(d.id));
+  }, [allSentenceItems, documents]);
+
   const sentences = useMemo(() => {
     const q = query.trim().toLowerCase();
     return allSentenceItems
       .filter((h) => {
+        if (docFilter !== "all" && h.documentId !== docFilter) return false;
         const isMark = Boolean(getDocMark(h));
         if (filterMode === "marks" && !isMark) return false;
         if (filterMode === "saved" && isMark) return false;
@@ -70,12 +104,13 @@ export function SentencesView({
           (h.userNote || "").toLowerCase().includes(q) ||
           (h.translation || "").toLowerCase().includes(q) ||
           (h.grammarNote || "").toLowerCase().includes(q) ||
+          (h.explainNote || "").toLowerCase().includes(q) ||
           (docMap.get(h.documentId)?.title || "").toLowerCase().includes(q)
         );
       })
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allSentenceItems, query, filterMode, docMap]);
+  }, [allSentenceItems, query, filterMode, docFilter, docMap]);
 
   const handleCopy = async (s: HighlightItem) => {
     try {
@@ -86,6 +121,69 @@ export function SentencesView({
       setTimeout(() => setCopiedId((cur) => (cur === s.id ? null : cur)), 1600);
     } catch {
       // ignore clipboard denial
+    }
+  };
+
+  const [copiedCardId, setCopiedCardId] = useState<string | null>(null);
+
+  const handleCopyMarkdownCard = async (s: HighlightItem, doc?: DocumentItem) => {
+    try {
+      await navigator.clipboard.writeText(exportSingleSentenceCardMarkdown(s, doc));
+      setCopiedCardId(s.id);
+      setTimeout(() => setCopiedCardId((cur) => (cur === s.id ? null : cur)), 1600);
+    } catch {
+      // ignore clipboard denial
+    }
+  };
+
+  const handleExportSentences = () => {
+    if (sentences.length === 0) return;
+    downloadTextFile(
+      `lexitrace-sentences-${new Date().toISOString().slice(0, 10)}.md`,
+      exportSentencesToMarkdown(sentences, documents)
+    );
+  };
+
+  const handleExplainSentence = async (s: HighlightItem, doc?: DocumentItem) => {
+    if (explainingId || !onUpdateHighlight || !settings) return;
+    const hasAI = Boolean(settings.apiKey?.trim()) || settings.chatEngine === "local-cli";
+    if (!hasAI) {
+      setExplainError({
+        id: s.id,
+        message: "连接 AI 后可对长难句进行深度语法与结构拆解。",
+        aiMissing: true,
+      });
+      return;
+    }
+    setExplainingId(s.id);
+    setExplainError(null);
+    try {
+      const res = await fetch("/api/ai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "explain",
+          selectedText: s.selectedText,
+          contextSentence: s.contextSentence || s.selectedText,
+          docTitle: doc?.title,
+          settings,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.explanation) {
+        onUpdateHighlight(s.id, { explainNote: data.explanation });
+        setExpandedExplain((prev) => new Set(prev).add(s.id));
+      } else {
+        setExplainError({
+          id: s.id,
+          message: data.error || "暂时无法生成拆解，请稍后再试。",
+          aiMissing: data.code === "AI_NOT_CONFIGURED",
+        });
+      }
+    } catch {
+      setExplainError({ id: s.id, message: "网络请求失败，请稍后再试。" });
+    } finally {
+      setExplainingId(null);
     }
   };
 
@@ -104,6 +202,16 @@ export function SentencesView({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto justify-end">
+            {sentences.length > 0 && (
+              <button
+                type="button"
+                onClick={handleExportSentences}
+                className="apple-btn !py-1.5 !px-3 !text-[12.5px] shrink-0"
+                title="导出当前筛选的句子为 Obsidian Markdown"
+              >
+                <Download className="w-3.5 h-3.5" /> 导出金句
+              </button>
+            )}
             <div className="apple-segmented shrink-0">
               <button data-active={filterMode === "all"} onClick={() => setFilterMode("all")}>
                 全部
@@ -115,7 +223,22 @@ export function SentencesView({
                 收藏句子
               </button>
             </div>
-            <div className="relative w-full sm:w-64">
+            {sentenceDocs.length > 1 && (
+              <select
+                value={docFilter}
+                onChange={(e) => setDocFilter(e.target.value)}
+                className="apple-input !w-auto max-w-[180px] !rounded-full !bg-white !text-[12.5px]"
+                aria-label="按文章筛选"
+              >
+                <option value="all">全部文章</option>
+                {sentenceDocs.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.title}
+                  </option>
+                ))}
+              </select>
+            )}
+            <div className="relative w-full sm:w-60">
               <Search className="w-4 h-4 text-[#86868b] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 value={query}
@@ -131,6 +254,9 @@ export function SentencesView({
           {sentences.map((s) => {
             const doc = docMap.get(s.documentId);
             const mark = getDocMark(s);
+            const linkedVocab = findVocabInSentence(s.selectedText, vocabCards);
+            const isExplaining = explainingId === s.id;
+            const rowErr = explainError?.id === s.id ? explainError : null;
             return (
               <article key={s.id} className="apple-surface p-5 sm:p-6 group">
                 <div className="flex items-center justify-between gap-2 mb-3">
@@ -157,16 +283,61 @@ export function SentencesView({
                     >
                       <Volume2 className="w-4 h-4" />
                     </button>
+                    {onUpdateHighlight && settings && (
+                      <button
+                        type="button"
+                        disabled={isExplaining}
+                        onClick={() => handleExplainSentence(s, doc)}
+                        className="apple-icon-btn !w-7 !h-7"
+                        title={s.explainNote ? "重新 AI 精读拆解" : "AI 精读拆解"}
+                        aria-label="AI 精读拆解"
+                      >
+                        {isExplaining ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0071E3]" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5 text-[#0071E3]" />
+                        )}
+                      </button>
+                    )}
+                    {onUpdateHighlight && (
+                      <button
+                        onClick={() => {
+                          if (editingNoteId === s.id) {
+                            setEditingNoteId(null);
+                          } else {
+                            setEditingNoteId(s.id);
+                            setNoteDraft(s.userNote || "");
+                          }
+                        }}
+                        className="apple-icon-btn !w-7 !h-7"
+                        title={s.userNote ? "编辑批注" : "添加批注"}
+                        aria-label="编辑批注"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                     <button
                       onClick={() => handleCopy(s)}
                       className="apple-icon-btn !w-7 !h-7"
-                      title="复制"
+                      title="复制原句与译文"
                       aria-label="复制句子"
                     >
                       {copiedId === s.id ? (
                         <Check className="w-3.5 h-3.5 text-[#0071E3]" />
                       ) : (
                         <Copy className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                    <button
+                      onClick={() => handleCopyMarkdownCard(s, doc)}
+                      className="apple-icon-btn !w-7 !h-7"
+                      title="复制 Obsidian 长难句卡片 (.md)"
+                      aria-label="复制 Obsidian 长难句卡片"
+                    >
+                      {copiedCardId === s.id ? (
+                        <Check className="w-3.5 h-3.5 text-[#0071E3]" />
+                      ) : (
+                        <FileText className="w-3.5 h-3.5" />
                       )}
                     </button>
                     {doc && (
@@ -211,11 +382,42 @@ export function SentencesView({
                   {s.selectedText}
                 </p>
 
-                {s.userNote && (
-                  <p className="mt-2.5 px-3 py-2 rounded-lg bg-black/[0.03] text-[13px] text-[#424245] leading-relaxed">
-                    <span className="text-[#86868b] font-medium mr-1.5">批注</span>
-                    {s.userNote}
-                  </p>
+                {editingNoteId === s.id && onUpdateHighlight ? (
+                  <div className="mt-2.5 space-y-2">
+                    <textarea
+                      rows={2}
+                      value={noteDraft}
+                      onChange={(e) => setNoteDraft(e.target.value)}
+                      placeholder="写下你的理解、联想或使用场景…"
+                      className="apple-input !text-[13px]"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingNoteId(null)}
+                        className="apple-btn !py-1 !px-2.5 !text-[12px]"
+                      >
+                        取消
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateHighlight(s.id, { userNote: noteDraft.trim() || undefined });
+                          setEditingNoteId(null);
+                        }}
+                        className="apple-btn-primary !py-1 !px-2.5 !text-[12px]"
+                      >
+                        保存批注
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  s.userNote && (
+                    <p className="mt-2.5 px-3 py-2 rounded-lg bg-black/[0.03] text-[13px] text-[#424245] leading-relaxed whitespace-pre-wrap">
+                      <span className="text-[#86868b] font-medium mr-1.5">批注</span>
+                      {s.userNote}
+                    </p>
+                  )
                 )}
 
                 {s.translation && (
@@ -225,8 +427,68 @@ export function SentencesView({
                 )}
 
                 {s.grammarNote && (
-                  <div className="mt-3 pt-3 border-t border-black/[0.05] text-[12.5px] text-[#6e6e73] leading-relaxed">
+                  <div className="mt-3 pt-3 border-t border-black/[0.05] text-[12.5px] text-[#6e6e73] leading-relaxed whitespace-pre-line">
                     {s.grammarNote}
+                  </div>
+                )}
+
+                {rowErr && (
+                  <div className="mt-3 rounded-xl bg-[#F5F5F7] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#3a3a3e]">
+                    <span>{rowErr.message}</span>
+                    {rowErr.aiMissing && onOpenSettings && (
+                      <button
+                        type="button"
+                        onClick={onOpenSettings}
+                        className="text-[#0071E3] font-medium hover:underline"
+                      >
+                        打开设置
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {s.explainNote && (
+                  <div className="mt-3 pt-3 border-t border-black/[0.05]">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedExplain((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(s.id)) next.delete(s.id);
+                          else next.add(s.id);
+                          return next;
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#0071E3] hover:underline"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      {expandedExplain.has(s.id) ? "收起深度英文解释" : "展开已保存的深度英文解释"}
+                    </button>
+                    {expandedExplain.has(s.id) && (
+                      <div className="mt-2 rounded-xl bg-[#F5F5F7] p-3.5 text-[12.5px] text-[#1d1d1f] ai-markdown">
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                          {s.explainNote}
+                        </ReactMarkdown>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {linkedVocab.length > 0 && (
+                  <div className="mt-3 pt-2.5 border-t border-black/[0.05] flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-[#86868b] mr-0.5">关联生词</span>
+                    {linkedVocab.map((v) => (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() => onOpenWord?.(v.lemma || v.word)}
+                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#0071E3]/[0.08] text-[#0071E3] hover:bg-[#0071E3]/15 text-[11.5px] font-medium transition-colors cursor-pointer"
+                        title={`${v.word}：${v.meaning || "查看词卡"}`}
+                      >
+                        <span>{v.word}</span>
+                        {onOpenWord && <ArrowUpRight className="w-3 h-3 opacity-70" />}
+                      </button>
+                    ))}
                   </div>
                 )}
               </article>

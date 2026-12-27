@@ -20,10 +20,40 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.13.10";
-export const APP_RELEASE_DATE = "2026-12-27";
+export const APP_VERSION = "1.14.0";
+export const APP_RELEASE_DATE = "2026-12-28";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.14.0",
+    date: "2026-12-28",
+    dateLabel: "2026年12月28日",
+    summary: "个人知识库大版本升级：全库搜索与跨文章知识库问答、Obsidian 整库导出与双语讲义打印、阅读专注/双栏精读与 PDF 全书检索跳转、双向知识图谱及同步可靠性修复。",
+    sections: [
+      {
+        category: "全库搜索与知识库 AI",
+        items: [
+          { title: "新增 ⌘K 全库搜索与 ⌘⇧K「问知识库 AI」（首页直达，支持跨文章溯源问答并一键存为笔记），打通 Vocab ↔ Concept ↔ Sentence ↔ Reader 双向知识图谱。" },
+          { title: "新增首页「今日知识回响」、跨文档知识关联推荐，以及查词记录「高频漏网生词」一键收编。" },
+        ],
+      },
+      {
+        category: "精读、PDF 与复习体验",
+        items: [
+          { title: "阅读器新增专注逐段模式 (F)、听读快捷键 (L)、键盘流与 ? 速查弹层、讲解左右双栏中英对照、预计精读时长与难度分级，以及跨篇「以读代背」高亮与文库筛选。" },
+          { title: "PDF 支持按页码范围精准导入、跨页全书搜索 (/) 与原版 PDF 页码直达跳转；复习新增语境填空主动拼写容错核对、按篇专项复习与 7 日复习预告。" },
+          { title: "长难句升级 5 步精读法与句子库 AI 拆解；康奈尔笔记支持离线自建线索问答与回原文直达。" },
+        ],
+      },
+      {
+        category: "导出生态与同步修复",
+        items: [
+          { title: "零依赖一键导出 Obsidian 整库 ZIP（含 MOC 复盘台与双链）、单篇双语精读讲义打印/另存 PDF、Anki TSV 导出与 JSON 合并导入。" },
+          { title: "修复 outbox 离线恢复丢失已存在文章子实体，以及删除自定义技能/清空伴读对话后刷新复活等 8 项同步与稳定性问题。" },
+        ],
+      },
+    ],
+  },
   {
     version: "1.13.10",
     date: "2026-12-27",

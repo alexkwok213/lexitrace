@@ -35,8 +35,31 @@ import {
   Layers,
   List,
   ChevronRight,
+  Download,
+  Network,
+  Keyboard,
+  Focus,
+  Search,
+  Columns2,
+  Printer,
 } from "lucide-react";
 import { AICompanionSidebar } from "@/components/AICompanionSidebar";
+import { selectParagraphsForGuide } from "@/lib/ai-context";
+import {
+  buildObsidianFilename,
+  downloadTextFile,
+  exportArticleToObsidianMarkdown,
+  exportArticleToPrintableHtml,
+  openPrintableHtmlWindow,
+} from "@/lib/knowledge-export";
+import { estimateReadingMetrics } from "@/lib/reader-stats";
+import { findRelatedDocuments } from "@/lib/knowledge-links";
+import {
+  getPdfTotalPages,
+  paragraphForPdfPage,
+  searchDocumentParagraphs,
+  sourcePage,
+} from "@/lib/pdf-position";
 import type { NavTab } from "@/components/Sidebar";
 import type { LocalDictResult } from "@/lib/local-dictionary";
 import type { OxfordEntry } from "@/lib/hkoup";
@@ -83,6 +106,8 @@ import type {
   AISettings,
   ArticleStudyGuide,
   ChatMessage,
+  ConceptCard,
+  CornellNote,
   CustomReadingSkill,
   DocumentItem,
   HighlightItem,
@@ -101,6 +126,8 @@ interface ReaderViewProps {
   vocabCards: VocabCard[];
   lookupHistory: LookupHistoryItem[];
   readingProgress?: ReadingProgress;
+  cornellNote?: CornellNote;
+  concepts?: ConceptCard[];
   customSkills: CustomReadingSkill[];
   chatMessages: ChatMessage[];
   settings: AISettings;
@@ -127,6 +154,8 @@ interface ReaderViewProps {
   onSaveSingleMessageAsNote: (docTitle: string, message: ChatMessage) => void;
   onOpenSettings: () => void;
   onNavigateTab: (tab: NavTab) => void;
+  onOpenNotesForDoc?: (docId: string) => void;
+  onOpenReviewForDoc?: (docId: string) => void;
   leftSidebarCollapsed?: boolean;
   onToggleLeftSidebar?: () => void;
   onSetLeftSidebarCollapsed?: (collapsed: boolean) => void;
@@ -311,6 +340,8 @@ export function ReaderView({
   vocabCards,
   lookupHistory,
   readingProgress,
+  cornellNote,
+  concepts,
   customSkills,
   chatMessages,
   settings,
@@ -327,6 +358,8 @@ export function ReaderView({
   onSaveSingleMessageAsNote,
   onOpenSettings,
   onNavigateTab,
+  onOpenNotesForDoc,
+  onOpenReviewForDoc,
   leftSidebarCollapsed,
   onToggleLeftSidebar,
   onSetLeftSidebarCollapsed,
@@ -351,9 +384,29 @@ export function ReaderView({
   const [fontSize, setFontSize] = useState<"sm" | "md" | "lg" | "xl">("md");
   const [showReaderTools, setShowReaderTools] = useState(false);
   const [showAppearanceMenu, setShowAppearanceMenu] = useState(false);
+  const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [tapLookupEnabled, setTapLookupEnabled] = useState(true);
   const [autoAILookup, setAutoAILookup] = useState(false);
   const [showMarks, setShowMarks] = useState(true);
+  const [focusMode, setFocusMode] = useState(false);
+  const [bilingualLayout, setBilingualLayout] = useState<"stacked" | "split">("stacked");
+  const [docSearchOpen, setDocSearchOpen] = useState(false);
+  const [docSearchQuery, setDocSearchQuery] = useState("");
+  const [docSearchIdx, setDocSearchIdx] = useState(0);
+  const docSearchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const docSearchHits = useMemo(
+    () => (docSearchOpen && activeDoc && docSearchQuery.trim() ? searchDocumentParagraphs(activeDoc, docSearchQuery, 80) : []),
+    [docSearchOpen, activeDoc, docSearchQuery]
+  );
+  const pdfTotalPages = useMemo(
+    () => (isPdf && activeDoc ? getPdfTotalPages(activeDoc) : 0),
+    [isPdf, activeDoc]
+  );
+
+  useEffect(() => {
+    setDocSearchIdx(0);
+  }, [docSearchQuery, activeDoc?.id]);
 
   const [showAISidebar, setShowAISidebar] = useState(() => {
     if (typeof window === "undefined") return false;
@@ -449,11 +502,17 @@ export function ReaderView({
       const savedAutoAI = window.localStorage.getItem("lexitrace.autoAILookup");
       const savedTapLookup = window.localStorage.getItem("lexitrace.tapLookupEnabled");
       const savedShowMarks = window.localStorage.getItem("lexitrace.showMarks");
+      const savedFocusMode = window.localStorage.getItem("lexitrace.focusMode");
+      const savedBilingualLayout = window.localStorage.getItem("lexitrace.bilingualLayout");
       if (savedTheme && THEME_STYLES[savedTheme]) setTheme(savedTheme);
       if (savedSize) setFontSize(savedSize);
       if (savedAutoAI === "1") setAutoAILookup(true);
       if (savedTapLookup === "0") setTapLookupEnabled(false);
       if (savedShowMarks === "0") setShowMarks(false);
+      if (savedFocusMode === "1") setFocusMode(true);
+      if (savedBilingualLayout === "split" || savedBilingualLayout === "stacked") {
+        setBilingualLayout(savedBilingualLayout);
+      }
       const savedPageColor = normalizeHex(window.localStorage.getItem("lexitrace.pageColor"));
       if (savedPageColor) {
         setCustomPageColor(savedPageColor);
@@ -638,6 +697,20 @@ export function ReaderView({
     } catch {}
   };
 
+  const updateFocusMode = (enabled: boolean) => {
+    setFocusMode(enabled);
+    try {
+      window.localStorage.setItem("lexitrace.focusMode", enabled ? "1" : "0");
+    } catch {}
+  };
+
+  const updateBilingualLayout = (layout: "stacked" | "split") => {
+    setBilingualLayout(layout);
+    try {
+      window.localStorage.setItem("lexitrace.bilingualLayout", layout);
+    } catch {}
+  };
+
   // Sync activeOxford whenever dictResult changes on the active popup
   useEffect(() => {
     setActiveOxford(popup?.dictResult?.oxford || null);
@@ -653,6 +726,18 @@ export function ReaderView({
     () => new Map(vocabCards.map((v) => [v.lemma.toLowerCase(), v])),
     [vocabCards]
   );
+  const vocabByForm = useMemo(() => {
+    const map = new Map<string, VocabCard>();
+    for (const v of vocabCards) {
+      const lemma = normalizeWordKey(v.lemma);
+      if (!lemma || lemma.includes(" ")) continue;
+      if (!map.has(lemma)) map.set(lemma, v);
+      for (const form of getSimpleWordForms(v.word)) {
+        if (form.length >= 2 && !map.has(form)) map.set(form, v);
+      }
+    }
+    return map;
+  }, [vocabCards]);
 
   const docHighlights = useMemo(
     () => (activeDoc ? highlights.filter((h) => h.documentId === activeDoc.id) : []),
@@ -953,31 +1038,120 @@ export function ReaderView({
     return () => clearTimeout(timer);
   }, [jumpTarget, activeDoc?.id]);
 
-  // Layered Escape handler (closes only topmost overlay per press) + consistent outside click dismissal
+  // Layered Escape handler + reader keyboard shortcuts ([ / ] / m / t / b / s) + outside click dismissal
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      if (lightboxImage) {
-        setLightboxImage(null);
+      if (e.key === "Escape") {
+        if (docSearchOpen) {
+          setDocSearchOpen(false);
+          return;
+        }
+        if (showShortcutsModal) {
+          setShowShortcutsModal(false);
+          return;
+        }
+        if (lightboxImage) {
+          setLightboxImage(null);
+          return;
+        }
+        if (action) return; // native <dialog> handles Escape via onCancel
+        if (popup) {
+          clearPopup({ stopAudio: true });
+          return;
+        }
+        if (showAppearanceMenu || showReaderTools) {
+          setShowAppearanceMenu(false);
+          setShowReaderTools(false);
+          return;
+        }
+        if (vocabDrawerOpen) {
+          setVocabDrawerOpen(false);
+          return;
+        }
+        if (deletedUndo) {
+          if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+          setDeletedUndo(null);
+        }
         return;
       }
-      if (action) return; // native <dialog> handles Escape via onCancel
-      if (popup) {
-        clearPopup({ stopAudio: true });
+
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (action || lightboxImage) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
         return;
       }
-      if (showAppearanceMenu || showReaderTools) {
-        setShowAppearanceMenu(false);
-        setShowReaderTools(false);
+
+      const key = e.key.toLowerCase();
+      if (key === "[" || key === "]") {
+        if (!activeDoc || !paged) return;
+        const nextPage = key === "[" ? page - 1 : page + 1;
+        if (nextPage < 0 || nextPage >= starts.length) return;
+        e.preventDefault();
+        tocAnimCancelRef.current?.();
+        const nextIndex = starts[nextPage];
+        revealPage(nextIndex);
+        if (scrollContainerRef.current) scrollContainerRef.current.scrollTop = 0;
+        setScrollParaIdx(nextIndex);
+        const pct =
+          activeDoc.paragraphs.length > 0
+            ? Math.min(100, Math.round(((nextIndex + 1) / activeDoc.paragraphs.length) * 100))
+            : 0;
+        setScrollPct(pct);
+        onUpdateReadingProgress(activeDoc.id, {
+          paragraphIndex: nextIndex,
+          scrollPercent: pct,
+          totalParagraphs: activeDoc.paragraphs.length,
+        });
         return;
       }
-      if (vocabDrawerOpen) {
-        setVocabDrawerOpen(false);
+      if (key === "m") {
+        e.preventDefault();
+        updateShowMarks(!showMarks);
         return;
       }
-      if (deletedUndo) {
-        if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
-        setDeletedUndo(null);
+      if (key === "t") {
+        e.preventDefault();
+        setReaderMode((prev) => (prev === "original" ? "guide" : "original"));
+        return;
+      }
+      if (key === "b" && activeDoc) {
+        e.preventDefault();
+        onToggleBookmark(activeDoc.id);
+        return;
+      }
+      if (key === "s") {
+        e.preventDefault();
+        setShowAISidebar((prev) => !prev);
+        return;
+      }
+      if (key === "f") {
+        e.preventDefault();
+        const next = !focusMode;
+        updateFocusMode(next);
+        showToast(next ? "已开启专注逐段模式 (F)" : "已关闭专注模式");
+        return;
+      }
+      if (key === "l" && activeDoc) {
+        e.preventDefault();
+        toggleAudioPlay(scrollParaIdx);
+        return;
+      }
+      if (e.key === "/" && activeDoc) {
+        e.preventDefault();
+        setDocSearchOpen(true);
+        setTimeout(() => docSearchInputRef.current?.focus(), 20);
+        return;
+      }
+      if (e.key === "?") {
+        e.preventDefault();
+        setShowShortcutsModal((prev) => !prev);
       }
     };
     const onPointerDown = (e: PointerEvent) => {
@@ -997,7 +1171,27 @@ export function ReaderView({
       window.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("pointerdown", onPointerDown);
     };
-  }, [popup, lightboxImage, action, showAppearanceMenu, showReaderTools, vocabDrawerOpen, deletedUndo]);
+  }, [
+    popup,
+    lightboxImage,
+    action,
+    showAppearanceMenu,
+    showReaderTools,
+    docSearchOpen,
+    showShortcutsModal,
+    vocabDrawerOpen,
+    deletedUndo,
+    activeDoc,
+    paged,
+    page,
+    starts,
+    showMarks,
+    focusMode,
+    scrollParaIdx,
+    toggleAudioPlay,
+    onToggleBookmark,
+    onUpdateReadingProgress,
+  ]);
 
   const buildOtherContextMatches = (
     wordOrForms: string[],
@@ -1788,6 +1982,16 @@ export function ReaderView({
 
   const handleGenerateStudyGuide = async () => {
     if (!activeDoc || generatingGuide) return;
+    const slices = selectParagraphsForGuide({
+      paragraphs: activeDoc.paragraphs,
+      existingTranslations: activeDoc.studyGuide?.paragraphTranslations,
+      startIndex: pageStart,
+      limit: 24,
+    });
+    if (slices.length === 0 && activeDoc.studyGuide) {
+      showToast("当前页及全文均已生成双语译文");
+      return;
+    }
     setGeneratingGuide(true);
     try {
       const res = await fetch("/api/ai", {
@@ -1796,7 +2000,8 @@ export function ReaderView({
         body: JSON.stringify({
           action: "generate-guide",
           docTitle: activeDoc.title,
-          paragraphs: activeDoc.paragraphs,
+          paragraphSlices: slices,
+          paragraphs: slices.length === 0 ? activeDoc.paragraphs.slice(pageStart, pageStart + 24) : undefined,
           settings,
         }),
       });
@@ -1812,7 +2017,8 @@ export function ReaderView({
           ...(data.paragraphTranslations || {}),
         },
       });
-      showToast("讲解已生成");
+      const count = Object.keys(data.paragraphTranslations || {}).length;
+      showToast(count > 0 ? `已生成本批 ${count} 段双语讲解` : "讲解已生成");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "生成失败");
     } finally {
@@ -2196,13 +2402,22 @@ export function ReaderView({
             : 0;
         const isLookedUp = isExactLookedUp || priorContextCount > 0;
         const hasVocab = Boolean(tok.wordHighlight && showMarks);
+        const matchedCrossVocab =
+          !hasVocab && showMarks && tok.cleanWord.length >= 2
+            ? getSimpleWordForms(tok.cleanWord)
+                .map((f) => vocabByForm.get(f))
+                .find((c): c is VocabCard => Boolean(c))
+            : undefined;
+        const isCrossVocabMastered = Boolean(
+          matchedCrossVocab && (matchedCrossVocab.status === "mastered" || matchedCrossVocab.srsStage >= 5)
+        );
 
         const classes: string[] = [];
         if (isTapped) {
           classes.push("tap-word-active");
-        } else if (hasVocab) {
+        } else if (hasVocab || (matchedCrossVocab && !isCrossVocabMastered)) {
           classes.push("vocab-underline");
-        } else if (isLookedUp) {
+        } else if (isLookedUp || matchedCrossVocab) {
           classes.push("looked-up-word");
         }
         if (tapLookupEnabled) {
@@ -2213,6 +2428,10 @@ export function ReaderView({
           ? tok.wordHighlight?.translation
             ? `${tok.text}：${tok.wordHighlight.translation}`
             : `${tok.text}（已在单词本）`
+          : matchedCrossVocab
+          ? `${matchedCrossVocab.word}：${matchedCrossVocab.meaning || "已在单词本"}${
+              matchedCrossVocab.personalNote ? `（备注：${matchedCrossVocab.personalNote}）` : ""
+            }${isCrossVocabMastered ? " · 已掌握" : " · 生词复现"}`
           : isExactLookedUp
           ? "已查过 · 点击查看"
           : priorContextCount > 0
@@ -2393,6 +2612,8 @@ export function ReaderView({
       chatMessages={chatMessages}
       settings={settings}
       customSkills={customSkills}
+      focusParagraphIndex={scrollParaIdx}
+      highlights={docHighlights}
       chatQuote={chatQuote}
       onClearQuote={() => setChatQuote(null)}
       onReplaceChat={onAppendChat}
@@ -2424,6 +2645,20 @@ export function ReaderView({
       }
       altContent={rightPanelTab === "lookup" ? renderDockedLookup() : undefined}
     />
+  );
+
+  const relatedDocs = useMemo(
+    () =>
+      activeDoc
+        ? findRelatedDocuments({
+            activeDoc,
+            documents,
+            highlights,
+            concepts: concepts || [],
+            limit: 3,
+          })
+        : [],
+    [activeDoc, documents, highlights, concepts]
   );
 
   if (!activeDoc) {
@@ -2814,7 +3049,6 @@ export function ReaderView({
   };
   const guide = activeDoc.studyGuide;
   const translations = guide?.paragraphTranslations || {};
-  const relatedDocs = documents.filter((d) => d.id !== activeDoc.id).slice(0, 3);
 
   const fontClass =
     fontSize === "sm"
@@ -2995,6 +3229,100 @@ export function ReaderView({
                 <button title="版本历史" aria-label="版本历史" onClick={() => setAction({ mode: "history" })}
                   className={`shrink-0 inline-flex items-center gap-1 px-2 h-8 rounded-lg text-xs hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${ts.muted}`}>
                   <History size={16}/><span className="@[600px]:hidden">版本历史</span>
+                </button>
+                <button
+                  title="导出 Obsidian Markdown 笔记"
+                  aria-label="导出 Obsidian Markdown 笔记"
+                  onClick={() => {
+                    const md = exportArticleToObsidianMarkdown({
+                      doc: activeDoc,
+                      highlights,
+                      vocabCards,
+                      cornellNote,
+                      concepts,
+                    });
+                    downloadTextFile(buildObsidianFilename(activeDoc.title), md);
+                    showToast("已导出 Obsidian Markdown 笔记");
+                  }}
+                  className={`shrink-0 inline-flex items-center gap-1 px-2 h-8 rounded-lg text-xs hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${ts.muted}`}
+                >
+                  <Download size={16} /><span className="@[600px]:hidden">导出 Obsidian</span>
+                </button>
+                <button
+                  title="打印 / 另存双语精读讲义 (PDF)"
+                  aria-label="打印双语精读讲义"
+                  onClick={() => {
+                    const html = exportArticleToPrintableHtml({
+                      doc: activeDoc,
+                      highlights,
+                      vocabCards,
+                      cornellNote,
+                      concepts,
+                      translations,
+                    });
+                    if (!openPrintableHtmlWindow(html)) {
+                      downloadTextFile(
+                        buildObsidianFilename(activeDoc.title).replace(/\.md$/i, ".html"),
+                        html,
+                        "text/html;charset=utf-8"
+                      );
+                      showToast("浏览器拦截了打印窗口，已下载精读讲义 HTML");
+                    }
+                  }}
+                  className={`shrink-0 inline-flex items-center gap-1 px-2 h-8 rounded-lg text-xs hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${ts.muted}`}
+                >
+                  <Printer size={16} /><span className="@[600px]:hidden">精读讲义</span>
+                </button>
+                <button
+                  type="button"
+                  title="全文搜索当前文章 / 整本 PDF (/)"
+                  aria-label="全文搜索"
+                  aria-pressed={docSearchOpen}
+                  onClick={() => {
+                    setShowReaderTools(false);
+                    setDocSearchOpen((v) => {
+                      const next = !v;
+                      if (next) setTimeout(() => docSearchInputRef.current?.focus(), 20);
+                      return next;
+                    });
+                  }}
+                  className={`shrink-0 inline-flex items-center gap-1 px-2 h-8 rounded-lg text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${
+                    docSearchOpen
+                      ? "bg-[#0071E3]/10 text-[#0071E3] font-medium"
+                      : `${ts.muted} hover:bg-black/5`
+                  }`}
+                >
+                  <Search size={16} /><span className="@[600px]:hidden">全文搜索</span>
+                </button>
+                <button
+                  type="button"
+                  title={focusMode ? "退出专注逐段模式 (F)" : "开启专注逐段模式 (F)"}
+                  aria-label="专注逐段模式"
+                  aria-pressed={focusMode}
+                  onClick={() => {
+                    const next = !focusMode;
+                    updateFocusMode(next);
+                    showToast(next ? "已开启专注逐段模式 (F)" : "已关闭专注模式");
+                  }}
+                  className={`shrink-0 inline-flex items-center gap-1 px-2 h-8 rounded-lg text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${
+                    focusMode
+                      ? "bg-[#0071E3]/10 text-[#0071E3] font-medium"
+                      : `${ts.muted} hover:bg-black/5`
+                  }`}
+                >
+                  <Focus size={16} /><span className="@[600px]:hidden">专注模式</span>
+                </button>
+                <button
+                  type="button"
+                  title="快捷键速查 (?)"
+                  aria-label="快捷键速查"
+                  onClick={() => {
+                    setShowReaderTools(false);
+                    setShowShortcutsModal(true);
+                  }}
+                  className={`shrink-0 inline-flex items-center gap-1 px-2 h-8 rounded-lg text-xs hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${ts.muted}`}
+                >
+                  <Keyboard size={16} /><span className="@[600px]:hidden">快捷键</span>
                 </button>
                 {tocItems.length >= 2 && (
                   <button
@@ -3340,6 +3668,15 @@ export function ReaderView({
                   className="accent-[#0071E3] w-4 h-4"
                 />
               </label>
+              <label className="flex items-center justify-between cursor-pointer">
+                <span className={ts.title}>专注逐段模式 (F)</span>
+                <input
+                  type="checkbox"
+                  checked={focusMode}
+                  onChange={(e) => updateFocusMode(e.target.checked)}
+                  className="accent-[#0071E3] w-4 h-4"
+                />
+              </label>
               <label className="flex items-start justify-between gap-3 cursor-pointer">
                 <div>
                   <div className={ts.title}>新词自动 AI 解析</div>
@@ -3386,24 +3723,155 @@ export function ReaderView({
           </div>
         )}
 
-        {paged && (
-          <nav aria-label="阅读分页" className={`flex shrink-0 items-center justify-center gap-2 border-b py-1 text-xs tabular-nums ${ts.border} ${ts.body}`}>
-            <button className="rounded-lg px-2 py-2 hover:bg-current/5 disabled:opacity-35" disabled={page === 0}
-              onClick={() => turnPage(page - 1)}>上一页</button>
-            <form key={page} className="flex items-center gap-1" onSubmit={(event) => {
-              event.preventDefault();
-              turnPage(Number(new FormData(event.currentTarget).get("page")) - 1);
-            }}>
-              <input aria-label="跳转页码" title="输入阅读页码，按回车跳转" name="page" type="number" inputMode="numeric" required
-                min={1} max={starts.length} defaultValue={page + 1}
-                onFocus={(event) => event.target.select()}
-                onBlur={(event) => { event.target.value = String(page + 1); }}
-                className={`w-14 rounded-md border bg-transparent py-1 text-center ${ts.border}`} />
-              <span className={ts.muted}>/ {starts.length} 页</span>
-            </form>
-            <button className="rounded-lg px-2 py-2 hover:bg-current/5 disabled:opacity-35" disabled={page === starts.length - 1}
-              onClick={() => turnPage(page + 1)}>下一页</button>
+        {(paged || pdfTotalPages > 0) && (
+          <nav aria-label="阅读分页与原版页码" className={`flex flex-wrap shrink-0 items-center justify-center gap-x-4 gap-y-1 border-b py-1 px-3 text-xs tabular-nums ${ts.border} ${ts.body}`}>
+            {paged && (
+              <div className="flex items-center gap-2">
+                <button className="rounded-lg px-2 py-1.5 hover:bg-current/5 disabled:opacity-35" disabled={page === 0}
+                  onClick={() => turnPage(page - 1)}>上一页</button>
+                <form key={page} className="flex items-center gap-1" onSubmit={(event) => {
+                  event.preventDefault();
+                  turnPage(Number(new FormData(event.currentTarget).get("page")) - 1);
+                }}>
+                  <input aria-label="跳转页码" title="输入阅读页码，按回车跳转" name="page" type="number" inputMode="numeric" required
+                    min={1} max={starts.length} defaultValue={page + 1}
+                    onFocus={(event) => event.target.select()}
+                    onBlur={(event) => { event.target.value = String(page + 1); }}
+                    className={`w-14 rounded-md border bg-transparent py-0.5 text-center ${ts.border}`} />
+                  <span className={ts.muted}>/ {starts.length} 页</span>
+                </form>
+                <button className="rounded-lg px-2 py-1.5 hover:bg-current/5 disabled:opacity-35" disabled={page === starts.length - 1}
+                  onClick={() => turnPage(page + 1)}>下一页</button>
+              </div>
+            )}
+            {pdfTotalPages > 0 && (
+              <form
+                key={`pdf-p-${sourcePage(activeDoc, scrollParaIdx)}`}
+                className="flex items-center gap-1.5"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const raw = Number(new FormData(event.currentTarget).get("pdfPage"));
+                  const targetIdx = paragraphForPdfPage(activeDoc, raw);
+                  if (targetIdx !== null) {
+                    jumpToTocItem({ title: `PDF P.${raw}`, paragraphIndex: targetIdx, level: 1 });
+                  } else {
+                    showToast(`未找到 PDF 第 ${raw} 页对应段落`);
+                  }
+                }}
+              >
+                <span className={`text-[11px] ${ts.muted}`}>原版 PDF</span>
+                <input
+                  aria-label="跳转原版 PDF 页码"
+                  title="输入原版 PDF 页码，按回车直达对应段落"
+                  name="pdfPage"
+                  type="number"
+                  inputMode="numeric"
+                  required
+                  min={1}
+                  max={pdfTotalPages}
+                  defaultValue={sourcePage(activeDoc, scrollParaIdx)}
+                  onFocus={(event) => event.target.select()}
+                  onBlur={(event) => { event.target.value = String(sourcePage(activeDoc, scrollParaIdx)); }}
+                  className={`w-12 rounded-md border bg-transparent py-0.5 text-center ${ts.border}`}
+                />
+                <span className={ts.muted}>/ P.{pdfTotalPages}</span>
+              </form>
+            )}
           </nav>
+        )}
+
+        {docSearchOpen && (
+          <div className={`shrink-0 border-b px-3 sm:px-5 py-2 text-xs ${ts.border} ${ts.body}`}>
+            <div className="max-w-3xl mx-auto space-y-2">
+              <div className="flex items-center gap-2">
+                <Search className="w-3.5 h-3.5 opacity-60 shrink-0" />
+                <input
+                  ref={docSearchInputRef}
+                  value={docSearchQuery}
+                  onChange={(e) => setDocSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && docSearchHits.length > 0) {
+                      e.preventDefault();
+                      const nextIdx = e.shiftKey
+                        ? (docSearchIdx - 1 + docSearchHits.length) % docSearchHits.length
+                        : (docSearchIdx + 1) % docSearchHits.length;
+                      setDocSearchIdx(nextIdx);
+                      jumpToTocItem({
+                        title: docSearchQuery,
+                        paragraphIndex: docSearchHits[nextIdx].paragraphIndex,
+                        level: 1,
+                      });
+                    }
+                  }}
+                  placeholder={isPdf ? "跨页搜索整本 PDF（突破浏览器 Cmd+F 分页限制）…" : "全文搜索本文所有段落…"}
+                  className={`flex-1 bg-transparent text-[13px] focus:outline-none ${ts.body}`}
+                />
+                {docSearchQuery.trim() && (
+                  <span className={`text-[11px] tabular-nums shrink-0 ${ts.muted}`}>
+                    {docSearchHits.length > 0 ? `${docSearchIdx + 1} / ${docSearchHits.length}` : "0 匹配"}
+                  </span>
+                )}
+                {docSearchHits.length > 0 && (
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      title="上一处 (Shift+Enter)"
+                      onClick={() => {
+                        const prevIdx = (docSearchIdx - 1 + docSearchHits.length) % docSearchHits.length;
+                        setDocSearchIdx(prevIdx);
+                        jumpToTocItem({ title: docSearchQuery, paragraphIndex: docSearchHits[prevIdx].paragraphIndex, level: 1 });
+                      }}
+                      className="p-1 rounded hover:bg-current/10"
+                    >
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      title="下一处 (Enter)"
+                      onClick={() => {
+                        const nextIdx = (docSearchIdx + 1) % docSearchHits.length;
+                        setDocSearchIdx(nextIdx);
+                        jumpToTocItem({ title: docSearchQuery, paragraphIndex: docSearchHits[nextIdx].paragraphIndex, level: 1 });
+                      }}
+                      className="p-1 rounded hover:bg-current/10"
+                    >
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDocSearchOpen(false)}
+                  className="p-1 rounded hover:bg-current/10 shrink-0"
+                  aria-label="关闭全文搜索"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              {docSearchHits.length > 0 && (
+                <div className="max-h-36 overflow-y-auto divide-y divide-black/[0.05] rounded-lg border border-black/[0.06] bg-black/[0.02]">
+                  {docSearchHits.slice(0, 20).map((hit, i) => (
+                    <button
+                      key={`${hit.paragraphIndex}-${i}`}
+                      type="button"
+                      onClick={() => {
+                        setDocSearchIdx(i);
+                        jumpToTocItem({ title: docSearchQuery, paragraphIndex: hit.paragraphIndex, level: 1 });
+                      }}
+                      className={`w-full text-left px-2.5 py-1.5 flex items-center gap-2 text-[11.5px] transition-colors ${
+                        i === docSearchIdx ? "bg-[#0071E3]/10 text-[#0071E3]" : "hover:bg-black/[0.04]"
+                      }`}
+                    >
+                      <span className="text-[10.5px] opacity-70 tabular-nums shrink-0">
+                        {hit.pdfPage ? `P.${hit.pdfPage}` : `第 ${hit.paragraphIndex + 1} 段`}
+                      </span>
+                      <span className="truncate">{hit.snippet}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         )}
 
         {/* Scrollable Editorial Article Content */}
@@ -3428,7 +3896,14 @@ export function ReaderView({
               ? "clamp(42px, 3.5%, 56px)" : "clamp(18px, 3.5%, 56px)",
           }}
         >
-          <article className="reading-measure pb-10" data-dark={isDarkSurface}>
+          <article
+            className={`${
+              readerMode === "guide" && showTranslations && bilingualLayout === "split"
+                ? "max-w-[1040px] mx-auto w-full"
+                : "reading-measure"
+            } pb-10`}
+            data-dark={isDarkSurface}
+          >
             {/* Resume Reading Banner */}
             {!paged && readingProgress &&
               readingProgress.lastParagraphIndex > 1 &&
@@ -3494,6 +3969,20 @@ export function ReaderView({
                     <span className="truncate max-w-[260px]">{activeDoc.subtitle}</span>
                   </>
                 )}
+                {(() => {
+                  const m = estimateReadingMetrics(activeDoc.paragraphs, activeDoc.meta?.wordCount);
+                  if (m.wordCount <= 0) return null;
+                  return (
+                    <>
+                      <span>·</span>
+                      <span
+                        title={`约 ${m.wordCount.toLocaleString()} 英文词${m.avgSentenceWords > 0 ? ` · 平均句长 ${m.avgSentenceWords} 词` : ""}`}
+                      >
+                        约 {m.estimatedMinutes} 分钟 · {m.difficultyLabel}
+                      </span>
+                    </>
+                  );
+                })()}
               </div>
 
               {readerMode === "original" ? (
@@ -3528,17 +4017,53 @@ export function ReaderView({
                     <div className={`text-[13px] font-medium ${ts.title}`}>双语讲解</div>
                     <div className="flex flex-wrap items-center gap-2">
                       {guide && (
-                        <button
-                          onClick={() => setShowTranslations((v) => !v)}
-                          className="apple-btn !py-1.5 !px-3 !text-[12px]"
-                        >
-                          {showTranslations ? (
-                            <EyeOff className="w-3.5 h-3.5" />
-                          ) : (
-                            <Eye className="w-3.5 h-3.5" />
+                        <>
+                          {showTranslations && (
+                            <div
+                              className="hidden md:inline-flex items-center rounded-lg border border-black/[0.08] bg-black/[0.03] p-0.5 text-[11.5px]"
+                              role="group"
+                              aria-label="双语对照布局"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => updateBilingualLayout("stacked")}
+                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md transition-colors ${
+                                  bilingualLayout === "stacked"
+                                    ? "bg-white text-[#1d1d1f] font-medium shadow-xs"
+                                    : `${ts.muted} hover:opacity-80`
+                                }`}
+                                title="逐段上下对照"
+                              >
+                                <List className="w-3 h-3" />
+                                <span>逐段</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => updateBilingualLayout("split")}
+                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md transition-colors ${
+                                  bilingualLayout === "split"
+                                    ? "bg-white text-[#1d1d1f] font-medium shadow-xs"
+                                    : `${ts.muted} hover:opacity-80`
+                                }`}
+                                title="左右双栏中英对照精读"
+                              >
+                                <Columns2 className="w-3 h-3" />
+                                <span>双栏</span>
+                              </button>
+                            </div>
                           )}
-                          {showTranslations ? "隐藏译文" : "显示译文"}
-                        </button>
+                          <button
+                            onClick={() => setShowTranslations((v) => !v)}
+                            className="apple-btn !py-1.5 !px-3 !text-[12px]"
+                          >
+                            {showTranslations ? (
+                              <EyeOff className="w-3.5 h-3.5" />
+                            ) : (
+                              <Eye className="w-3.5 h-3.5" />
+                            )}
+                            {showTranslations ? "隐藏译文" : "显示译文"}
+                          </button>
+                        </>
                       )}
                       <button
                         onClick={handleGenerateStudyGuide}
@@ -3665,15 +4190,26 @@ export function ReaderView({
                     ? showTranslations && Boolean(paraTranslation)
                     : Boolean(revealedParaTrans[idx]) && Boolean(paraTranslation);
                 const isCurrentlySpoken = status !== "idle" && playingParaIdx === idx;
+                const activeFocusIdx = status !== "idle" ? playingParaIdx : scrollParaIdx;
+                const isDimmedByFocus = focusMode && idx !== activeFocusIdx;
+                const focusDimClass = isDimmedByFocus
+                  ? "opacity-30 hover:opacity-95 transition-opacity duration-200"
+                  : "transition-opacity duration-200";
                 const speechLabel = !isCurrentlySpoken ? "朗读本段" : isPlaying ? "暂停本段" : "继续本段";
+
+                const isBilingualSplit =
+                  readerMode === "guide" && showTranslations && bilingualLayout === "split";
 
                 if (isHeading) {
                   const headingText = para.replace(/^#{1,3}\s+/, "");
+                  const showHeadingTrans = readerMode === "guide" && showTranslations && Boolean(paraTranslation);
                   return (
                     <div
                       key={idx}
                       id={`para-${idx}`} data-para-index={idx}
-                      className={`${isPdf && /^#{1,3} /.test(prevPara) ? "!mt-2" : isH3 ? "pt-3 pb-0.5" : "pt-6 pb-1"} ${isListPara ? "!mt-2" : ""} ${flashedPara === idx ? "anchor-flash" : ""}`}
+                      className={`${isPdf && /^#{1,3} /.test(prevPara) ? "!mt-2" : isH3 ? "pt-3 pb-0.5" : "pt-6 pb-1"} ${isListPara ? "!mt-2" : ""} ${flashedPara === idx ? "anchor-flash" : ""} ${focusDimClass} ${
+                        isBilingualSplit && showHeadingTrans ? "md:grid md:grid-cols-2 md:gap-7 md:items-baseline" : ""
+                      }`}
                     >
                       <h2
                         className={`${isH3 ? "font-sans" : "font-serif-reading"} font-semibold ${ts.title} tracking-tight ${
@@ -3682,8 +4218,10 @@ export function ReaderView({
                       >
                         {headingText}
                       </h2>
-                      {readerMode === "guide" && showTranslations && paraTranslation && (
-                        <p className={`text-sm ${ts.muted} mt-1`}>{paraTranslation}</p>
+                      {showHeadingTrans && (
+                        <p className={`text-sm ${ts.muted} mt-1 ${isBilingualSplit ? "md:mt-0 md:border-l md:border-current/10 md:pl-5" : ""}`}>
+                          {paraTranslation}
+                        </p>
                       )}
                     </div>
                   );
@@ -3786,13 +4324,18 @@ export function ReaderView({
                   <div
                     key={idx}
                     id={`para-${idx}`} data-para-index={idx}
-                    className={`reader-paragraph ${ts.body} ${
+                    onClick={() => {
+                      if (focusMode && scrollParaIdx !== idx) setScrollParaIdx(idx);
+                    }}
+                    className={`reader-paragraph ${ts.body} ${focusDimClass} ${
                       isCalloutCard
                         ? `rounded-2xl border ${ts.subtleCard} !mt-6 px-5 py-4 sm:px-6 sm:py-5`
                         : isListPara && prevIsList
                         ? "rounded-xl !mt-2.5"
                         : "rounded-xl"
-                    } ${flashedPara === idx ? "anchor-flash -mx-3 px-3 py-2" : ""}`}
+                    } ${flashedPara === idx ? "anchor-flash -mx-3 px-3 py-2" : isCurrentlySpoken ? "ring-1 ring-[#0071E3]/20 bg-[#0071E3]/[0.03] -mx-3 px-3 py-2" : ""} ${
+                      isBilingualSplit && showSingleParaTrans ? "md:grid md:grid-cols-2 md:gap-7 md:items-start" : ""
+                    }`}
                   >
                     <div className={`relative ${isCalloutCard ? "text-[0.94em] leading-[1.8]" : fontClass}`}>
                       <button
@@ -3835,7 +4378,13 @@ export function ReaderView({
 
                     {/* Paragraph Translation (in Guide mode or toggled per-paragraph in Original mode) */}
                     {showSingleParaTrans && (
-                      <p className={`mt-3 border-l-2 border-current/15 pl-4 text-[clamp(14.5px,1.05vw,16.5px)] leading-[1.85] ${ts.muted}`}>
+                      <p
+                        className={`${
+                          isBilingualSplit
+                            ? "mt-3 md:mt-0 border-l-2 md:border-l border-current/15 md:border-current/10 pl-4 md:pl-5"
+                            : "mt-3 border-l-2 border-current/15 pl-4"
+                        } text-[clamp(14.5px,1.05vw,16.5px)] leading-[1.85] ${ts.muted}`}
+                      >
                         {paraTranslation}
                       </p>
                     )}
@@ -3956,24 +4505,40 @@ export function ReaderView({
 
                 {relatedDocs.length > 0 && (
                 <section className="space-y-4">
-                  <h2 className={`text-[18px] font-semibold ${ts.title}`}>继续阅读</h2>
+                  <h2 className={`text-[18px] font-semibold ${ts.title} flex items-center gap-2`}>
+                    <Network className="w-4 h-4 text-[#0071E3]" />
+                    知识关联推荐
+                  </h2>
                   <div className="space-y-3">
                     {relatedDocs.map((rel) => (
                       <button
-                        key={rel.id}
+                        key={rel.doc.id}
                         onClick={() => {
-                          onSelectDoc(rel.id);
+                          onSelectDoc(rel.doc.id);
                           setReaderMode("original");
                         }}
                         className={`w-full text-left rounded-2xl border ${ts.subtleCard} hover:border-[#0071E3]/40 p-4 transition-colors flex items-center justify-between gap-4`}
                       >
-                        <div className="min-w-0">
-                          <div className={`text-[11.5px] ${ts.muted} mb-1 flex items-center gap-1.5`}>
-                            <BookOpen className="w-3 h-3" /> {rel.paragraphs.length} 段
+                        <div className="min-w-0 space-y-1">
+                          <div className={`text-[11.5px] ${ts.muted} flex flex-wrap items-center gap-1.5`}>
+                            <BookOpen className="w-3 h-3 shrink-0" />
+                            <span>{rel.reason}</span>
                           </div>
                           <div className={`font-semibold text-sm ${ts.title} truncate`}>
-                            {rel.title}
+                            {rel.doc.title}
                           </div>
+                          {rel.sharedWords.length > 0 && (
+                            <div className="flex flex-wrap gap-1 pt-0.5">
+                              {rel.sharedWords.slice(0, 4).map((w) => (
+                                <span
+                                  key={w}
+                                  className="text-[10.5px] px-1.5 py-0.5 rounded bg-[#0071E3]/10 text-[#0071E3] font-medium"
+                                >
+                                  {w}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                         <ArrowUpRight className={`w-4 h-4 ${ts.muted} shrink-0`} />
                       </button>
@@ -4056,18 +4621,62 @@ export function ReaderView({
               {activeDoc.status === "done" && (
                 <div className="flex items-center justify-center gap-4 pt-1 text-[12.5px]">
                   <button
-                    onClick={() => onNavigateTab("notes")}
+                    onClick={() =>
+                      onOpenNotesForDoc ? onOpenNotesForDoc(activeDoc.id) : onNavigateTab("notes")
+                    }
                     className="text-[#0071E3] hover:underline font-medium"
                   >
-                    写笔记
+                    写本篇笔记
                   </button>
                   <span className={ts.muted}>·</span>
                   <button
-                    onClick={() => onNavigateTab("review")}
+                    onClick={() =>
+                      onOpenReviewForDoc ? onOpenReviewForDoc(activeDoc.id) : onNavigateTab("review")
+                    }
                     className="text-[#0071E3] hover:underline font-medium"
                   >
-                    复习生词
+                    复习本篇生词
                   </button>
+                </div>
+              )}
+
+              {readerMode === "original" && relatedDocs.length > 0 && (
+                <div className="pt-6 text-left max-w-2xl mx-auto space-y-3">
+                  <div className={`text-[12.5px] font-semibold ${ts.title} flex items-center gap-1.5`}>
+                    <Network className="w-3.5 h-3.5 text-[#0071E3]" />
+                    <span>知识关联推荐 · 延伸精读</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {relatedDocs.map((rel) => (
+                      <button
+                        key={rel.doc.id}
+                        type="button"
+                        onClick={() => onSelectDoc(rel.doc.id)}
+                        className={`text-left rounded-xl border ${ts.subtleCard} hover:border-[#0071E3]/40 p-3 transition-colors flex flex-col justify-between gap-2`}
+                      >
+                        <div className="space-y-1">
+                          <div className={`text-[13px] font-semibold ${ts.title} line-clamp-2`}>
+                            {rel.doc.title}
+                          </div>
+                          <div className={`text-[11px] ${ts.muted}`}>
+                            {rel.reason}
+                          </div>
+                        </div>
+                        {rel.sharedWords.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {rel.sharedWords.slice(0, 3).map((w) => (
+                              <span
+                                key={w}
+                                className="text-[10px] px-1.5 py-0.5 rounded bg-[#0071E3]/10 text-[#0071E3]"
+                              >
+                                {w}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
@@ -4441,6 +5050,63 @@ export function ReaderView({
           />
           <div className="relative h-[100dvh] w-[min(92vw,420px)] shadow-2xl [&>aside]:!w-full [&>aside]:!h-full [&>aside]:!border-l-0">
             {renderCompanion(true)}
+          </div>
+        </div>
+      )}
+
+      {/* Reader Keyboard Shortcuts Cheat Sheet */}
+      {showShortcutsModal && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/30 backdrop-blur-[2px] p-4"
+          onClick={() => setShowShortcutsModal(false)}
+        >
+          <div
+            className="apple-surface w-full max-w-sm p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="阅读器快捷键"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-[15px] font-semibold text-[#1d1d1f] flex items-center gap-2">
+                <Keyboard className="w-4 h-4 text-[#0071E3]" />
+                阅读器快捷键
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowShortcutsModal(false)}
+                className="apple-icon-btn !w-7 !h-7"
+                aria-label="关闭快捷键面板"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="divide-y divide-black/[0.06] text-[13px]">
+              {[
+                { keys: "/", desc: "全文搜索当前文章 / 整本 PDF" },
+                { keys: "[ / ]", desc: "长书上一页 / 下一页" },
+                { keys: "L", desc: "开始 / 暂停连续听读" },
+                { keys: "F", desc: "开启 / 关闭专注逐段模式" },
+                { keys: "M", desc: "显示 / 隐藏生词与划线标注" },
+                { keys: "T", desc: "切换原文 / 双语精读讲解" },
+                { keys: "B", desc: "收藏 / 取消收藏本文" },
+                { keys: "S", desc: "展开 / 收起右侧 AI 伴读栏" },
+                { keys: "⌘K", desc: "全局搜索文章、生词与金句" },
+                { keys: "⌘⇧K", desc: "问知识库 AI（跨文章综合问答）" },
+                { keys: "?", desc: "打开 / 关闭本快捷键速查" },
+                { keys: "Esc", desc: "关闭最顶层弹窗或面板" },
+              ].map((item) => (
+                <div
+                  key={item.keys}
+                  className="py-2 flex items-center justify-between gap-4"
+                >
+                  <span className="text-[#6e6e73]">{item.desc}</span>
+                  <kbd className="font-mono text-[11.5px] font-medium text-[#1d1d1f] bg-[#F5F5F7] border border-black/[0.08] px-2 py-0.5 rounded-md shrink-0">
+                    {item.keys}
+                  </kbd>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}

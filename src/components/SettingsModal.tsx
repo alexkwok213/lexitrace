@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   X,
   Download,
+  Upload,
   Check,
   RefreshCw,
   Loader2,
@@ -25,6 +26,14 @@ import type {
   LocalCLITool,
 } from "@/lib/types";
 import type { DetectedCLI } from "@/lib/local-cli";
+import {
+  downloadBinaryFile,
+  downloadTextFile,
+  exportObsidianVaultZip,
+  exportVocabToAnkiTsv,
+  exportWeeklyDigestMarkdown,
+  parseBackupJson,
+} from "@/lib/knowledge-export";
 import { useConfirm } from "./ConfirmDialog";
 import {
   AI_PROFILES_CHANGED_EVENT,
@@ -41,6 +50,7 @@ interface SettingsModalProps {
   settings: AISettings;
   fullState: KnowledgeState;
   onSaveSettings: (settings: AISettings) => void;
+  onImportBackup?: (imported: KnowledgeState) => void;
   onClose: () => void;
   onProfilesChange?: (store: AIProfilesStore) => void | Promise<void>;
   cloudSyncSignedIn?: boolean;
@@ -95,10 +105,13 @@ export function SettingsModal({
   settings,
   fullState,
   onSaveSettings,
+  onImportBackup,
   onClose,
   onProfilesChange,
   cloudSyncSignedIn = false,
 }: SettingsModalProps) {
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
+  const [importFeedback, setImportFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const { confirm, confirmDialog } = useConfirm();
   const [draft, setDraft] = useState<AISettings>(() => ({
     ...settings,
@@ -451,6 +464,57 @@ export function SettingsModal({
     a.download = `lexitrace-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const exportAnkiTsv = () => {
+    const tsv = exportVocabToAnkiTsv(fullState.vocabCards, fullState.highlights);
+    const blob = new Blob([tsv], { type: "text/tab-separated-values;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `lexitrace-anki-${new Date().toISOString().slice(0, 10)}.tsv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !onImportBackup) return;
+    try {
+      const text = await file.text();
+      const parsed = parseBackupJson(text);
+      if (!parsed.ok) {
+        setImportFeedback({ ok: false, text: parsed.error });
+        return;
+      }
+      onImportBackup(parsed.state);
+      setImportFeedback({
+        ok: true,
+        text: `已安全合并：${parsed.counts.documents} 篇文章 · ${parsed.counts.vocabCards} 张词卡 · ${parsed.counts.highlights} 条划线 · ${parsed.counts.concepts} 个概念`,
+      });
+    } catch {
+      setImportFeedback({ ok: false, text: "读取备份文件失败，请重试。" });
+    }
+  };
+
+  const exportObsidianVault = () => {
+    const { bytes, fileCount } = exportObsidianVaultZip(fullState);
+    downloadBinaryFile(
+      `lexitrace-obsidian-vault-${new Date().toISOString().slice(0, 10)}.zip`,
+      bytes
+    );
+    setImportFeedback({
+      ok: true,
+      text: `已打包导出 Obsidian 整库（共 ${fileCount} 个 Markdown 文件，含复盘台与双链）`,
+    });
+  };
+
+  const exportWeeklyDigest = () => {
+    downloadTextFile(
+      `lexitrace-weekly-digest-${new Date().toISOString().slice(0, 10)}.md`,
+      exportWeeklyDigestMarkdown({ state: fullState, days: 7 })
+    );
   };
 
   const exportMarkdown = () => {
@@ -966,16 +1030,63 @@ export function SettingsModal({
             {activeSection === "backup" && (
               <div className="space-y-4">
                 <p className="text-[12.5px] text-[#6e6e73] leading-relaxed">
-                  导出学习笔记为 Markdown，或备份完整数据为 JSON。备份文件不会包含你的 API Key。
+                  导出学习笔记为 Markdown、Anki TSV 词卡，或备份/恢复完整 JSON 数据。备份文件不会包含你的 API Key。
                 </p>
+                {fullState.documents.some((d) => d.bodyDeferred) && (
+                  <div className="rounded-xl bg-amber-50/80 border border-amber-200/70 px-3.5 py-2.5 text-[12px] text-[#5c4813] leading-relaxed">
+                    提示：当前有 {fullState.documents.filter((d) => d.bodyDeferred).length} 本云端书籍正文尚未在本次会话打开，JSON 备份将保留其目录、进度、生词与划线，如需导出完整正文请先在阅读器中打开该书。
+                  </div>
+                )}
                 <div className="flex flex-wrap gap-2.5">
+                  <button onClick={exportObsidianVault} className="apple-btn-primary !text-[12.5px]">
+                    <Download className="w-3.5 h-3.5" /> 导出 Obsidian 整库 (.zip)
+                  </button>
+                  <button onClick={exportWeeklyDigest} className="apple-btn">
+                    <Download className="w-3.5 h-3.5" /> 导出本周精读复盘 (.md)
+                  </button>
                   <button onClick={exportMarkdown} className="apple-btn">
                     <Download className="w-3.5 h-3.5" /> 导出 Markdown
+                  </button>
+                  <button
+                    onClick={exportAnkiTsv}
+                    disabled={fullState.vocabCards.length === 0}
+                    className="apple-btn"
+                  >
+                    <Download className="w-3.5 h-3.5" /> 导出 Anki TSV（{fullState.vocabCards.length} 词）
                   </button>
                   <button onClick={exportJson} className="apple-btn">
                     <Download className="w-3.5 h-3.5" /> 导出 JSON 备份
                   </button>
+                  {onImportBackup && (
+                    <>
+                      <input
+                        ref={backupInputRef}
+                        type="file"
+                        accept="application/json,.json"
+                        onChange={handleImportBackupFile}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => backupInputRef.current?.click()}
+                        className="apple-btn"
+                      >
+                        <Upload className="w-3.5 h-3.5" /> 导入 JSON 备份（合并）
+                      </button>
+                    </>
+                  )}
                 </div>
+                {importFeedback && (
+                  <div
+                    className={`rounded-xl px-3.5 py-2.5 text-[12px] ${
+                      importFeedback.ok
+                        ? "bg-[#0071E3]/[0.06] text-[#0071E3]"
+                        : "bg-red-50 text-red-600"
+                    }`}
+                  >
+                    {importFeedback.text}
+                  </div>
+                )}
               </div>
             )}
           </div>

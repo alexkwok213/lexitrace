@@ -1,3 +1,4 @@
+import { isNonTextParagraph } from "./media-blocks";
 import type { DocumentItem } from "./types";
 
 export function sourcePage(doc: DocumentItem, index: number) {
@@ -5,6 +6,99 @@ export function sourcePage(doc: DocumentItem, index: number) {
   if (exact) return exact;
   const chapter = doc.meta?.chapters?.filter(c => c.pageStart && c.paragraphIndex <= index).at(-1);
   return chapter?.pageStart ?? 1;
+}
+
+/**
+ * Derives the highest known original PDF page number for a document from pdfPages or chapters.
+ */
+export function getPdfTotalPages(doc: DocumentItem): number {
+  let maxPage = 0;
+  const pages = doc.meta?.pdfPages;
+  if (pages && pages.length > 0) {
+    for (const p of pages) {
+      if (typeof p === "number" && p > maxPage) maxPage = p;
+    }
+  }
+  const chapters = doc.meta?.chapters;
+  if (chapters && chapters.length > 0) {
+    for (const c of chapters) {
+      if (typeof c.pageEnd === "number" && c.pageEnd > maxPage) maxPage = c.pageEnd;
+      if (typeof c.pageStart === "number" && c.pageStart > maxPage) maxPage = c.pageStart;
+    }
+  }
+  return maxPage;
+}
+
+/**
+ * Maps a 1-indexed original PDF page number to the closest paragraph index in the document.
+ */
+export function paragraphForPdfPage(doc: DocumentItem, targetPage: number): number | null {
+  if (!Number.isFinite(targetPage) || targetPage < 1 || doc.paragraphs.length === 0) return null;
+  const page = Math.floor(targetPage);
+
+  const pages = doc.meta?.pdfPages;
+  if (pages && pages.length > 0) {
+    const exact = pages.findIndex((p) => p === page);
+    if (exact >= 0) return exact;
+    const next = pages.findIndex((p) => typeof p === "number" && p > page);
+    if (next >= 0) return next;
+    return Math.min(pages.length - 1, doc.paragraphs.length - 1);
+  }
+
+  const chapters = doc.meta?.chapters?.filter((c) => typeof c.pageStart === "number") || [];
+  if (chapters.length > 0) {
+    const hit = chapters.find(
+      (c) => page >= (c.pageStart || 1) && page <= (c.pageEnd || c.pageStart || 1)
+    );
+    if (hit) return Math.min(hit.paragraphIndex, doc.paragraphs.length - 1);
+    const before = chapters.filter((c) => (c.pageStart || 1) <= page).at(-1);
+    if (before) return Math.min(before.paragraphIndex, doc.paragraphs.length - 1);
+    return Math.min(chapters[0].paragraphIndex, doc.paragraphs.length - 1);
+  }
+
+  return null;
+}
+
+export interface DocParagraphHit {
+  paragraphIndex: number;
+  pdfPage?: number;
+  snippet: string;
+}
+
+/**
+ * Full-document in-reader search across ALL paragraphs (including paginated off-screen pages
+ * of long PDF books where browser Cmd+F cannot reach).
+ */
+export function searchDocumentParagraphs(
+  doc: DocumentItem,
+  rawQuery: string,
+  limit = 80
+): DocParagraphHit[] {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q || doc.paragraphs.length === 0) return [];
+
+  const isPdf = /^doc-(book|pdf)-/.test(doc.id) || Boolean(doc.meta?.pdfPages?.length);
+  const hits: DocParagraphHit[] = [];
+
+  for (let i = 0; i < doc.paragraphs.length && hits.length < limit; i++) {
+    const para = doc.paragraphs[i];
+    if (!para || isNonTextParagraph(para)) continue;
+    const clean = para.replace(/^#{1,3}\s+/, "").replace(/\s+/g, " ").trim();
+    const pos = clean.toLowerCase().indexOf(q);
+    if (pos < 0) continue;
+
+    const start = Math.max(0, pos - 38);
+    const end = Math.min(clean.length, pos + q.length + 52);
+    const snippet = `${start > 0 ? "…" : ""}${clean.slice(start, end)}${end < clean.length ? "…" : ""}`;
+
+    hits.push({
+      paragraphIndex: i,
+      ...(isPdf ? { pdfPage: sourcePage(doc, i) } : {}),
+      snippet,
+    });
+  }
+
+  return hits;
 }
 
 // PDF.js may split a single word across font runs. Compare without layout spaces,

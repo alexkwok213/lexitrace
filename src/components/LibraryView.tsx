@@ -33,7 +33,7 @@ import {
 import { extractImageRefsFromMarkdown } from "@/lib/markdown";
 import { fileToCompressedDataUrl } from "@/lib/image-client";
 import { extractPdfInBrowser, type ExtractedPdfBook } from "@/lib/pdf-client";
-import { splitPdfPagesIntoChapters, type PdfSplitMode } from "@/lib/pdf-parser";
+import { parsePageRanges, splitPdfPagesIntoChapters, type PdfSplitMode } from "@/lib/pdf-parser";
 import {
   INDUSTRY_CATEGORIES,
   buildBookFromChapterDrafts,
@@ -49,16 +49,19 @@ import { formatPublishedAt, normalizePublishedAt } from "@/lib/publish-date";
 import { LibraryList, fileType, progressValue, type LibrarySort } from "./LibraryList";
 import { WebImport } from "./WebImport";
 import { useConfirm } from "./ConfirmDialog";
+import { findLearningVocabInDoc, type DocLearningVocabMatch } from "@/lib/knowledge-links";
 import type {
   DocumentItem,
   HighlightItem,
   LookupHistoryItem,
   ReadingProgress,
+  VocabCard,
 } from "@/lib/types";
 
 interface LibraryViewProps {
   documents: DocumentItem[];
   highlights: HighlightItem[];
+  vocabCards?: VocabCard[];
   lookupHistory: LookupHistoryItem[];
   readingProgress: Record<string, ReadingProgress>;
   onOpenDoc: (docId: string) => void;
@@ -120,6 +123,7 @@ function joinPosix(dir: string, rel: string): string {
 export function LibraryView({
   documents,
   highlights,
+  vocabCards = [],
   lookupHistory,
   readingProgress,
   onOpenDoc,
@@ -140,6 +144,7 @@ export function LibraryView({
   const [filter, setFilter] = useState<"all" | "book" | "article" | "ai_note" | "bookmarked">("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [tagFilter, setTagFilter] = useState<string | null>(null);
+  const [reinforceOnly, setReinforceOnly] = useState(false);
   const [sortBy, setSortBy] = useState<LibrarySort>("imported");
   const [ascending, setAscending] = useState(false);
   const [format, setFormat] = useState("all");
@@ -215,6 +220,7 @@ export function LibraryView({
   const [pdfTags, setPdfTags] = useState("");
   const [pdfSplitMode, setPdfSplitMode] = useState<PdfSplitMode>("auto");
   const [pdfPagesPerChapter, setPdfPagesPerChapter] = useState(15);
+  const [pdfPageRange, setPdfPageRange] = useState("");
   const [selectedChapterIds, setSelectedChapterIds] = useState<Record<string, boolean>>({});
   const [pdfImportMode, setPdfImportMode] = useState<"auto" | "manual">(() =>
     typeof window !== "undefined" && window.localStorage.getItem("lexitrace.pdfImportMode") === "manual" ? "manual" : "auto"
@@ -233,6 +239,11 @@ export function LibraryView({
   const folderInputRef = useRef<HTMLInputElement | null>(null);
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const pdfParsedRange = useMemo(() => {
+    if (!pdfBook) return null;
+    return parsePageRanges(pdfPageRange, pdfBook.totalPages);
+  }, [pdfBook, pdfPageRange]);
+
   const pdfChapters = useMemo(() => {
     if (!pdfBook) return [];
     return splitPdfPagesIntoChapters({
@@ -245,8 +256,9 @@ export function LibraryView({
       imageUrls: pdfBook.imageUrls,
       chapterOnlyTitles: true,
       skipTrivialFrontMatter: true,
+      pageRange: pdfPageRange,
     });
-  }, [pdfBook, pdfTitle, pdfSplitMode, pdfPagesPerChapter]);
+  }, [pdfBook, pdfTitle, pdfSplitMode, pdfPagesPerChapter, pdfPageRange]);
 
   const isChapterSelected = (id: string) => selectedChapterIds[id] !== false;
 
@@ -260,6 +272,18 @@ export function LibraryView({
     }
     return m;
   }, [highlights]);
+
+  const learningVocabByDoc = useMemo(() => {
+    const m = new Map<string, DocLearningVocabMatch>();
+    if (vocabCards.length === 0) return m;
+    for (const d of documents) {
+      if (d.status === "done") continue;
+      const res = findLearningVocabInDoc(d, vocabCards, 6);
+      if (res.total > 0) m.set(d.id, res);
+    }
+    return m;
+  }, [documents, vocabCards]);
+  const reinforceDocCount = learningVocabByDoc.size;
 
   const categories = useMemo(() => new Map(documents.map(d => [d.id, getDocCategory(d)])), [documents]);
   const categoryCounts = useMemo(() => {
@@ -293,6 +317,7 @@ export function LibraryView({
         if (format !== "all" && fileType(d).label !== format) return false;
         if (categoryFilter !== "all" && categories.get(d.id) !== categoryFilter) return false;
         if (tagFilter && !cleanTags(d.tags).includes(tagFilter)) return false;
+        if (reinforceOnly && !learningVocabByDoc.has(d.id)) return false;
         if (!q) return true;
         return (
           d.title.toLowerCase().includes(q) ||
@@ -321,7 +346,7 @@ export function LibraryView({
         const key = sortBy === "updated" ? "updatedAt" : "createdAt";
         return direction * (a[key] || "").localeCompare(b[key] || "");
       });
-  }, [documents, filter, query, categories, categoryFilter, tagFilter, sortBy, ascending, format, readingProgress]);
+  }, [documents, filter, query, categories, categoryFilter, tagFilter, reinforceOnly, learningVocabByDoc, sortBy, ascending, format, readingProgress]);
 
   const filterCounts = {
     all: documents.length,
@@ -332,13 +357,14 @@ export function LibraryView({
   };
 
   const hasActiveFilters =
-    filter !== "all" || format !== "all" || categoryFilter !== "all" || Boolean(tagFilter) || Boolean(query.trim());
+    filter !== "all" || format !== "all" || categoryFilter !== "all" || Boolean(tagFilter) || reinforceOnly || Boolean(query.trim());
 
   const clearAllFilters = () => {
     setFilter("all");
     setFormat("all");
     setCategoryFilter("all");
     setTagFilter(null);
+    setReinforceOnly(false);
     setQuery("");
   };
 
@@ -666,6 +692,7 @@ export function LibraryView({
       setPdfTags(inferAutoTags(cleanTitle, extracted.pageParagraphs.slice(0, 3).flat().slice(0, 30).join(" ")).join(", "));
       setPdfCategory("auto");
       setPdfSplitMode("auto");
+      setPdfPageRange("");
       setPdfAsBook(true);
     } catch (err) {
       setImportError(
@@ -1187,8 +1214,23 @@ export function LibraryView({
             </div>
           </div>
 
-          {(popularTags.length > 0 || hasActiveFilters) && (
+          {(popularTags.length > 0 || reinforceDocCount > 0 || hasActiveFilters) && (
             <div className="flex sm:flex-wrap items-center gap-1.5 text-[11.5px] max-sm:overflow-x-auto [&>button]:shrink-0">
+              {reinforceDocCount > 0 && (
+                <button
+                  type="button"
+                  aria-pressed={reinforceOnly}
+                  onClick={() => setReinforceOnly((v) => !v)}
+                  title="筛选未读完且包含你在学生词的文章，边读边复现记忆"
+                  className={`px-2.5 py-1 rounded-full transition-colors whitespace-nowrap font-medium ${
+                    reinforceOnly
+                      ? "bg-emerald-600 text-white"
+                      : "bg-emerald-50 text-emerald-700 border border-emerald-200/80 hover:bg-emerald-100"
+                  }`}
+                >
+                  以读代背 · 含在学生词 ({reinforceDocCount})
+                </button>
+              )}
               {popularTags.length > 0 && <span className="text-[#86868b] mr-1 shrink-0">标签</span>}
               {popularTags.map((tag) => {
                 const active = tagFilter === tag;
@@ -1219,8 +1261,8 @@ export function LibraryView({
         </div>
 
         {view === "list" && filtered.length > 0 && (
-          <LibraryList key={JSON.stringify([filter, format, tagFilter, categoryFilter, query])}
-            docs={filtered} progress={readingProgress} marks={highlightCountByDoc} categories={categories}
+          <LibraryList key={JSON.stringify([filter, format, tagFilter, categoryFilter, reinforceOnly, query])}
+            docs={filtered} progress={readingProgress} marks={highlightCountByDoc} learningVocab={learningVocabByDoc} categories={categories}
             sort={sortBy} ascending={ascending} onSort={sortByField}
             onRead={onOpenDoc} onEdit={openEditDialog} onBookmark={onToggleBookmark}
             onRemove={removeDocs} onBookmarkMany={onBookmarkDocs} />
@@ -1228,6 +1270,7 @@ export function LibraryView({
         {view === "grid" && <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filtered.map((doc) => {
             const hlCounts = highlightCountByDoc.get(doc.id) || { words: 0, sentences: 0 };
+            const lv = learningVocabByDoc.get(doc.id);
             const prog = readingProgress[doc.id];
             const isBook = getDocContentType(doc) === "book";
             const category = categories.get(doc.id);
@@ -1360,6 +1403,14 @@ export function LibraryView({
                           : `${doc.paragraphs.length} 段`}
                         {hlCounts.words > 0 ? ` · ${hlCounts.words} 生词` : ""}
                       </span>
+                      {lv && lv.total > 0 && (
+                        <span
+                          title={`以读代背 · 含在学生词：${lv.words.join(", ")}`}
+                          className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium text-[11px] whitespace-nowrap"
+                        >
+                          含 {lv.total} 个在学生词
+                        </span>
+                      )}
                       {tags.slice(0, 3).map((t) => (
                         <span
                           key={t}
@@ -1792,6 +1843,29 @@ export function LibraryView({
                             />
                             <span>页</span>
                           </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 bg-[#F5F5F7] rounded-xl px-3 py-2 text-[12px]">
+                        <span className="text-[#6e6e73] shrink-0">页码范围（可选）</span>
+                        <input
+                          value={pdfPageRange}
+                          onChange={(e) => setPdfPageRange(e.target.value)}
+                          placeholder={`全部 1-${pdfBook.totalPages} 页，如 12-45, 60-80`}
+                          className="flex-1 min-w-[160px] rounded-lg border border-black/10 bg-white px-2.5 py-1 text-[12px] text-[#1d1d1f] placeholder:text-[#a1a1a6] focus:outline-none focus:border-[#0071E3]"
+                        />
+                        {pdfPageRange.trim() && (
+                          <span
+                            className={`text-[11.5px] shrink-0 tabular-nums ${
+                              pdfParsedRange && pdfParsedRange.size > 0
+                                ? "text-[#0071E3] font-medium"
+                                : "text-rose-500"
+                            }`}
+                          >
+                            {pdfParsedRange && pdfParsedRange.size > 0
+                              ? `已筛 ${pdfParsedRange.size} / ${pdfBook.totalPages} 页`
+                              : "未命中有效页码"}
+                          </span>
                         )}
                       </div>
 

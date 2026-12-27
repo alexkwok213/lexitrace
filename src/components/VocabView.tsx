@@ -23,7 +23,10 @@ import {
   Plus,
   BookOpen,
   Quote,
+  Download,
 } from "lucide-react";
+import { downloadTextFile, exportVocabToAnkiTsv } from "@/lib/knowledge-export";
+import { buildDocVocabIndex } from "@/lib/knowledge-links";
 import type { LocalDictResult } from "@/lib/local-dictionary";
 import type { OxfordEntry } from "@/lib/hkoup";
 import {
@@ -33,7 +36,7 @@ import {
   resolveDefaultVocabDetailTab,
 } from "@/lib/oxford-ui";
 import { applyManualVocabStatus, describeReviewSchedule } from "@/lib/srs";
-import type { AISettings, DocumentItem, HighlightItem, VocabCard } from "@/lib/types";
+import type { AISettings, ConceptCard, DocumentItem, HighlightItem, VocabCard } from "@/lib/types";
 import { isPhraseEntry } from "@/lib/vocab-kind";
 import { OxfordEntryPanel } from "./OxfordEntryPanel";
 import { useConfirm } from "./ConfirmDialog";
@@ -42,6 +45,7 @@ interface VocabViewProps {
   vocabCards: VocabCard[];
   highlights: HighlightItem[];
   documents: DocumentItem[];
+  concepts?: ConceptCard[];
   settings: AISettings;
   selectedLemma: string | null;
   onSelectLemma: (lemma: string) => void;
@@ -54,7 +58,8 @@ interface VocabViewProps {
   onUpdateVocab: (id: string, patch: Partial<VocabCard>) => void;
   onUpdateHighlight: (id: string, patch: Partial<HighlightItem>) => void;
   onDeleteVocab: (id: string) => void;
-  onGoToReview: () => void;
+  onGoToReview: (docId?: string) => void;
+  onOpenConcept?: (title: string) => void;
   onOpenSettings?: () => void;
   onGoToLibrary?: () => void;
   initialBandFilter?: {
@@ -109,6 +114,7 @@ export function VocabView({
   vocabCards,
   highlights,
   documents,
+  concepts = [],
   settings,
   selectedLemma,
   onSelectLemma,
@@ -117,6 +123,7 @@ export function VocabView({
   onUpdateHighlight,
   onDeleteVocab,
   onGoToReview,
+  onOpenConcept,
   onOpenSettings,
   onGoToLibrary,
   initialBandFilter,
@@ -127,6 +134,8 @@ export function VocabView({
   const [statusFilter, setStatusFilter] = useState<
     "all" | "new" | "learning" | "mastered" | "bookmarked"
   >("all");
+  const [docFilter, setDocFilter] = useState<string>("all");
+  const [sortBy, setSortBy] = useState<"recent" | "freq" | "alpha">("recent");
   const [activeBandFilter, setActiveBandFilter] = useState<
     NonNullable<VocabViewProps["initialBandFilter"]> | null
   >(() => initialBandFilter ?? null);
@@ -285,15 +294,30 @@ export function VocabView({
     return { wordCount: words, phraseCount: phrases };
   }, [vocabCards]);
 
+  const { docLemmaMap, lemmaFreqMap, vocabDocs } = useMemo(() => {
+    const { byDoc, freq } = buildDocVocabIndex(highlights);
+    const docsWithVocab = documents.filter((d) => (byDoc.get(d.id)?.size || 0) > 0);
+    return { docLemmaMap: byDoc, lemmaFreqMap: freq, vocabDocs: docsWithVocab };
+  }, [highlights, documents]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return vocabCards.filter((v) => {
+    const list = vocabCards.filter((v) => {
       if (entryKindFilter === "word" && isPhraseEntry(v)) return false;
       if (entryKindFilter === "phrase" && !isPhraseEntry(v)) return false;
       if (bandWordSet) {
         if (
           !bandWordSet.has(v.lemma.toLowerCase()) &&
           !bandWordSet.has(v.word.toLowerCase())
+        ) {
+          return false;
+        }
+      }
+      if (docFilter !== "all") {
+        const docLemmas = docLemmaMap.get(docFilter);
+        if (
+          !docLemmas ||
+          (!docLemmas.has(v.lemma.toLowerCase()) && !docLemmas.has(v.word.toLowerCase()))
         ) {
           return false;
         }
@@ -310,7 +334,19 @@ export function VocabView({
         (v.personalNote || "").toLowerCase().includes(q)
       );
     });
-  }, [vocabCards, entryKindFilter, bandWordSet, statusFilter, query]);
+    if (sortBy === "freq") {
+      return [...list].sort((a, b) => {
+        const fa = lemmaFreqMap.get(a.lemma.toLowerCase()) || 0;
+        const fb = lemmaFreqMap.get(b.lemma.toLowerCase()) || 0;
+        if (fb !== fa) return fb - fa;
+        return b.createdAt.localeCompare(a.createdAt);
+      });
+    }
+    if (sortBy === "alpha") {
+      return [...list].sort((a, b) => a.word.localeCompare(b.word));
+    }
+    return list;
+  }, [vocabCards, entryKindFilter, bandWordSet, docFilter, docLemmaMap, statusFilter, query, sortBy, lemmaFreqMap]);
 
   const activeCard = useMemo(() => {
     const sel = (selectedLemma || "").toLowerCase();
@@ -336,6 +372,18 @@ export function VocabView({
       )
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }, [activeCard, highlights]);
+
+  const linkedConcepts = useMemo(() => {
+    if (!activeCard || concepts.length === 0) return [];
+    const lemma = activeCard.lemma.toLowerCase();
+    const word = activeCard.word.toLowerCase();
+    return concepts.filter((c) =>
+      (c.relatedWords || []).some((w) => {
+        const low = w.trim().toLowerCase();
+        return low === lemma || low === word;
+      })
+    );
+  }, [activeCard, concepts]);
 
   const activeWordKey = activeCard ? activeCard.word.toLowerCase() : "";
   const activeDict = activeWordKey ? dictCache[activeWordKey] : undefined;
@@ -561,9 +609,28 @@ export function VocabView({
                   : `${vocabCards.length} 个词`}
               </p>
             </div>
-            <button onClick={onGoToReview} className="apple-btn-primary !py-1.5 !px-3.5 !text-[12px]">
-              <RotateCcw className="w-3.5 h-3.5" /> 去复习
-            </button>
+            <div className="flex items-center gap-1.5">
+              {vocabCards.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadTextFile(
+                      `lexitrace-anki-${new Date().toISOString().slice(0, 10)}.tsv`,
+                      exportVocabToAnkiTsv(filtered.length > 0 ? filtered : vocabCards, highlights),
+                      "text/tab-separated-values;charset=utf-8"
+                    );
+                  }}
+                  className="apple-icon-btn !w-8 !h-8"
+                  title="导出当前词表为 Anki TSV"
+                  aria-label="导出 Anki TSV"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button onClick={() => onGoToReview(docFilter !== "all" ? docFilter : undefined)} className="apple-btn-primary !py-1.5 !px-3.5 !text-[12px]">
+                <RotateCcw className="w-3.5 h-3.5" /> 去复习
+              </button>
+            </div>
           </div>
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-[#86868b] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -615,6 +682,33 @@ export function VocabView({
                 {label}
               </button>
             ))}
+          </div>
+          <div className="flex items-center gap-1.5">
+            {vocabDocs.length > 0 && (
+              <select
+                value={docFilter}
+                onChange={(e) => setDocFilter(e.target.value)}
+                className="apple-input !py-1 !px-2.5 !text-[11.5px] !rounded-lg flex-1 min-w-0"
+                title="按来源文章筛选"
+              >
+                <option value="all">全部文章</option>
+                {vocabDocs.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.title}
+                  </option>
+                ))}
+              </select>
+            )}
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as "recent" | "freq" | "alpha")}
+              className="apple-input !w-auto !py-1 !px-2 !text-[11.5px] !rounded-lg shrink-0"
+              title="排序方式"
+            >
+              <option value="recent">最新</option>
+              <option value="freq">高频优先</option>
+              <option value="alpha">A–Z</option>
+            </select>
           </div>
           {activeBandFilter && (
             <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#0071E3]/[0.08] text-[#0071E3] text-[12px]">
@@ -836,6 +930,25 @@ export function VocabView({
                         ))}
                       </div>
                     )}
+
+                  {/* Bidirectional Vocab <-> Concept links */}
+                  {linkedConcepts.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      <span className="text-[11px] text-[#86868b] mr-0.5">关联概念</span>
+                      {linkedConcepts.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => onOpenConcept?.(c.title)}
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-purple-500/10 text-purple-700 hover:bg-purple-500/18 text-[11.5px] font-medium transition-colors cursor-pointer"
+                          title={`跳转到概念卡「${c.title}」`}
+                        >
+                          <span>{c.title}</span>
+                          {onOpenConcept && <ArrowUpRight className="w-3 h-3 opacity-70" />}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {/* Right column: Mastery toggle + Bookmark / Delete */}

@@ -179,6 +179,8 @@ export async function PUT(request: Request) {
       vocabCardIds: cleanIdList(bodyExtra?.removedVocabIds),
       conceptIds: cleanIdList(bodyExtra?.removedConceptIds),
       lookupIds: cleanIdList(bodyExtra?.removedLookupIds),
+      customSkillIds: cleanIdList(bodyExtra?.removedCustomSkillIds),
+      clearedChatDocIds: cleanIdList(bodyExtra?.clearedChatDocIds),
     };
 
     const expectedUser = bodyExtra?.expectedUserId;

@@ -247,13 +247,28 @@ cues 给 2-3 条；concept 仅当文中确有核心概念时给出，否则填 n
 
     if (action === "generate-guide") {
       const docTitle = String(body?.docTitle || "").slice(0, 200);
+      const rawSlices = Array.isArray(body?.paragraphSlices)
+        ? (body.paragraphSlices as { index?: unknown; text?: unknown }[])
+            .filter(
+              (s): s is { index: number; text: string } =>
+                Boolean(s) &&
+                typeof s.index === "number" &&
+                Number.isInteger(s.index) &&
+                s.index >= 0 &&
+                typeof s.text === "string" &&
+                !isNonTextParagraph(s.text)
+            )
+            .slice(0, 24)
+        : [];
       const paragraphs = Array.isArray(body?.paragraphs) ? (body.paragraphs as string[]) : [];
-      const numbered = paragraphs
-        .map((p, idx) => ({ p, idx }))
-        .filter(({ p }) => typeof p === "string" && !isNonTextParagraph(p))
-        .slice(0, 24)
-        .map(({ p, idx }) => `[${idx}] ${p}`)
-        .join("\n\n");
+      const slices =
+        rawSlices.length > 0
+          ? rawSlices
+          : paragraphs
+              .map((p, idx) => ({ index: idx, text: p }))
+              .filter(({ text }) => typeof text === "string" && !isNonTextParagraph(text))
+              .slice(0, 24);
+      const numbered = slices.map(({ index, text }) => `[${index}] ${text}`).join("\n\n");
 
       const systemPrompt = `你是英文精读编辑。为文章生成中文标题、简明内容概要和逐段自然中文译文。严格输出 JSON，不要代码块：
 {
@@ -305,6 +320,42 @@ questions 给 2-3 个；paragraphTranslations 的键必须与输入方括号中�
         callOpts
       );
       return NextResponse.json({ usedMock: false, feedback: text.trim() });
+    }
+
+    if (action === "ask-library") {
+      const question = String(body?.question || "").trim().slice(0, 2000);
+      const libraryContext = String(body?.libraryContext || "").trim().slice(0, 10000);
+      const history = Array.isArray(body?.history)
+        ? (body.history as { role?: unknown; content?: unknown }[])
+            .filter(
+              (m): m is { role: "user" | "assistant"; content: string } =>
+                (m?.role === "user" || m?.role === "assistant") &&
+                typeof m?.content === "string" &&
+                Boolean(m.content.trim())
+            )
+            .slice(-6)
+        : [];
+      if (!question) {
+        return NextResponse.json({ error: "请输入你想向知识库提问的内容" }, { status: 400 });
+      }
+
+      const systemPrompt = `你是用户的「个人英语阅读知识库顾问（Ask Your Library）」。
+请严格基于下方从用户个人文库、生词卡、划线金句、概念卡、康奈尔笔记与伴读记录中检索出的带编号素材（[1]、[2]...）作答：
+1. 用中文直接、有条理地综合回答，保留关键英文术语与原句表达；不要寒暄或客套。
+2. 每当引用某条素材的观点、例句或笔记时，必须在句末标注对应编号（如 [1] 或 [1][3]），方便用户点击溯源。
+3. 善于发现跨文章的关联、对比与共同主题；如果现有知识库素材不足以回答问题，请坦诚说明缺少哪部分资料，严禁编造用户没读过的内容。
+
+【检索到的个人知识库素材】
+${libraryContext || "（当前知识库暂无匹配素材）"}`;
+
+      const llmMessages = [
+        { role: "system" as const, content: systemPrompt },
+        ...history.map((m) => ({ role: m.role, content: m.content.slice(0, 2000) })),
+        { role: "user" as const, content: question },
+      ];
+
+      const { text, engineUsed } = await callLLM(llmMessages, settings, "chat", callOpts);
+      return NextResponse.json({ usedMock: false, engineUsed, answer: text.trim() });
     }
 
     return NextResponse.json({ error: "不支持的请求类型" }, { status: 400 });

@@ -27,6 +27,7 @@ interface ListProps {
   categories: Map<string, string>;
   progress: Record<string, ReadingProgress>;
   marks: Map<string, { words: number; sentences: number }>;
+  learningVocab?: Map<string, { total: number; words: string[] }>;
   sort: LibrarySort;
   ascending: boolean;
   onSort: (field: LibrarySort) => void;
@@ -37,7 +38,7 @@ interface ListProps {
   onRemove: (docs: DocumentItem[]) => Promise<boolean>;
 }
 
-export function LibraryList({ docs, categories, progress, marks, sort, ascending, onSort, onRead, onEdit, onBookmark, onBookmarkMany, onRemove }: ListProps) {
+export function LibraryList({ docs, categories, progress, marks, learningVocab, sort, ascending, onSort, onRead, onEdit, onBookmark, onBookmarkMany, onRemove }: ListProps) {
   const [checked, setChecked] = useState(new Set<string>());
   const selected = docs.filter(d => checked.has(d.id));
   const all = selected.length === docs.length;
@@ -84,6 +85,7 @@ export function LibraryList({ docs, categories, progress, marks, sort, ascending
         const date = dateField === "updated" ? doc.updatedAt : doc.createdAt;
         const count = marks.get(doc.id);
         const countText = (count?.words || 0) + (count?.sentences || 0);
+        const lv = learningVocab?.get(doc.id);
         const checkedRow = checked.has(doc.id);
         return <tr key={doc.id} data-selected={checkedRow} onClick={() => onRead(doc.id)}>
           <td onClick={e => e.stopPropagation()} className={styles.selection}>
@@ -105,6 +107,14 @@ export function LibraryList({ docs, categories, progress, marks, sort, ascending
                     <span title={`发布日期：${publishedLabel}`}>发布 {publishedLabel}</span>
                   )}
                   <span className={styles.size}>{doc.bodyDeferred && !doc.meta?.paragraphCount ? "按需加载" : `${doc.meta?.paragraphCount ?? doc.paragraphs.length} 段`}{countText ? ` · ${countText} 处标注` : ""}</span>
+                  {lv && lv.total > 0 && (
+                    <span
+                      title={`以读代背 · 含在学生词：${lv.words.join(", ")}`}
+                      className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium text-[11px]"
+                    >
+                      含 {lv.total} 个在学生词
+                    </span>
+                  )}
                   <span className={styles.mobileStatus}>{status}</span>
                   {label === "网页" && <a href={doc.sourceUrl} target="_blank" rel="noreferrer" title="打开原始网页" aria-label="打开原始网页" onClick={e => e.stopPropagation()}><ExternalLink size={12} /></a>}
                 </div>

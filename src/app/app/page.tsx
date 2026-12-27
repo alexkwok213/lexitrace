@@ -22,6 +22,8 @@ import { StudyHistoryView } from "@/components/StudyHistoryView";
 import { SettingsModal } from "@/components/SettingsModal";
 import { CloudSyncModal } from "@/components/CloudSyncModal";
 import { AccountView } from "@/components/AccountView";
+import { GlobalSearchModal } from "@/components/GlobalSearchModal";
+import { buildAskNotePayload, type GlobalSearchResult } from "@/lib/global-search";
 import {
   AI_PROFILE_ACTIVATE_EVENT,
   loadAIProfilesStore,
@@ -113,7 +115,9 @@ function hasPendingDeletions(sets: PendingDeletionSets): boolean {
     sets.highlightIds.size > 0 ||
     sets.vocabIds.size > 0 ||
     sets.conceptIds.size > 0 ||
-    sets.lookupIds.size > 0
+    sets.lookupIds.size > 0 ||
+    sets.customSkillIds.size > 0 ||
+    sets.clearedChatDocIds.size > 0
   );
 }
 
@@ -315,6 +319,11 @@ export default function HomePage() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
+  const [globalSearchInitialMode, setGlobalSearchInitialMode] = useState<"search" | "ask">("search");
+  const [reviewDocFilter, setReviewDocFilter] = useState<{ docId: string; nonce: number } | null>(null);
+  const [notesDocId, setNotesDocId] = useState<string | null>(null);
+  const [conceptSearchFilter, setConceptSearchFilter] = useState<{ q: string; nonce: number } | null>(null);
   const [cloudSyncOpen, setCloudSyncOpen] = useState(false);
   const [cloudSyncInitialMode, setCloudSyncInitialMode] = useState<"signin" | "signup">("signin");
   const [pendingImportState, setPendingImportState] = useState<KnowledgeState | null>(null);
@@ -529,6 +538,8 @@ export default function HomePage() {
                 removedVocabIds: delSnapshot.vocabCardIds,
                 removedConceptIds: delSnapshot.conceptIds,
                 removedLookupIds: delSnapshot.lookupIds,
+                removedCustomSkillIds: delSnapshot.customSkillIds,
+                clearedChatDocIds: delSnapshot.clearedChatDocIds,
               }),
             });
             if (!res.ok) {
@@ -735,9 +746,17 @@ export default function HomePage() {
                 const imports = new Set(unflushedSnap.pendingPdfIds);
                 normalizedOutbox.documents = normalizedOutbox.documents.filter(d => imports.has(d.id));
               }
-              const excludedDocIds =
-                meta.storage === "supabase" ? Array.from(pendingDeletionsRef.current.docIds) : [];
-              const mergedOutbox = mergeUnflushedOutbox(next, normalizedOutbox, excludedDocIds);
+              const excluded =
+                meta.storage === "supabase"
+                  ? {
+                      docIds: pendingDeletionsRef.current.docIds,
+                      highlightIds: pendingDeletionsRef.current.highlightIds,
+                      vocabIds: pendingDeletionsRef.current.vocabIds,
+                      conceptIds: pendingDeletionsRef.current.conceptIds,
+                      lookupIds: pendingDeletionsRef.current.lookupIds,
+                    }
+                  : undefined;
+              const mergedOutbox = mergeUnflushedOutbox(next, normalizedOutbox, excluded);
               if (mergedOutbox !== next) {
                 next = mergedOutbox;
                 pendingPdfIds.current = unflushedSnap.pendingPdfIds ?? [];
@@ -988,9 +1007,20 @@ export default function HomePage() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  // Cmd/Ctrl + \ toggles sidebar depending on viewport
+  // Cmd/Ctrl + K opens global search; Cmd/Ctrl + \ toggles sidebar
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (e.shiftKey) {
+          setGlobalSearchInitialMode("ask");
+          setGlobalSearchOpen(true);
+        } else {
+          setGlobalSearchInitialMode("search");
+          setGlobalSearchOpen((v) => !v);
+        }
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
         e.preventDefault();
         if (window.innerWidth >= 1024) {
@@ -1878,6 +1908,16 @@ export default function HomePage() {
     [commitState]
   );
 
+  const handleUpdateConcept = useCallback(
+    (id: string, patch: Partial<ConceptCard>) => {
+      commitState((curr) => ({
+        ...curr,
+        concepts: curr.concepts.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+      }));
+    },
+    [commitState]
+  );
+
   const handleDeleteConcept = useCallback(
     (id: string) => {
       recordPendingDeletions((sets) => {
@@ -1911,12 +1951,19 @@ export default function HomePage() {
   // Full-array replace per chat contract (passed as onReplaceChat to AICompanionSidebar)
   const handleReplaceChat = useCallback(
     (docId: string, messages: ChatMessage[]) => {
-      commitState((curr) => ({
-        ...curr,
-        chatsByDoc: { ...curr.chatsByDoc, [docId]: messages },
-      }));
+      recordPendingDeletions((sets) => {
+        if (messages.length === 0) sets.clearedChatDocIds.add(docId);
+        else sets.clearedChatDocIds.delete(docId);
+      });
+      commitState(
+        (curr) => ({
+          ...curr,
+          chatsByDoc: { ...curr.chatsByDoc, [docId]: messages },
+        }),
+        { immediate: messages.length === 0 }
+      );
     },
-    [commitState]
+    [commitState, recordPendingDeletions]
   );
 
   const handleSaveSingleMessageAsNote = useCallback(
@@ -2051,6 +2098,12 @@ export default function HomePage() {
     setActiveTab("words");
   }, []);
 
+  const handleOpenConcept = useCallback((title: string) => {
+    setConceptSearchFilter({ q: title, nonce: Date.now() });
+    setActiveTab("concepts");
+    setMobileNavOpen(false);
+  }, []);
+
   const handleSelectDoc = useCallback((docId: string) => {
     setActiveDocId(docId);
   }, []);
@@ -2066,6 +2119,48 @@ export default function HomePage() {
     stateRef.current = { ...stateRef.current, settings: nextSettings };
     setState(stateRef.current);
   }, []);
+
+  const handleImportBackup = useCallback(
+    (imported: KnowledgeState) => {
+      commitState(
+        (curr) => {
+          const merged = mergeUnflushedOutbox(curr, imported);
+          return merged === curr ? curr : merged;
+        },
+        { immediate: true }
+      );
+      showToast("备份已安全合并导入知识库");
+    },
+    [commitState, showToast]
+  );
+
+  const handleSelectSearchResult = useCallback(
+    (item: GlobalSearchResult) => {
+      setGlobalSearchOpen(false);
+      if (item.type === "document" && item.docId) {
+        if (typeof item.paragraphIndex === "number") {
+          handleJumpToSource(item.docId, item.paragraphIndex, "", "");
+        } else {
+          handleOpenDocFromLibrary(item.docId);
+        }
+      } else if (item.type === "vocab" && item.word) {
+        handleOpenWordInVocab(item.word);
+      } else if (item.type === "sentence" && item.docId) {
+        handleJumpToSource(item.docId, item.paragraphIndex || 0, item.highlightId || "", item.title);
+      } else if (item.type === "concept") {
+        handleOpenConcept(item.title);
+      } else if (item.type === "cornell") {
+        if (item.docId) {
+          setActiveDocId(item.docId);
+          setNotesDocId(item.docId);
+        }
+        setActiveTab("notes");
+      } else if (item.type === "chat" && item.docId) {
+        handleOpenDocFromLibrary(item.docId);
+      }
+    },
+    [handleJumpToSource, handleOpenDocFromLibrary, handleOpenWordInVocab, handleOpenConcept]
+  );
 
   const handleMarkChangelogRead = useCallback(() => {
     setHasUnreadChangelog(false);
@@ -2163,6 +2258,11 @@ export default function HomePage() {
     storageMode: storageMeta.storage,
     userEmail: storageMeta.userEmail,
     userUsername: storageMeta.username || null,
+    onOpenGlobalSearch: () => {
+      setMobileNavOpen(false);
+      setGlobalSearchInitialMode("search");
+      setGlobalSearchOpen(true);
+    },
     onOpenSettings: () => setSettingsOpen(true),
     onOpenCloudSync: () => {
       setMobileNavOpen(false);
@@ -2315,6 +2415,16 @@ export default function HomePage() {
                 setActiveTab("library");
                 setMobileNavOpen(false);
               }}
+              onJumpToSource={handleJumpToSource}
+              onOpenConcept={handleOpenConcept}
+              onOpenGlobalSearch={() => {
+                setGlobalSearchInitialMode("search");
+                setGlobalSearchOpen(true);
+              }}
+              onOpenAskLibrary={() => {
+                setGlobalSearchInitialMode("ask");
+                setGlobalSearchOpen(true);
+              }}
               onOpenExamBand={(band) => {
                 setVocabBandFilter({ ...band, nonce: Date.now() });
                 setActiveTab("words");
@@ -2336,6 +2446,8 @@ export default function HomePage() {
               vocabCards={state.vocabCards}
               lookupHistory={state.lookupHistory}
               readingProgress={activeDoc ? state.readingProgress[activeDoc.id] : undefined}
+              cornellNote={activeDoc ? state.cornellNotes.find((n) => n.documentId === activeDoc.id) : undefined}
+              concepts={state.concepts}
               customSkills={state.customSkills}
               chatMessages={activeDoc ? state.chatsByDoc[activeDoc.id] || [] : []}
               settings={state.settings}
@@ -2368,15 +2480,29 @@ export default function HomePage() {
                   customSkills: [skill, ...curr.customSkills],
                 }))
               }
-              onDeleteCustomSkill={(id) =>
-                commitState((curr) => ({
-                  ...curr,
-                  customSkills: curr.customSkills.filter((s) => s.id !== id),
-                }))
-              }
+              onDeleteCustomSkill={(id) => {
+                recordPendingDeletions((sets) => {
+                  sets.customSkillIds.add(id);
+                });
+                commitState(
+                  (curr) => ({
+                    ...curr,
+                    customSkills: curr.customSkills.filter((s) => s.id !== id),
+                  }),
+                  { immediate: true }
+                );
+              }}
               onSaveSingleMessageAsNote={handleSaveSingleMessageAsNote}
               onOpenSettings={() => setSettingsOpen(true)}
               onNavigateTab={handleSelectTab}
+              onOpenNotesForDoc={(docId) => {
+                setNotesDocId(docId);
+                handleSelectTab("notes");
+              }}
+              onOpenReviewForDoc={(docId) => {
+                setReviewDocFilter({ docId, nonce: Date.now() });
+                handleSelectTab("review");
+              }}
               leftSidebarCollapsed={sidebarCollapsed}
               onToggleLeftSidebar={handleToggleSidebarCollapse}
               onSetLeftSidebarCollapsed={(nextCollapsed) => {
@@ -2412,6 +2538,7 @@ export default function HomePage() {
             <LibraryView
               documents={state.documents}
               highlights={state.highlights}
+              vocabCards={state.vocabCards}
               lookupHistory={state.lookupHistory}
               readingProgress={state.readingProgress}
               onOpenDoc={handleOpenDocFromLibrary}
@@ -2440,6 +2567,7 @@ export default function HomePage() {
               vocabCards={state.vocabCards}
               highlights={state.highlights}
               documents={state.documents}
+              concepts={state.concepts}
               settings={state.settings}
               selectedLemma={selectedLemma}
               onSelectLemma={setSelectedLemma}
@@ -2447,7 +2575,11 @@ export default function HomePage() {
               onUpdateVocab={handleUpdateVocab}
               onUpdateHighlight={handleUpdateHighlight}
               onDeleteVocab={handleDeleteVocab}
-              onGoToReview={() => handleSelectTab("review")}
+              onGoToReview={(docId) => {
+                if (docId) setReviewDocFilter({ docId, nonce: Date.now() });
+                handleSelectTab("review");
+              }}
+              onOpenConcept={handleOpenConcept}
               onOpenSettings={() => setSettingsOpen(true)}
               onGoToLibrary={() => handleSelectTab("library")}
               initialBandFilter={vocabBandFilter}
@@ -2458,7 +2590,12 @@ export default function HomePage() {
             <SentencesView
               highlights={state.highlights}
               documents={state.documents}
+              vocabCards={state.vocabCards}
+              settings={state.settings}
               onJumpToSource={handleJumpToSource}
+              onOpenWord={handleOpenWordInVocab}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onUpdateHighlight={handleUpdateHighlight}
               onDeleteHighlight={handleDeleteHighlight}
               onGoToLibrary={() => handleSelectTab("library")}
             />
@@ -2471,6 +2608,7 @@ export default function HomePage() {
               documents={state.documents}
               onUpdateVocab={handleUpdateVocab}
               onJumpToSource={handleJumpToSource}
+              initialDocFilter={reviewDocFilter}
               onGoToVocab={() => handleSelectTab("words")}
               onGoToLibrary={() => handleSelectTab("library")}
             />
@@ -2487,7 +2625,7 @@ export default function HomePage() {
               onPromoteSentence={handlePromoteSentence}
               onDeleteLookup={handleDeleteLookup}
               onJumpToSource={handleJumpToSource}
-              onOpenVocab={() => handleSelectTab("words")}
+              onOpenVocab={(word) => (word ? handleOpenWordInVocab(word) : handleSelectTab("words"))}
             />
           )}
 
@@ -2495,8 +2633,11 @@ export default function HomePage() {
             <ConceptsView
               concepts={state.concepts}
               documents={state.documents}
+              initialQuery={conceptSearchFilter}
               onOpenWord={handleOpenWordInVocab}
+              onOpenDoc={handleOpenDocFromLibrary}
               onAddConcept={handleAddConcept}
+              onUpdateConcept={handleUpdateConcept}
               onDeleteConcept={handleDeleteConcept}
             />
           )}
@@ -2506,7 +2647,9 @@ export default function HomePage() {
               documents={state.documents}
               cornellNotes={state.cornellNotes}
               settings={state.settings}
+              initialDocId={notesDocId || activeDocId}
               onSaveCornell={handleSaveCornell}
+              onOpenDoc={handleOpenDocFromLibrary}
               onOpenSettings={() => setSettingsOpen(true)}
             />
           )}
@@ -2539,6 +2682,7 @@ export default function HomePage() {
           settings={state.settings}
           fullState={state}
           onSaveSettings={handleSaveSettings}
+          onImportBackup={handleImportBackup}
           onClose={() => setSettingsOpen(false)}
           onProfilesChange={handleProfilesChange}
           cloudSyncSignedIn={storageMeta.storage === "supabase" && Boolean(storageMeta.userId)}
@@ -2559,6 +2703,36 @@ export default function HomePage() {
           onClose={() => setCloudSyncOpen(false)}
         />
       )}
+
+      <GlobalSearchModal
+        open={globalSearchOpen}
+        initialMode={globalSearchInitialMode}
+        state={state}
+        onClose={() => setGlobalSearchOpen(false)}
+        onSelectResult={handleSelectSearchResult}
+        onOpenSettings={() => {
+          setGlobalSearchOpen(false);
+          setSettingsOpen(true);
+        }}
+        onSaveAnswerAsNote={(question, answer, citations) => {
+          const { title, summary, paragraphs } = buildAskNotePayload(question, answer, citations);
+          const now = new Date().toISOString();
+          handleAddDoc({
+            id: `doc-note-${Date.now().toString(36)}`,
+            kind: "ai_note",
+            title,
+            author: "问知识库 AI",
+            summary,
+            tags: ["知识库问答"],
+            status: "done",
+            bookmarked: false,
+            paragraphs,
+            createdAt: now,
+            updatedAt: now,
+          });
+          showToast("已存为知识笔记，可在文库与全库搜索中随时回看");
+        }}
+      />
 
       {toast && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[70] bg-[#1d1d1f] text-white text-[12.5px] px-4 py-2 rounded-full shadow-lg pointer-events-none">

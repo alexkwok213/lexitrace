@@ -18,6 +18,7 @@ import {
   X,
   Loader2,
   ChevronRight,
+  Search,
 } from "lucide-react";
 import { APP_VERSION } from "@/lib/changelog";
 
@@ -55,6 +56,7 @@ interface SidebarProps {
   onToggleCollapse?: () => void;
   onOpenSettings: () => void;
   onOpenCloudSync: () => void;
+  onOpenGlobalSearch?: () => void;
   hasUnreadChangelog?: boolean;
   onMarkChangelogRead?: () => void;
   mobileOpen?: boolean;
@@ -77,6 +79,7 @@ export function Sidebar({
   onToggleCollapse,
   onOpenSettings,
   onOpenCloudSync,
+  onOpenGlobalSearch,
   hasUnreadChangelog,
   onMarkChangelogRead,
   mobileOpen,
@@ -263,6 +266,27 @@ export function Sidebar({
         <div className="flex-1 flex flex-col min-h-0 bg-white">{altContent}</div>
       ) : (
         <>
+          {onOpenGlobalSearch && (
+            <div className="px-2.5 pt-1 pb-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenGlobalSearch();
+                  onCloseMobile?.();
+                }}
+                className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-[9px] bg-black/[0.045] hover:bg-black/[0.075] text-[13px] text-[#6e6e73] transition-colors"
+                title="搜索全库 (⌘K)"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Search className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">搜索知识库…</span>
+                </span>
+                <kbd className="text-[10.5px] text-[#86868b] font-sans px-1.5 py-0.5 rounded bg-white/80 border border-black/[0.06] shrink-0">
+                  ⌘K
+                </kbd>
+              </button>
+            </div>
+          )}
           {/* Navigation */}
           <nav className="flex-1 overflow-y-auto px-2.5 py-2 space-y-0.5">
         {items.map((item) => {

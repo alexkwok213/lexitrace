@@ -2,8 +2,9 @@
 
 > 本文件是 **Codex / Gemini / Claude / Antigravity** 等所有 AI 助手在 `lexitrace/` 仓库中的**单一真相源（Single Source of Truth）**。`CLAUDE.md` 与 `GEMINI.md` 均指向本文件，避免多份规则漂移。
 
-## 1. 项目速览
-- **产品定位**：LexiTrace（词迹）— 面向深度英文/双语阅读的精读与词汇沉淀工具（Next.js 15 App Router + React 19 + TypeScript + Tailwind + Supabase + 内置 ECDICT / 可选牛津 HKOUP 词典）。
+## 1. 项目速览与北极星愿景（North Star）
+- **北极星愿景**：打造**史上最伟大的个人英语阅读知识库（Personal English Reading Knowledge Base）**。所有 AI 助手（Codex / Gemini / Claude / Antigravity）在任何新窗口做架构设计、交互决策、Bug 修复或功能评审时，都必须站在「个人长期知识资产复利」的高度思考，绝不止步于单篇阅读器的局部补丁。核心复利飞轮为：**Capture（无摩擦多源捕获）→ Read（深度精读与语境理解）→ Connect（跨文章知识关联与“以读代背”）→ Recall（语境主动内化）→ Compound（开放导出与个人复用）**。
+- **产品定位**：LexiTrace（词迹）— 面向深度英文/双语阅读的精读与个人英语知识库（Next.js 15 App Router + React 19 + TypeScript + Tailwind + Supabase + 内置 ECDICT / 可选牛津 HKOUP 词典）。
 - **双站生产架构**：国内主站由阿里云 ECS `systemd` (`lexitrace.service`) 运行 Next.js standalone；海外站与海外网页抓取中转由 Vercel 托管。详见 `docs/ai-memory/RELEASE_RUNBOOK.md` 与本地台账 `.vercel/ecs/status.md`。
 
 ## 2. 按需记忆路由表（严禁一次盲读全库，按任务加载）
@@ -18,9 +19,11 @@
 涉及新功能设计、交互重构、解析/同步架构调整（非单行改错）时，**动代码前必须先完成以下四步并向用户简明汇报**（若本机装有 `the-oracle` 技能 `~/.agents/skills/the-oracle/SKILL.md`，复杂重构应显式调用其公理框架与路由工具）：
 
 1. **第一性原理拆解**：穿透用户表面描述，回归该功能要解决的本质认知/系统矛盾，拒绝「把数据库字段裸露成表单」或机械打补丁。
-2. **举一反三（跨模块联动检查）**：横向扫描所有关联链路——阅读页（`ReaderView` / `ReaderPopover`）、单词页（`VocabView`）、复习页（`ReviewView`）、文库（`LibraryView` / `LibraryList`）、云同步（`page.tsx` / `cloud-delta.ts`）、移动端与访客/无权限降级态，消除模块间断层。
+2. **举一反三（系统融合、跨模块连通与防重复造轮子）**：
+   - **先查复用再新建**：新增任何工具函数、筛选器、导出/下载逻辑、数据索引或 UI 控件前，必须先检索现有 `src/lib/*` 与 `src/components/*`，能抽象复用或融入现有入口的绝不重复造轮子；
+   - **全链路上下文连通**：横向扫描所有关联模块——首页（`HomeDashboardView`）、阅读页（`ReaderView` / `ReaderPopover`）、单词页（`VocabView`）、句子页（`SentencesView`）、概念与笔记（`ConceptsNotesView`）、复习页（`ReviewView`）、全局搜索（`GlobalSearchModal`）、文库（`LibraryView`）、云同步（`page.tsx` / `cloud-delta.ts`），凡是新加的筛选/深链/导出能力，必须与上下游入口互相打通并携带上下文（如 `docId` / `lemma` / 筛选条件），拒绝「跳过去还要用户手动重选」的割裂体验。
 3. **红队对抗审查（芒格逆向思维）**：主动列举至少 3 个会让新方案失效、冲突或退化的边界场景（如：音频重叠、快速切换竞态、已有划线偏移错位、SRS 调度与手动状态冲突、首屏包膨胀、旧数据兼容），给出逐条硬防御。
-4. **帕累托不退化校验（$\Delta D_i \ge 0$）**：严禁拆东墙补西墙——不得以牺牲已有划线偏移、云端数据安全、首屏加载速度或无权限访客体验为代价换取新功能。
+4. **帕累托改进与不退化校验（$\Delta D_i \ge 0$ 且至少一项严格提升）**：每次迭代必须做到真正的**帕累托改进**——在不损害任何已有维度的前提下（已有划线偏移、云端数据安全、首屏加载速度、无权限访客体验、原有交互简洁度均不退化），让系统整体产生“1+1>2”的融合增益；严禁拆东墙补西墙或堆砌孤立功能。
 
 ## 4. 多 AI 并行协作纪律（Codex / Gemini / Claude 共享）
 - **开工防撞车**：改动任何文件前先看 `git status --short` 和 `docs/ai-memory/HANDOFF_LOG.md`。若发现工作区已有其他 AI 未提交的改动，**严禁**执行 `git checkout -- .` / `git reset --hard` 覆盖，先阅读 diff 并协同合并。

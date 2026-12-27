@@ -526,17 +526,6 @@ async function upsertRows<T extends object>(
 type GenericRow = Record<string, unknown>;
 type TableMap = Map<string, GenericRow>;
 
-interface CloudTableSnapshot {
-  tables: Record<string, TableMap>;
-}
-
-const cloudBaselineCache = new Map<string, { at: number; snapshot: CloudTableSnapshot }>();
-const BASELINE_TTL_MS = 5 * 60 * 1000;
-
-function jsonEqual(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
-}
-
 function buildCloudTableMaps(
   userId: string,
   state: CloudKnowledgeData,
@@ -747,46 +736,7 @@ function buildCloudTableMaps(
   };
 }
 
-async function loadCloudBaseline(
-  supabase: SupabaseClient,
-  userId: string,
-  nextMaps: Record<string, TableMap>,
-  forceRefresh = false
-): Promise<Record<string, TableMap>> {
-  const cached = cloudBaselineCache.get(userId);
-  if (!forceRefresh && cached && Date.now() - cached.at < BASELINE_TTL_MS) {
-    return cached.snapshot.tables;
-  }
-  // Only fetch tables from DB if we can build a complete baseline. Use the canonical reader.
-  const domain = await readCloudKnowledge(supabase, userId);
-  const maps = buildCloudTableMaps(userId, domain);
-  cloudBaselineCache.set(userId, { at: Date.now(), snapshot: { tables: maps } });
-  void nextMaps;
-  return maps;
-}
 
-function diffTable(
-  prevMap: TableMap | undefined,
-  nextMap: TableMap
-): { upserts: GenericRow[]; removedKeys: string[] } {
-  const removedKeys: string[] = [];
-  if (prevMap) {
-    for (const key of prevMap.keys()) {
-      if (!nextMap.has(key)) removedKeys.push(key);
-    }
-  }
-  const upserts: GenericRow[] = [];
-  for (const [key, row] of nextMap.entries()) {
-    const prevRow = prevMap?.get(key);
-    if (!prevRow || !jsonEqual(prevRow, row)) upserts.push(row);
-  }
-  return { upserts, removedKeys };
-}
-
-export function invalidateCloudBaseline(userId?: string): void {
-  if (userId) cloudBaselineCache.delete(userId);
-  else cloudBaselineCache.clear();
-}
 
 /**
  * Safe multi-device / multi-tab merge write.
@@ -890,6 +840,8 @@ export async function writeCloudKnowledge(
   await deleteByIds(supabase, "vocab_cards", userId, "id", cleanIdListForWrite(del.vocabCardIds));
   await deleteByIds(supabase, "concepts", userId, "id", cleanIdListForWrite(del.conceptIds));
   await deleteByIds(supabase, "lookup_history", userId, "id", cleanIdListForWrite(del.lookupIds));
+  await deleteByIds(supabase, "custom_skills", userId, "id", cleanIdListForWrite(del.customSkillIds));
+  await deleteByIds(supabase, "chat_messages", userId, "document_id", cleanIdListForWrite(del.clearedChatDocIds));
 
   // 6. Child tables: upsert only rows belonging to surviving documents and not tombstoned.
   //    Missing rows in a stale snapshot are NEVER implicitly deleted.
@@ -934,10 +886,12 @@ export async function writeCloudKnowledge(
   const progressRows = Array.from(nextMaps.reading_progress.values()).filter(belongsToAliveDoc);
   await upsertRows(supabase, "reading_progress", progressRows, "user_id,document_id");
 
-  const skillRows = Array.from(nextMaps.custom_skills.values());
+  const skillRows = filterRowsByTombstones(
+    Array.from(nextMaps.custom_skills.values()),
+    "custom_skill",
+    tomb
+  );
   await upsertRows(supabase, "custom_skills", skillRows, "user_id,id");
-
-  invalidateCloudBaseline(userId);
 }
 
 function cleanIdListForWrite(list: string[] | undefined): string[] {

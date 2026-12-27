@@ -8,7 +8,10 @@ import {
   Trash2,
   Check,
   History,
+  Sparkles,
+  Plus,
 } from "lucide-react";
+import { findFrequentUnsavedLookups } from "@/lib/knowledge-links";
 import type {
   DocumentItem,
   HighlightItem,
@@ -32,7 +35,7 @@ interface StudyHistoryViewProps {
     highlightId: string,
     selectedText: string
   ) => void;
-  onOpenVocab?: () => void;
+  onOpenVocab?: (word?: string) => void;
 }
 
 function speak(text: string) {
@@ -110,6 +113,11 @@ export function StudyHistoryView({
     }
     return c;
   }, [lookupFreqMap]);
+
+  const frequentUnsaved = useMemo(
+    () => findFrequentUnsavedLookups(lookupHistory, vocabCards, 2, 8),
+    [lookupHistory, vocabCards]
+  );
 
   const totalReadingSeconds = useMemo(
     () =>
@@ -200,6 +208,53 @@ export function StudyHistoryView({
 
         {subTab === "lookups" && (
           <div className="space-y-4">
+            {frequentUnsaved.length > 0 && (
+              <div className="apple-surface p-4 sm:p-5 border border-[#0071E3]/15 bg-[#0071E3]/[0.02] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-[#0071E3] shrink-0" />
+                    <span className="text-[13.5px] font-semibold text-[#1d1d1f]">
+                      高频漏网生词（反复查过 ≥2 次但尚未收入词本）
+                    </span>
+                  </div>
+                  {frequentUnsaved.length >= 2 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        for (const entry of frequentUnsaved) {
+                          onPromoteWord(entry.latest);
+                        }
+                        showToast(`已一键收入 ${frequentUnsaved.length} 个高频生词`);
+                      }}
+                      className="apple-btn-primary !py-1 !px-3 !text-[12px]"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      一键全部收入（{frequentUnsaved.length} 词）
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {frequentUnsaved.map((entry) => (
+                    <button
+                      key={entry.lemma}
+                      type="button"
+                      onClick={() => {
+                        onPromoteWord(entry.latest);
+                        showToast(`已将「${entry.latest.selectedText}」收入单词本`);
+                      }}
+                      title={entry.latest.translation || "点击加入单词本"}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white hover:bg-[#0071E3]/[0.08] border border-black/[0.08] hover:border-[#0071E3]/30 text-[12.5px] text-[#1d1d1f] transition-colors"
+                    >
+                      <span className="font-medium">{entry.latest.selectedText}</span>
+                      <span className="text-[11px] text-[#86868b] tabular-nums">
+                        ×{entry.count}
+                      </span>
+                      <Plus className="w-3.5 h-3.5 text-[#0071E3]" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="relative flex-1 min-w-[200px] max-w-md">
                 <Search className="w-3.5 h-3.5 text-[#86868b] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -280,9 +335,9 @@ export function StudyHistoryView({
                         {item.mode === "word" ? (
                           alreadyInVocab ? (
                             <button
-                              onClick={onOpenVocab}
+                              onClick={() => onOpenVocab?.(item.lemma || item.selectedText)}
                               className="apple-pill-tag !py-1 hover:bg-[#0071E3]/10 hover:text-[#0071E3] transition-colors"
-                              title={onOpenVocab ? "已在单词本，点击查看" : "已在单词本"}
+                              title={onOpenVocab ? "已在单词本，点击直达词卡" : "已在单词本"}
                             >
                               <Check className="w-3 h-3 text-[#0071E3]" /> 已收藏
                             </button>

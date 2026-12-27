@@ -1888,9 +1888,50 @@ function countWords(paragraphs: string[]): number {
   return enWords + cjkChars;
 }
 
-function collectRangeParagraphs(pageParagraphs: string[][], startPage: number, endPage: number): string[] {
+/**
+ * Parses Stirling-PDF style page range expressions (e.g. "1-20, 35, 50-80", "10-", "-15")
+ * into a 1-indexed Set of allowed page numbers. Returns null when empty (meaning all pages).
+ */
+export function parsePageRanges(
+  expr: string | undefined,
+  totalPages: number
+): Set<number> | null {
+  const trimmed = (expr || "").trim();
+  if (!trimmed || totalPages <= 0) return null;
+
+  const allowed = new Set<number>();
+  const parts = trimmed.split(/[,，;；]+/);
+  for (const raw of parts) {
+    const seg = raw.trim();
+    if (!seg) continue;
+    const rangeMatch = /^(\d*)\s*[-–—~]\s*(\d*)$/.exec(seg);
+    if (rangeMatch) {
+      const startRaw = rangeMatch[1] ? Number(rangeMatch[1]) : 1;
+      const endRaw = rangeMatch[2] ? Number(rangeMatch[2]) : totalPages;
+      if (!Number.isFinite(startRaw) || !Number.isFinite(endRaw)) continue;
+      if (!rangeMatch[1] && !rangeMatch[2]) continue;
+      const lo = Math.max(1, Math.min(startRaw, endRaw));
+      const hi = Math.min(totalPages, Math.max(startRaw, endRaw));
+      for (let p = lo; p <= hi; p++) allowed.add(p);
+      continue;
+    }
+    if (/^\d+$/.test(seg)) {
+      const p = Number(seg);
+      if (p >= 1 && p <= totalPages) allowed.add(p);
+    }
+  }
+  return allowed;
+}
+
+function collectRangeParagraphs(
+  pageParagraphs: string[][],
+  startPage: number,
+  endPage: number,
+  allowedPages?: Set<number> | null
+): string[] {
   const out: string[] = [];
   for (let p = startPage; p <= endPage; p++) {
+    if (allowedPages && !allowedPages.has(p)) continue;
     const list = pageParagraphs[p - 1] || [];
     for (const para of list) {
       if (para.trim()) out.push(para);
@@ -1910,12 +1951,17 @@ export function splitPdfPagesIntoChapters(opts: {
   imageUrls?: Record<string, string>;
   chapterOnlyTitles?: boolean;
   skipTrivialFrontMatter?: boolean;
+  /** Optional Stirling-style page range filter, e.g. "12-45, 60-80". */
+  pageRange?: string;
 }): PdfChapterDraft[] {
   const totalPages =
     opts.richPages && opts.richPages.length > 0
       ? opts.richPages.length
       : opts.pageParagraphs.length;
   if (totalPages === 0) return [];
+
+  const allowedPages = parsePageRanges(opts.pageRange, totalPages);
+  if (allowedPages && allowedPages.size === 0) return [];
 
   const cleanTitle = opts.bookTitle.trim() || "Untitled PDF";
   const pagesPerChapter = Math.max(3, Math.min(100, opts.pagesPerChapter || 15));
@@ -1948,6 +1994,7 @@ export function splitPdfPagesIntoChapters(opts: {
     if (!opts.richPages) return [];
     const out: PdfPageBlock[] = [];
     for (let p = startPage; p <= endPage; p++) {
+      if (allowedPages && !allowedPages.has(p)) continue;
       out.push(...(opts.richPages[p - 1] || []));
     }
     return out;
@@ -1961,6 +2008,22 @@ export function splitPdfPagesIntoChapters(opts: {
     chapterTitleForMatch?: string,
     singleDoc = false
   ): PdfChapterDraft | null => {
+    let actualStart = startPage;
+    let actualEnd = endPage;
+    if (allowedPages) {
+      let first = 0;
+      let last = 0;
+      for (let p = startPage; p <= endPage; p++) {
+        if (allowedPages.has(p)) {
+          if (!first) first = p;
+          last = p;
+        }
+      }
+      if (!first) return null;
+      actualStart = first;
+      actualEnd = last;
+    }
+
     const assembled = useRich
       ? assembleRichChapterWithExtras({
           blocks: blocksRange(startPage, endPage),
@@ -1968,7 +2031,10 @@ export function splitPdfPagesIntoChapters(opts: {
           singleDoc,
           imageUrls: opts.imageUrls,
         })
-      : { paragraphs: collectRangeParagraphs(opts.pageParagraphs, startPage, endPage), extras: [] as Array<PdfParagraphExtra | undefined> };
+      : {
+          paragraphs: collectRangeParagraphs(opts.pageParagraphs, startPage, endPage, allowedPages),
+          extras: [] as Array<PdfParagraphExtra | undefined>,
+        };
     const paragraphs = assembled.paragraphs;
 
     // A chapter must have real content (text or image), never a bare empty shell.
@@ -1979,8 +2045,8 @@ export function splitPdfPagesIntoChapters(opts: {
     return {
       id,
       title,
-      startPage,
-      endPage,
+      startPage: actualStart,
+      endPage: actualEnd,
       paragraphs,
       wordCount: countWords(paragraphs),
       ...(hasAnyExtra ? { paragraphExtras: assembled.extras } : {}),

@@ -6,6 +6,12 @@
 
 ---
 
+### [2026-12-28 / v1.14.0] `outbox-merge` 丢弃已存在文档的离线编辑 & `custom_skills`/清空伴读缺少显式云端删除
+- **现象**：① 离线编辑或断网时对**云端已存在文章**新增的词卡、划线、康奈尔笔记、概念卡与伴读记录，在重连恢复 outbox 时被 `recoveredIds.has(docId)` 误过滤全部丢弃；② 删除自定义 AI 伴读技能或清空某篇文章的伴读对话后刷新，旧数据会从 Supabase 复活。
+- **根因**：① `outbox-merge.ts` 只把 outbox 中「新文档」加入 `recoveredIds`，导致所有挂在现有文档上的子实体全被过滤；② `sync-tombstones.ts` 与 `supabase/knowledge.ts` 未把 `customSkillIds` 和 `clearedChatDocIds` 纳入显式删除与墓碑集合。
+- **铁律**：① outbox 恢复必须覆盖「已存活云端文档 + 新恢复文档」的并集，同时按结构化 `OutboxExcludeIds` 排除待删墓碑，避免复活已删项；② 所有支持删除/清空的云端表（含 `custom_skills`、`chat_messages`）都必须走显式删除参数与墓碑通道。
+- **验证与文件**：见 `src/lib/outbox-merge.ts`、`src/lib/sync-tombstones.ts`、`src/lib/supabase/knowledge.ts`、`src/app/api/state/route.ts`、`tests/knowledge-base.test.ts`。
+
 ### [2026-12-27 / v1.13.10] `globals.css` 未包 `@layer components` 与 `.apple-segmented > button` 缺 flex 导致全站菜单错位
 - **现象**：① 单词页 `[牛津词典 | 原文语境 (1)]` 图标顶在左上角、文字掉到第二行；② 设置弹窗 `apple-segmented w-full grid` 的 `grid` 不生效，顶部标签缩在左侧；③ `hover:bg-*` 等工具类被无层 `.apple-*` 覆盖。
 - **根因**：① Tailwind v4 默认 `svg { display: block; }`，而 `.apple-segmented > button` 缺少 `display: inline-flex; align-items: center; justify-content: center; gap: 6px;`；② `globals.css` 中 `.apple-*` 未放入 `@layer components`，按 CSS Cascade Layers 规则无层样式永远高于 `@layer utilities`。

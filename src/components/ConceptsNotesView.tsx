@@ -2,40 +2,65 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowUpRight,
   Eye,
   EyeOff,
   Sparkles,
   Loader2,
   Lightbulb,
   Plus,
+  Pencil,
   Trash2,
   X,
+  Download,
 } from "lucide-react";
 import type { AISettings, ConceptCard, CornellNote, DocumentItem } from "@/lib/types";
+import {
+  buildObsidianFilename,
+  downloadTextFile,
+  exportConceptsToMarkdown,
+  exportCornellNoteToMarkdown,
+} from "@/lib/knowledge-export";
 
 import { useConfirm } from "./ConfirmDialog";
 interface ConceptsViewProps {
   concepts: ConceptCard[];
   documents: DocumentItem[];
+  initialQuery?: { q: string; nonce: number } | null;
   onOpenWord: (lemma: string) => void;
+  onOpenDoc?: (docId: string) => void;
   onAddConcept: (concept: ConceptCard) => void;
+  onUpdateConcept?: (id: string, patch: Partial<ConceptCard>) => void;
   onDeleteConcept?: (id: string) => void;
 }
 
 export function ConceptsView({
   concepts,
   documents,
+  initialQuery,
   onOpenWord,
+  onOpenDoc,
   onAddConcept,
+  onUpdateConcept,
   onDeleteConcept,
 }: ConceptsViewProps) {
   const { confirm, confirmDialog } = useConfirm();
   const [adding, setAdding] = useState(false);
-  const [query, setQuery] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [query, setQuery] = useState(() => initialQuery?.q || "");
+
+  useEffect(() => {
+    if (initialQuery) {
+      setQuery(initialQuery.q);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialQuery?.nonce]);
   const [title, setTitle] = useState("");
   const [englishTerm, setEnglishTerm] = useState("");
   const [summary, setSummary] = useState("");
   const [example, setExample] = useState("");
+  const [documentId, setDocumentId] = useState("");
+  const [relatedWordsInput, setRelatedWordsInput] = useState("");
 
   const docMap = useMemo(
     () => new Map(documents.map((d) => [d.id, d])),
@@ -56,22 +81,57 @@ export function ConceptsView({
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }, [concepts, query]);
 
+  const resetForm = () => {
+    setTitle("");
+    setEnglishTerm("");
+    setSummary("");
+    setExample("");
+    setDocumentId("");
+    setRelatedWordsInput("");
+    setEditingId(null);
+    setAdding(false);
+  };
+
+  const startEdit = (c: ConceptCard) => {
+    setEditingId(c.id);
+    setTitle(c.title);
+    setEnglishTerm(c.englishTerm || "");
+    setSummary(c.summary);
+    setExample(c.example || "");
+    setDocumentId(c.documentId || "");
+    setRelatedWordsInput((c.relatedWords || []).join(", "));
+    setAdding(true);
+  };
+
   const handleSave = () => {
     if (!title.trim() || !summary.trim()) return;
+    const relatedWords = relatedWordsInput
+      .split(/[,，\n]+/)
+      .map((w) => w.trim())
+      .filter(Boolean);
+    if (editingId && onUpdateConcept) {
+      onUpdateConcept(editingId, {
+        title: title.trim(),
+        englishTerm: englishTerm.trim() || undefined,
+        summary: summary.trim(),
+        example: example.trim() || undefined,
+        documentId: documentId || undefined,
+        relatedWords,
+      });
+      resetForm();
+      return;
+    }
     onAddConcept({
       id: `concept-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       title: title.trim(),
       englishTerm: englishTerm.trim() || undefined,
       summary: summary.trim(),
       example: example.trim() || undefined,
-      relatedWords: [],
+      documentId: documentId || undefined,
+      relatedWords,
       createdAt: new Date().toISOString(),
     });
-    setTitle("");
-    setEnglishTerm("");
-    setSummary("");
-    setExample("");
-    setAdding(false);
+    resetForm();
   };
 
   return (
@@ -82,14 +142,35 @@ export function ConceptsView({
             <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-[#1d1d1f]">概念</h1>
             <p className="text-[13px] text-[#6e6e73] mt-1">{concepts.length} 个已保存概念</p>
           </div>
-          <div className="flex items-center gap-2.5 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="搜索概念…"
               className="apple-input !rounded-full sm:!w-52"
             />
-            <button onClick={() => setAdding(true)} className="apple-btn-primary shrink-0">
+            {filtered.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  downloadTextFile(
+                    `lexitrace-concepts-${new Date().toISOString().slice(0, 10)}.md`,
+                    exportConceptsToMarkdown(filtered, documents)
+                  );
+                }}
+                className="apple-btn shrink-0"
+                title="导出当前概念为 Obsidian Markdown"
+              >
+                <Download className="w-3.5 h-3.5" /> 导出概念
+              </button>
+            )}
+            <button
+              onClick={() => {
+                resetForm();
+                setAdding(true);
+              }}
+              className="apple-btn-primary shrink-0"
+            >
               <Plus className="w-3.5 h-3.5" /> 新建
             </button>
           </div>
@@ -98,8 +179,10 @@ export function ConceptsView({
         {adding && (
           <div className="apple-surface p-5 mb-6 space-y-3 shadow-sm">
             <div className="flex items-center justify-between">
-              <h3 className="text-[14px] font-semibold text-[#1d1d1f]">新建概念</h3>
-              <button onClick={() => setAdding(false)} className="apple-icon-btn !w-7 !h-7">
+              <h3 className="text-[14px] font-semibold text-[#1d1d1f]">
+                {editingId ? "编辑概念" : "新建概念"}
+              </h3>
+              <button onClick={resetForm} className="apple-icon-btn !w-7 !h-7">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -130,8 +213,28 @@ export function ConceptsView({
               placeholder="例子（可选）"
               className="apple-input"
             />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <input
+                value={relatedWordsInput}
+                onChange={(e) => setRelatedWordsInput(e.target.value)}
+                placeholder="关联词条，逗号分隔（如：leverage, flywheel）"
+                className="apple-input"
+              />
+              <select
+                value={documentId}
+                onChange={(e) => setDocumentId(e.target.value)}
+                className="apple-input"
+              >
+                <option value="">不关联特定文章</option>
+                {documents.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.title}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div className="flex justify-end gap-2 pt-1">
-              <button onClick={() => setAdding(false)} className="apple-btn">
+              <button onClick={resetForm} className="apple-btn">
                 取消
               </button>
               <button
@@ -161,23 +264,35 @@ export function ConceptsView({
                       {c.title}
                     </h3>
                   </div>
-                  {onDeleteConcept && (
-                    <button
-                      onClick={async () => {
-                        const ok = await confirm({
-                          title: "删除这张概念卡？",
-                          message: `「${c.title}」将从概念库中移除。`,
-                          confirmLabel: "删除",
-                        });
-                        if (ok) onDeleteConcept(c.id);
-                      }}
-                      className="apple-icon-btn !w-7 !h-7 opacity-0 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100 focus:opacity-100 hover:!text-red-500 shrink-0"
-                      title="删除概念"
-                      aria-label="删除概念"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    {onUpdateConcept && (
+                      <button
+                        onClick={() => startEdit(c)}
+                        className="apple-icon-btn !w-7 !h-7 opacity-0 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100 focus:opacity-100 shrink-0"
+                        title="编辑概念"
+                        aria-label="编辑概念"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    {onDeleteConcept && (
+                      <button
+                        onClick={async () => {
+                          const ok = await confirm({
+                            title: "删除这张概念卡？",
+                            message: `「${c.title}」将从概念库中移除。`,
+                            confirmLabel: "删除",
+                          });
+                          if (ok) onDeleteConcept(c.id);
+                        }}
+                        className="apple-icon-btn !w-7 !h-7 opacity-0 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100 focus:opacity-100 hover:!text-red-500 shrink-0"
+                        title="删除概念"
+                        aria-label="删除概念"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <p className="text-[13.5px] text-[#3a3a3e] leading-relaxed flex-1">{c.summary}</p>
                 {c.example && (
@@ -197,11 +312,19 @@ export function ConceptsView({
                       </button>
                     ))}
                   </div>
-                  {doc && (
+                  {doc && (onOpenDoc ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenDoc(doc.id)}
+                      className="text-[11px] text-[#0071E3] hover:underline truncate max-w-[220px]"
+                    >
+                      出自《{doc.title}》
+                    </button>
+                  ) : (
                     <span className="text-[11px] text-[#98989f] truncate max-w-[220px]">
                       出自《{doc.title}》
                     </span>
-                  )}
+                  ))}
                 </div>
               </article>
             );
@@ -231,7 +354,9 @@ interface CornellNotesViewProps {
   documents: DocumentItem[];
   cornellNotes: CornellNote[];
   settings: AISettings;
+  initialDocId?: string | null;
   onSaveCornell: (note: CornellNote) => void;
+  onOpenDoc?: (docId: string) => void;
   onOpenSettings?: () => void;
 }
 
@@ -239,12 +364,25 @@ export function CornellNotesView({
   documents,
   cornellNotes,
   settings,
+  initialDocId,
   onSaveCornell,
+  onOpenDoc,
   onOpenSettings,
 }: CornellNotesViewProps) {
-  const [selectedDocId, setSelectedDocId] = useState(documents[0]?.id || "");
+  const [selectedDocId, setSelectedDocId] = useState(
+    () => (initialDocId && documents.some((d) => d.id === initialDocId) ? initialDocId : documents[0]?.id || "")
+  );
+
+  useEffect(() => {
+    if (initialDocId && documents.some((d) => d.id === initialDocId)) {
+      setSelectedDocId(initialDocId);
+    }
+  }, [initialDocId, documents]);
   const [hideAnswers, setHideAnswers] = useState(false);
   const [revealedKeys, setRevealedKeys] = useState<Set<number>>(new Set());
+  const [addingCue, setAddingCue] = useState(false);
+  const [cueQuestion, setCueQuestion] = useState("");
+  const [cueAnswer, setCueAnswer] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [needsAI, setNeedsAI] = useState(false);
@@ -259,6 +397,48 @@ export function CornellNotesView({
   const [summaryDraft, setSummaryDraft] = useState(serverSummary);
   const [retellingDraft, setRetellingDraft] = useState(serverRetelling);
   const lastSavedRef = useRef({ docId: doc?.id, summary: serverSummary, retelling: serverRetelling });
+  const pendingDraftRef = useRef<{ docId?: string; storedId?: string; cues: CornellNote["cues"]; summary: string; retelling: string }>({
+    docId: doc?.id,
+    storedId: storedNote?.id,
+    cues: storedNote?.cues || [],
+    summary: serverSummary,
+    retelling: serverRetelling,
+  });
+  pendingDraftRef.current = {
+    docId: doc?.id,
+    storedId: storedNote?.id,
+    cues: storedNote?.cues || [],
+    summary: summaryDraft,
+    retelling: retellingDraft,
+  };
+
+  const flushPendingDraft = () => {
+    const p = pendingDraftRef.current;
+    if (!p.docId) return;
+    if (
+      p.docId === lastSavedRef.current.docId &&
+      p.summary === lastSavedRef.current.summary &&
+      p.retelling === lastSavedRef.current.retelling
+    ) {
+      return;
+    }
+    lastSavedRef.current = { docId: p.docId, summary: p.summary, retelling: p.retelling };
+    onSaveCornell({
+      id: p.storedId || `cn-${p.docId}`,
+      documentId: p.docId,
+      cues: p.cues,
+      summary: p.summary,
+      retelling: p.retelling,
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  useEffect(() => {
+    return () => {
+      flushPendingDraft();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!doc) return;
@@ -323,6 +503,12 @@ export function CornellNotesView({
       };
       onSaveCornell(toSave);
     }
+    const fallbackSummary =
+      summaryDraft.trim() ||
+      doc.summary?.trim() ||
+      doc.paragraphs.slice(0, 2).join(" ").trim() ||
+      doc.meta?.chapters?.slice(0, 8).map((c) => c.title).join(" / ") ||
+      doc.title;
     try {
       const res = await fetch("/api/ai", {
         method: "POST",
@@ -330,7 +516,7 @@ export function CornellNotesView({
         body: JSON.stringify({
           action: "retell-feedback",
           docTitle: doc.title,
-          docSummary: summaryDraft || doc.paragraphs.slice(0, 2).join(" "),
+          docSummary: fallbackSummary,
           retelling: retellingDraft,
           settings,
         }),
@@ -375,7 +561,10 @@ export function CornellNotesView({
           <div className="flex flex-wrap items-center gap-2.5">
             <select
               value={doc.id}
-              onChange={(e) => setSelectedDocId(e.target.value)}
+              onChange={(e) => {
+                flushPendingDraft();
+                setSelectedDocId(e.target.value);
+              }}
               className="apple-input !w-auto max-w-[260px] !rounded-full"
             >
               {documents.map((d) => (
@@ -384,6 +573,40 @@ export function CornellNotesView({
                 </option>
               ))}
             </select>
+            {onOpenDoc && (
+              <button
+                type="button"
+                onClick={() => {
+                  flushPendingDraft();
+                  onOpenDoc(doc.id);
+                }}
+                className="apple-btn !text-[#0071E3]"
+                title="返回阅读这篇文章"
+              >
+                原文 <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                downloadTextFile(
+                  buildObsidianFilename(`${doc.title}-康奈尔笔记`),
+                  exportCornellNoteToMarkdown(
+                    {
+                      cues: storedNote?.cues || [],
+                      summary: summaryDraft,
+                      retelling: retellingDraft,
+                      updatedAt: storedNote?.updatedAt || new Date().toISOString(),
+                    },
+                    doc
+                  )
+                );
+              }}
+              className="apple-btn"
+              title="导出当前文章的康奈尔笔记为 Obsidian Markdown"
+            >
+              <Download className="w-3.5 h-3.5" /> 导出笔记
+            </button>
             {(storedNote?.cues.length || 0) > 0 && (
               <button
                 onClick={() => {
@@ -404,13 +627,82 @@ export function CornellNotesView({
         </div>
 
         <section className="apple-surface overflow-hidden">
-          <div className="grid grid-cols-1 md:grid-cols-3 bg-[#F5F5F7] border-b border-black/[0.06] text-[12px] font-medium text-[#6e6e73]">
+          <div className="grid grid-cols-1 md:grid-cols-3 bg-[#F5F5F7] border-b border-black/[0.06] text-[12px] font-medium text-[#6e6e73] items-center">
             <div className="px-4 py-2.5 md:border-r border-black/[0.06]">问题与线索</div>
-            <div className="px-4 py-2.5 md:col-span-2 hidden md:block">答案要点</div>
+            <div className="px-4 py-2.5 md:col-span-2 flex items-center justify-between gap-2">
+              <span className="hidden md:inline">答案要点</span>
+              <button
+                type="button"
+                onClick={() => setAddingCue((v) => !v)}
+                className="inline-flex items-center gap-1 text-[11.5px] text-[#0071E3] hover:underline font-medium ml-auto cursor-pointer"
+              >
+                <Plus className="w-3 h-3" /> {addingCue ? "收起" : "添加线索"}
+              </button>
+            </div>
           </div>
+          {addingCue && (
+            <div className="p-4 bg-[#FAFBFD] border-b border-black/[0.06] space-y-2.5">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                <input
+                  value={cueQuestion}
+                  onChange={(e) => setCueQuestion(e.target.value)}
+                  placeholder="问题或关键词线索…"
+                  className="apple-input !bg-white !text-[13px]"
+                />
+                <input
+                  value={cueAnswer}
+                  onChange={(e) => setCueAnswer(e.target.value)}
+                  placeholder="对应的核心答案要点…"
+                  className="apple-input !bg-white !text-[13px] md:col-span-2"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddingCue(false);
+                    setCueQuestion("");
+                    setCueAnswer("");
+                  }}
+                  className="apple-btn !py-1 !px-3 !text-[12px]"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  disabled={!cueQuestion.trim() || !cueAnswer.trim()}
+                  onClick={() => {
+                    const nextCues = [
+                      ...(storedNote?.cues || []),
+                      { question: cueQuestion.trim(), answer: cueAnswer.trim() },
+                    ];
+                    lastSavedRef.current = {
+                      docId: doc.id,
+                      summary: summaryDraft,
+                      retelling: retellingDraft,
+                    };
+                    onSaveCornell({
+                      id: storedNote?.id || `cn-${doc.id}`,
+                      documentId: doc.id,
+                      cues: nextCues,
+                      summary: summaryDraft,
+                      retelling: retellingDraft,
+                      updatedAt: new Date().toISOString(),
+                    });
+                    setCueQuestion("");
+                    setCueAnswer("");
+                    setAddingCue(false);
+                  }}
+                  className="apple-btn-primary !py-1 !px-3 !text-[12px]"
+                >
+                  保存线索
+                </button>
+              </div>
+            </div>
+          )}
           {!storedNote || storedNote.cues.length === 0 ? (
             <div className="p-8 text-center text-[13px] text-[#86868b]">
-              暂无问答线索。可以在伴读中生成笔记，或先在下方写下总结与复述。
+              暂无问答线索。可点右上角「添加线索」手动记录自测题，或在伴读中自动提炼。
             </div>
           ) : (
             <div className="divide-y divide-black/[0.06]">
@@ -419,24 +711,50 @@ export function CornellNotesView({
                 return (
                   <div
                     key={idx}
-                    className="grid grid-cols-1 md:grid-cols-3 text-[13.5px]"
+                    className="grid grid-cols-1 md:grid-cols-3 text-[13.5px] group"
                   >
                     <div className="px-4 py-3.5 md:border-r border-black/[0.06] font-medium text-[#1d1d1f]">
                       {c.question}
                     </div>
-                    <div className="px-4 py-3.5 md:col-span-2 text-[#3a3a3e] leading-relaxed">
-                      {hidden ? (
-                        <button
-                          onClick={() =>
-                            setRevealedKeys((prev) => new Set(prev).add(idx))
-                          }
-                          className="w-full text-left rounded-lg bg-[#F2F2F5] hover:bg-[#E8E8ED] transition-colors px-3 py-2 text-[12px] text-[#6e6e73]"
-                        >
-                          点击显示答案
-                        </button>
-                      ) : (
-                        c.answer
-                      )}
+                    <div className="px-4 py-3.5 md:col-span-2 text-[#3a3a3e] leading-relaxed flex items-start justify-between gap-2">
+                      <div className="flex-1 min-w-0">
+                        {hidden ? (
+                          <button
+                            onClick={() =>
+                              setRevealedKeys((prev) => new Set(prev).add(idx))
+                            }
+                            className="w-full text-left rounded-lg bg-[#F2F2F5] hover:bg-[#E8E8ED] transition-colors px-3 py-2 text-[12px] text-[#6e6e73]"
+                          >
+                            点击显示答案
+                          </button>
+                        ) : (
+                          c.answer
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextCues = storedNote.cues.filter((_, i) => i !== idx);
+                          lastSavedRef.current = {
+                            docId: doc.id,
+                            summary: summaryDraft,
+                            retelling: retellingDraft,
+                          };
+                          onSaveCornell({
+                            id: storedNote.id,
+                            documentId: doc.id,
+                            cues: nextCues,
+                            summary: summaryDraft,
+                            retelling: retellingDraft,
+                            updatedAt: new Date().toISOString(),
+                          });
+                        }}
+                        className="apple-icon-btn !w-6 !h-6 opacity-0 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100 focus:opacity-100 hover:!text-red-500 shrink-0"
+                        title="删除线索"
+                        aria-label="删除线索"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
                     </div>
                   </div>
                 );

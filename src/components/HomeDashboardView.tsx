@@ -18,6 +18,10 @@ import {
   Award,
   ArrowUpRight,
   Zap,
+  Search,
+  RefreshCw,
+  Quote,
+  Lightbulb,
 } from "lucide-react";
 import {
   computeReaderStats,
@@ -28,6 +32,7 @@ import {
   type RadarAttribute,
   type VocabProfileResponse,
 } from "@/lib/reader-stats";
+import { pickDailyResurfaceItems } from "@/lib/knowledge-links";
 import type { NavTab } from "./Sidebar";
 import type { KnowledgeState } from "@/lib/types";
 
@@ -46,6 +51,15 @@ interface HomeDashboardViewProps {
     shortLabel: string;
     words: string[];
   }) => void;
+  onJumpToSource?: (
+    docId: string,
+    paragraphIndex: number,
+    highlightId: string,
+    selectedText: string
+  ) => void;
+  onOpenGlobalSearch?: () => void;
+  onOpenAskLibrary?: () => void;
+  onOpenConcept?: (title: string) => void;
 }
 
 let cachedVocabProfileEntry: {
@@ -231,8 +245,18 @@ export function HomeDashboardView({
   onQuickImport,
   onOpenCategory,
   onOpenExamBand,
+  onJumpToSource,
+  onOpenGlobalSearch,
+  onOpenAskLibrary,
+  onOpenConcept,
 }: HomeDashboardViewProps) {
   const stats = useMemo(() => computeReaderStats(state), [state]);
+  const [resurfaceSeed, setResurfaceSeed] = useState(0);
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const resurfaceItems = useMemo(
+    () => pickDailyResurfaceItems(state, todayKey, resurfaceSeed, 3),
+    [state, todayKey, resurfaceSeed]
+  );
   const profileInput = useMemo(() => extractVocabProfileInput(state), [state]);
   const profileFingerprint = useMemo(
     () =>
@@ -440,6 +464,31 @@ export function HomeDashboardView({
                   {stats.totalDocs}
                 </span>
               </button>
+              {onOpenGlobalSearch && (
+                <button
+                  type="button"
+                  onClick={onOpenGlobalSearch}
+                  className="apple-btn !py-2.5 !px-3.5"
+                  title="全局搜索文章、生词、句子与笔记 (⌘K)"
+                >
+                  <Search className="w-4 h-4 text-[#6e6e73]" />
+                  <span>搜索</span>
+                  <kbd className="text-[10.5px] text-[#86868b] font-mono bg-black/[0.04] px-1.5 py-0.5 rounded">
+                    ⌘K
+                  </kbd>
+                </button>
+              )}
+              {onOpenAskLibrary && (
+                <button
+                  type="button"
+                  onClick={onOpenAskLibrary}
+                  className="apple-btn !py-2.5 !px-3.5 !text-[#0071E3] !bg-[#0071E3]/[0.08] hover:!bg-[#0071E3]/[0.14] !border-[#0071E3]/15"
+                  title="跨文章向你的个人知识库提问 (⌘⇧K)"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>问知识库</span>
+                </button>
+              )}
             </div>
           </div>
         </section>
@@ -865,6 +914,123 @@ export function HomeDashboardView({
             )}
           </div>
         </section>
+
+        {/* 3.5 Daily Resurface: Readwise-style Knowledge Echo */}
+        {resurfaceItems.length > 0 && (
+          <section className="apple-surface p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-[15.5px] font-semibold text-[#1d1d1f] tracking-[-0.01em] flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-[#AF52DE]" />
+                  温故知新 · 今日知识回响
+                </h2>
+                <p className="text-[12px] text-[#86868b] mt-0.5">
+                  从你的历史划线与概念卡片中智能重现，让旧知识持续复利
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResurfaceSeed((s) => s + 1)}
+                className="apple-btn !py-1.5 !px-3 !text-[12px]"
+                title="换一批今日重现内容"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                换一批
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+              {resurfaceItems.map((item) => {
+                if (item.kind === "sentence") {
+                  const hl = item.highlight;
+                  const noteText =
+                    hl.userNote?.trim() ||
+                    hl.explainNote?.trim() ||
+                    hl.translation?.trim() ||
+                    hl.grammarNote?.trim() ||
+                    "";
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        if (onJumpToSource) {
+                          onJumpToSource(
+                            hl.documentId,
+                            hl.paragraphIndex,
+                            hl.id,
+                            hl.selectedText
+                          );
+                        } else {
+                          onOpenDoc(hl.documentId);
+                        }
+                      }}
+                      className="text-left rounded-2xl border border-black/[0.06] bg-[#FAFAFC] hover:bg-white hover:border-[#0071E3]/35 hover:shadow-[0_4px_14px_rgba(0,0,0,0.04)] p-4 transition-all flex flex-col justify-between gap-3 group"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#0071E3]/10 text-[#0071E3]">
+                            <Quote className="w-3 h-3" />
+                            金句回响
+                          </span>
+                          <ArrowUpRight className="w-3.5 h-3.5 text-[#86868b] group-hover:text-[#0071E3] transition-colors shrink-0" />
+                        </div>
+                        <p className="text-[13.5px] leading-[1.6] text-[#1d1d1f] font-serif line-clamp-3">
+                          “{hl.selectedText}”
+                        </p>
+                        {noteText && (
+                          <p className="text-[12px] leading-[1.5] text-[#6e6e73] line-clamp-2">
+                            {noteText}
+                          </p>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-[#86868b] truncate pt-2 border-t border-black/[0.05]">
+                        出自《{item.docTitle}》
+                      </div>
+                    </button>
+                  );
+                }
+                const concept = item.concept;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() =>
+                      onOpenConcept ? onOpenConcept(concept.title) : onNavigateTab("concepts")
+                    }
+                    className="text-left rounded-2xl border border-black/[0.06] bg-[#FAFAFC] hover:bg-white hover:border-[#AF52DE]/35 hover:shadow-[0_4px_14px_rgba(0,0,0,0.04)] p-4 transition-all flex flex-col justify-between gap-3 group"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#AF52DE]/10 text-[#AF52DE]">
+                          <Lightbulb className="w-3 h-3" />
+                          概念卡片
+                        </span>
+                        <ArrowUpRight className="w-3.5 h-3.5 text-[#86868b] group-hover:text-[#AF52DE] transition-colors shrink-0" />
+                      </div>
+                      <div className="text-[14px] font-semibold text-[#1d1d1f] line-clamp-1">
+                        {concept.title}
+                        {concept.englishTerm ? (
+                          <span className="ml-1.5 text-[12px] font-normal text-[#6e6e73]">
+                            {concept.englishTerm}
+                          </span>
+                        ) : null}
+                      </div>
+                      {concept.summary && (
+                        <p className="text-[12.5px] leading-[1.55] text-[#6e6e73] line-clamp-3">
+                          {concept.summary}
+                        </p>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-[#86868b] truncate pt-2 border-t border-black/[0.05]">
+                      {item.docTitle ? `关联《${item.docTitle}》` : "前往笔记与概念库"}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* 4. Bottom Row: 12-Week Activity Heatmap + Domain Skill Tree */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">

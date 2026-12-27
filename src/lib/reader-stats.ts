@@ -248,7 +248,7 @@ export function computeReaderStats(state: KnowledgeState): ReaderStats {
   let srsStageSum = 0;
 
   for (const card of state.vocabCards) {
-    if (card.status === "mastered" || card.srsStage >= 4) masteredVocab++;
+    if (card.status === "mastered" || card.srsStage >= 5) masteredVocab++;
     else learningVocab++;
     if (isDueForReview(card.nextReviewAt)) dueReviewCount++;
     totalReviews += card.reviewCount || 0;
@@ -581,7 +581,7 @@ export function extractVocabProfileInput(state: KnowledgeState): {
   for (const c of state.vocabCards) {
     const key = (c.lemma || c.word || "").trim().toLowerCase();
     if (!key || !/^[a-z][a-z'-]*$/.test(key)) continue;
-    if (c.status === "mastered" || c.srsStage >= 4) masteredSet.add(key);
+    if (c.status === "mastered" || c.srsStage >= 5) masteredSet.add(key);
     else learningSet.add(key);
   }
 
@@ -596,11 +596,40 @@ export function extractVocabProfileInput(state: KnowledgeState): {
   const encounteredSet = new Set<string>();
   let totalWordsRead = 0;
   const MAX_ENCOUNTERED = 12000;
+  const deferredReadDocIds = new Set<string>();
+
+  const harvestText = (text: string) => {
+    if (encounteredSet.size >= MAX_ENCOUNTERED) return;
+    const matches = text.match(/[A-Za-z]{3,}/g);
+    if (!matches) return;
+    for (const raw of matches) {
+      const low = raw.toLowerCase();
+      if (!learningSet.has(low) && !recentLookupSet.has(low)) {
+        encounteredSet.add(low);
+        if (encounteredSet.size >= MAX_ENCOUNTERED) break;
+      }
+    }
+  };
 
   for (const doc of state.documents) {
     const prog = state.readingProgress[doc.id];
     const totalParas = doc.paragraphs.length;
-    if (totalParas === 0) continue;
+
+    // Cloud books with bodyDeferred=true still carry meta.wordCount and readingProgress:
+    // count their read words so vocabulary size estimation never zeroes out read books.
+    if (totalParas === 0) {
+      if (doc.bodyDeferred && doc.meta?.wordCount) {
+        const pct =
+          doc.status === "done"
+            ? 100
+            : Math.max(0, Math.min(100, prog?.progressPercent || 0));
+        if (pct > 0) {
+          totalWordsRead += Math.round((doc.meta.wordCount * pct) / 100);
+          deferredReadDocIds.add(doc.id);
+        }
+      }
+      continue;
+    }
 
     let endPara = 0;
     if (doc.status === "done" || (prog && prog.progressPercent >= 98)) {
@@ -623,14 +652,20 @@ export function extractVocabProfileInput(state: KnowledgeState): {
       const matches = p.match(/[A-Za-z]{3,}/g);
       if (!matches) continue;
       totalWordsRead += matches.length;
-      if (encounteredSet.size < MAX_ENCOUNTERED) {
-        for (const raw of matches) {
-          const low = raw.toLowerCase();
-          if (!learningSet.has(low) && !recentLookupSet.has(low)) {
-            encounteredSet.add(low);
-            if (encounteredSet.size >= MAX_ENCOUNTERED) break;
-          }
-        }
+      harvestText(p);
+    }
+  }
+
+  // Harvest encountered words from saved context sentences inside deferred cloud books
+  if (deferredReadDocIds.size > 0 && encounteredSet.size < MAX_ENCOUNTERED) {
+    for (const h of state.highlights) {
+      if (deferredReadDocIds.has(h.documentId) && h.contextSentence) {
+        harvestText(h.contextSentence);
+      }
+    }
+    for (const l of state.lookupHistory) {
+      if (deferredReadDocIds.has(l.documentId) && l.contextSentence) {
+        harvestText(l.contextSentence);
       }
     }
   }
@@ -640,5 +675,64 @@ export function extractVocabProfileInput(state: KnowledgeState): {
     learningWords: Array.from(learningSet),
     encounteredWords: Array.from(encounteredSet),
     totalWordsRead,
+  };
+}
+
+export interface ReadingMetrics {
+  wordCount: number;
+  estimatedMinutes: number;
+  avgSentenceWords: number;
+  difficultyLabel: "轻松" | "标准" | "进阶" | "学术";
+}
+
+/**
+ * Computes intensive English reading time (~160 wpm) and sentence-complexity
+ * difficulty tier from loaded paragraphs (falling back to wordCountHint for deferred books).
+ */
+export function estimateReadingMetrics(
+  paragraphs: string[],
+  wordCountHint?: number
+): ReadingMetrics {
+  let words = 0;
+  let sentences = 0;
+  let longWords = 0;
+
+  for (let i = 0; i < paragraphs.length && i < 200; i++) {
+    const p = paragraphs[i];
+    if (!p || p.startsWith("[图片]") || p.startsWith("[代码块]")) continue;
+    const tokens = p.match(/[A-Za-z][A-Za-z'-]*/g);
+    if (!tokens || tokens.length === 0) continue;
+    words += tokens.length;
+    for (const t of tokens) {
+      if (t.length >= 8) longWords += 1;
+    }
+    const punct = p.match(/[.!?]+(?:\s|$|["'”’)])/g);
+    sentences += Math.max(1, punct ? punct.length : 1);
+  }
+
+  const effectiveWords =
+    paragraphs.length > 200 && wordCountHint && wordCountHint > words
+      ? wordCountHint
+      : words || wordCountHint || 0;
+  const estimatedMinutes = Math.max(1, Math.round(effectiveWords / 160));
+  const avgSentenceWords = sentences > 0 ? Math.round(words / sentences) : 0;
+  const longRatio = words > 0 ? longWords / words : 0;
+
+  let difficultyLabel: ReadingMetrics["difficultyLabel"] = "标准";
+  if (words === 0) {
+    difficultyLabel = "标准";
+  } else if (avgSentenceWords >= 24 || longRatio >= 0.2) {
+    difficultyLabel = "学术";
+  } else if (avgSentenceWords >= 18 || longRatio >= 0.14) {
+    difficultyLabel = "进阶";
+  } else if (avgSentenceWords <= 12 && longRatio < 0.1) {
+    difficultyLabel = "轻松";
+  }
+
+  return {
+    wordCount: effectiveWords,
+    estimatedMinutes,
+    avgSentenceWords,
+    difficultyLabel,
   };
 }

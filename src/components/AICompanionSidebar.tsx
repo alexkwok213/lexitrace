@@ -30,6 +30,7 @@ import {
   type ReadingSkill,
   type SkillCategory,
 } from "@/lib/reading-skills";
+import { buildViewportAwareDocContext } from "@/lib/ai-context";
 import type {
   AIProviderProfile,
   AIProfilesStore,
@@ -37,6 +38,7 @@ import type {
   ChatMessage,
   CustomReadingSkill,
   DocumentItem,
+  HighlightItem,
 } from "@/lib/types";
 import {
   AI_PROFILES_CHANGED_EVENT,
@@ -46,6 +48,8 @@ import {
 
 interface AICompanionSidebarProps {
   activeDoc: DocumentItem;
+  focusParagraphIndex?: number;
+  highlights?: HighlightItem[];
   chatMessages: ChatMessage[];
   settings: AISettings;
   customSkills: CustomReadingSkill[];
@@ -114,6 +118,8 @@ const STARTER_QUESTIONS = [
 
 export function AICompanionSidebar({
   activeDoc,
+  focusParagraphIndex,
+  highlights,
   chatMessages,
   settings,
   customSkills,
@@ -298,7 +304,12 @@ export function AICompanionSidebar({
         signal: controller.signal,
         body: JSON.stringify({
           docTitle: activeDoc.title,
-          docContent: activeDoc.paragraphs.join("\n\n"),
+          docContent: buildViewportAwareDocContext({
+            doc: activeDoc,
+            focusParagraphIndex,
+            highlights,
+            maxChars: 9500,
+          }),
           messages: historyToSend,
           quote,
           settings,
@@ -472,7 +483,12 @@ export function AICompanionSidebar({
         body: JSON.stringify({
           action: "summarize",
           docTitle: activeDoc.title,
-          docContent: activeDoc.paragraphs.join("\n\n"),
+          docContent: buildViewportAwareDocContext({
+            doc: activeDoc,
+            focusParagraphIndex,
+            highlights,
+            maxChars: 5800,
+          }),
           messages: chatMessages,
           settings,
         }),

@@ -10,6 +10,8 @@ export interface SyncDeletionsInput {
   vocabCardIds?: string[];
   conceptIds?: string[];
   lookupIds?: string[];
+  customSkillIds?: string[];
+  clearedChatDocIds?: string[];
 }
 
 export interface DocRowLike {
@@ -94,6 +96,7 @@ export function planSafeDocumentMerge(opts: {
   for (const id of cleanIdList(deletions.vocabCardIds)) pushTombstone("vocab_card", id);
   for (const id of cleanIdList(deletions.conceptIds)) pushTombstone("concept", id);
   for (const id of cleanIdList(deletions.lookupIds)) pushTombstone("lookup", id);
+  for (const id of cleanIdList(deletions.customSkillIds)) pushTombstone("custom_skill", id);
 
   const docRowsToUpsert: DocRowLike[] = [];
   const clearedDocTombstoneIds: string[] = [];
@@ -171,6 +174,8 @@ export interface PendingDeletionSets {
   vocabIds: Set<string>;
   conceptIds: Set<string>;
   lookupIds: Set<string>;
+  customSkillIds: Set<string>;
+  clearedChatDocIds: Set<string>;
 }
 
 export function createEmptyPendingDeletions(): PendingDeletionSets {
@@ -180,6 +185,8 @@ export function createEmptyPendingDeletions(): PendingDeletionSets {
     vocabIds: new Set(),
     conceptIds: new Set(),
     lookupIds: new Set(),
+    customSkillIds: new Set(),
+    clearedChatDocIds: new Set(),
   };
 }
 
@@ -194,6 +201,8 @@ export function parsePendingDeletionRecord(raw: string | null): PendingDeletionS
       vocabIds: new Set(cleanIdList(obj.vocabIds)),
       conceptIds: new Set(cleanIdList(obj.conceptIds)),
       lookupIds: new Set(cleanIdList(obj.lookupIds)),
+      customSkillIds: new Set(cleanIdList(obj.customSkillIds)),
+      clearedChatDocIds: new Set(cleanIdList(obj.clearedChatDocIds)),
     };
   } catch {
     return null;
@@ -208,13 +217,17 @@ export function serializePendingDeletionSets(sets: PendingDeletionSets): string 
     vocabIds: Array.from(sets.vocabIds),
     conceptIds: Array.from(sets.conceptIds),
     lookupIds: Array.from(sets.lookupIds),
+    customSkillIds: Array.from(sets.customSkillIds),
+    clearedChatDocIds: Array.from(sets.clearedChatDocIds),
   };
   if (
     payload.docIds.length === 0 &&
     payload.highlightIds.length === 0 &&
     payload.vocabIds.length === 0 &&
     payload.conceptIds.length === 0 &&
-    payload.lookupIds.length === 0
+    payload.lookupIds.length === 0 &&
+    payload.customSkillIds.length === 0 &&
+    payload.clearedChatDocIds.length === 0
   ) {
     return null;
   }
@@ -227,6 +240,8 @@ export function mergePendingDeletionSets(target: PendingDeletionSets, source: Pe
   for (const id of source.vocabIds) target.vocabIds.add(id);
   for (const id of source.conceptIds) target.conceptIds.add(id);
   for (const id of source.lookupIds) target.lookupIds.add(id);
+  for (const id of source.customSkillIds) target.customSkillIds.add(id);
+  for (const id of source.clearedChatDocIds) target.clearedChatDocIds.add(id);
 }
 
 export interface SentDeletionPayload {
@@ -235,6 +250,8 @@ export interface SentDeletionPayload {
   vocabCardIds: string[];
   conceptIds: string[];
   lookupIds: string[];
+  customSkillIds: string[];
+  clearedChatDocIds: string[];
 }
 
 export function snapshotDeletionPayload(sets: PendingDeletionSets): SentDeletionPayload {
@@ -244,6 +261,8 @@ export function snapshotDeletionPayload(sets: PendingDeletionSets): SentDeletion
     vocabCardIds: Array.from(sets.vocabIds),
     conceptIds: Array.from(sets.conceptIds),
     lookupIds: Array.from(sets.lookupIds),
+    customSkillIds: Array.from(sets.customSkillIds),
+    clearedChatDocIds: Array.from(sets.clearedChatDocIds),
   };
 }
 
@@ -253,4 +272,6 @@ export function removeSentDeletions(sets: PendingDeletionSets, sent: SentDeletio
   for (const id of sent.vocabCardIds) sets.vocabIds.delete(id);
   for (const id of sent.conceptIds) sets.conceptIds.delete(id);
   for (const id of sent.lookupIds) sets.lookupIds.delete(id);
+  for (const id of sent.customSkillIds) sets.customSkillIds.delete(id);
+  for (const id of sent.clearedChatDocIds) sets.clearedChatDocIds.delete(id);
 }
