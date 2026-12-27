@@ -20,10 +20,22 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.13.3";
+export const APP_VERSION = "1.13.4";
 export const APP_RELEASE_DATE = "2026-12-27";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.13.4",
+    date: "2026-12-27",
+    dateLabel: "2026年12月27日",
+    summary: "双语书籍侧栏目录自动去重，不再重复列出紧跟英文标题的中文译名。",
+    sections: [{
+      category: "阅读目录",
+      items: [
+        { title: "双语书左侧目录自动折叠紧跟英文标题的中文译名行，正文双语排版保持不变，目录清爽精简一倍。" },
+      ],
+    }],
+  },
   {
     version: "1.13.3",
     date: "2026-12-27",

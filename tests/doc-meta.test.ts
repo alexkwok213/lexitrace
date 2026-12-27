@@ -250,3 +250,43 @@ test("detectTocOutline detects unnumbered ebook-style printed TOC pages by match
     { title: "3. The Lauriston Garden Mystery", pageNumber: 4 },
   ]);
 });
+
+test("extractDocToc collapses adjacent Chinese translation headings immediately following English headings", () => {
+  const toc = extractDocToc({
+    title: "The Complete Sherlock Holmes",
+    paragraphs: [
+      "# 1. A Study in Scarlet",
+      "## 猩红的研究",
+      "### Part I Being a reprint from the reminiscences of JOHN H. WATSON, M.D.",
+      "### 第一部分是约翰·H回忆录的重印本。",
+      "### Mr. Sherlock Holmes",
+      "### 福尔摩斯先生",
+      "IN the year 1878 I took my degree of Doctor of Medicine.",
+      "# 2. The Science of Deduction",
+      "## 演绎科学",
+      "Sherlock Holmes was not a difficult man to live with.",
+    ],
+    meta: {
+      contentType: "book",
+      chapters: [
+        { title: "1. A Study in Scarlet", level: 1, paragraphIndex: 0, pageStart: 1 },
+        { title: "猩红的研究", level: 2, paragraphIndex: 1 },
+        { title: "Part I Being a reprint from the reminiscences of JOHN H. WATSON, M.D.", level: 2, paragraphIndex: 2 },
+        { title: "第一部分是约翰·H回忆录的重印本。", level: 2, paragraphIndex: 3 },
+        { title: "Mr. Sherlock Holmes", level: 2, paragraphIndex: 4 },
+        { title: "福尔摩斯先生", level: 2, paragraphIndex: 5 },
+        { title: "2. The Science of Deduction", level: 1, paragraphIndex: 7, pageStart: 12 },
+        { title: "演绎科学", level: 2, paragraphIndex: 8 },
+      ],
+    },
+  });
+  assert.deepEqual(
+    toc.map((t) => t.title),
+    [
+      "1. A Study in Scarlet",
+      "Part I Being a reprint from the reminiscences of JOHN H. WATSON, M.D.",
+      "Mr. Sherlock Holmes",
+      "2. The Science of Deduction",
+    ]
+  );
+});

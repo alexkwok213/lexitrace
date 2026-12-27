@@ -543,6 +543,40 @@ function recoverRealTocFromSyntheticChunks(
   return deduped.length >= 2 ? deduped : null;
 }
 
+function isPredominantlyLatin(title: string): boolean {
+  const latin = (title.match(/[A-Za-z]/g) || []).length;
+  const cjk = (title.match(/[\u4e00-\u9fff]/g) || []).length;
+  return latin >= 3 && latin >= cjk * 2;
+}
+
+function isPredominantlyCjk(title: string): boolean {
+  const latin = (title.match(/[A-Za-z]/g) || []).length;
+  const cjk = (title.match(/[\u4e00-\u9fff]/g) || []).length;
+  return cjk >= 2 && cjk >= latin * 2;
+}
+
+/**
+ * In bilingual books, every English chapter heading is often immediately followed by its
+ * Chinese translation heading. Keep only the English heading in the sidebar TOC so the
+ * TOC stays concise and matches the original English outline (body text stays untouched).
+ */
+function collapseAdjacentBilingualTocPairs(items: TocItem[], paras: string[]): TocItem[] {
+  const out: TocItem[] = [];
+  for (const item of items) {
+    const prev = out[out.length - 1];
+    if (prev && isPredominantlyLatin(prev.title) && isPredominantlyCjk(item.title)) {
+      const gap = item.paragraphIndex - prev.paragraphIndex;
+      if (gap === 1) continue;
+      if (gap === 2) {
+        const between = (paras[prev.paragraphIndex + 1] || "").trim();
+        if (!between || between.startsWith("[图片]")) continue;
+      }
+    }
+    out.push(item);
+  }
+  return out;
+}
+
 export function extractDocToc(
   doc: Pick<DocumentItem, "title" | "paragraphs" | "meta">
 ): TocItem[] {
@@ -561,8 +595,9 @@ export function extractDocToc(
       }));
     if (valid.length >= 2) {
       const recovered = recoverRealTocFromSyntheticChunks(paras, valid, sanitized.pdfPages);
-      if (recovered) return recovered;
-      return valid;
+      const base = recovered || valid;
+      const collapsed = collapseAdjacentBilingualTocPairs(base, paras);
+      return collapsed.length >= 2 ? collapsed : base;
     }
   }
 
@@ -577,7 +612,8 @@ export function extractDocToc(
     if (i < 3 && lv === 1 && docTitleKey && title.toLowerCase() === docTitleKey) continue;
     items.push({ title, paragraphIndex: i, level: lv });
   }
-  return items.length >= 2 ? items : [];
+  const collapsed = collapseAdjacentBilingualTocPairs(items, paras);
+  return collapsed.length >= 2 ? collapsed : [];
 }
 
 export interface BookChapterInput {
