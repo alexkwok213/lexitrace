@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   BookOpen,
@@ -122,11 +122,59 @@ export function Sidebar({
   const displayUsername = userUsername || shortEmail || "已登录";
   const avatarChar = (Array.from(displayUsername)[0] || "U").toUpperCase();
 
+  const defaultDesktopWidth = headerTabs ? 244 : 216;
+  const [customWidth, setCustomWidth] = useState<number | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const draggingRef = useRef(false);
+  const widthRef = useRef<number>(defaultDesktopWidth);
+
+  useEffect(() => {
+    try {
+      const saved = Number(window.localStorage.getItem("lexitrace.leftSidebarWidth"));
+      if (Number.isFinite(saved) && saved >= 208 && saved <= 400) {
+        setCustomWidth(saved);
+        widthRef.current = saved;
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    const onMouseMove = (e: MouseEvent) => {
+      if (!draggingRef.current) return;
+      const next = Math.min(400, Math.max(208, Math.round(e.clientX)));
+      widthRef.current = next;
+      setCustomWidth(next);
+    };
+    const onMouseUp = () => {
+      if (!draggingRef.current) return;
+      draggingRef.current = false;
+      setIsDragging(false);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      try {
+        window.localStorage.setItem("lexitrace.leftSidebarWidth", String(widthRef.current));
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+    return () => {
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+    };
+  }, []);
+
   const panel = (
     <aside
-      className={`flex flex-col h-full ${
+      style={!mobileOpen && customWidth ? { width: `${customWidth}px` } : undefined}
+      className={`relative flex flex-col h-full ${
         mobileOpen
           ? "w-[248px]"
+          : customWidth
+          ? ""
           : headerTabs
           ? "w-[236px] xl:w-[252px]"
           : "w-[208px] xl:w-[224px]"
@@ -134,6 +182,36 @@ export function Sidebar({
         mobileOpen ? "shadow-2xl" : "sticky top-0 h-screen shrink-0"
       }`}
     >
+      {/* Right-edge drag-to-resize handle on desktop (matches right AICompanionSidebar) */}
+      {!mobileOpen && (
+        <div
+          onMouseDown={(e) => {
+            e.preventDefault();
+            window.getSelection()?.removeAllRanges();
+            draggingRef.current = true;
+            setIsDragging(true);
+            document.body.style.cursor = "col-resize";
+            document.body.style.userSelect = "none";
+          }}
+          onDoubleClick={() => {
+            setCustomWidth(null);
+            widthRef.current = defaultDesktopWidth;
+            try {
+              window.localStorage.removeItem("lexitrace.leftSidebarWidth");
+            } catch {
+              // ignore
+            }
+          }}
+          title="拖动调整宽度（双击恢复默认）"
+          className="hidden lg:flex w-2.5 -right-1.5 cursor-col-resize absolute top-0 bottom-0 z-30 group items-center justify-center select-none"
+        >
+          <div
+            className={`w-[2px] h-full transition-colors ${
+              isDragging ? "bg-[#0071E3]" : "bg-transparent group-hover:bg-[#0071E3]/40"
+            }`}
+          />
+        </div>
+      )}
       {/* Brand / Unified Reader Header */}
       <div
         className={`h-[52px] shrink-0 flex items-center justify-between ${

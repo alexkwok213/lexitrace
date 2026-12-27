@@ -49,10 +49,10 @@ export function PdfOriginal({ doc, sourceKey, startPage, startIndex, highlights,
       lib.GlobalWorkerOptions.workerSrc ||= "/pdf.worker.min.mjs";
       const data = await file.arrayBuffer();
       if (cancelled) return;
-      task = lib.getDocument({ data, useSystemFonts: false });
+      task = lib.getDocument({ data: new Uint8Array(data), useSystemFonts: false });
       const opened = await task.promise;
       if (cancelled) return;
-      let target = Math.min(startPage, opened.numPages);
+      let target = Math.max(1, Math.min(startPage || 1, opened.numPages));
       // Older imports only saved a chapter range. Locate the current passage inside that range.
       if (!doc.meta?.pdfPages && startIndex > 0) {
         const key = (s: string) => s.normalize("NFKC").replace(/\s/g, "");
@@ -78,7 +78,21 @@ export function PdfOriginal({ doc, sourceKey, startPage, startIndex, highlights,
       setMessage("");
       if (replacement) await pdfSource(sourceKey, replacement).catch(() => notice("本机没有保存原文件，关闭后需重新关联"));
     }
-    load().catch(() => { if (!cancelled) setMessage("无法打开原版，请选择可读取的未加密 PDF。"); });
+    load().catch((err: unknown) => {
+      if (cancelled) return;
+      console.warn("[PdfOriginal] load failed:", err);
+      const name = err && typeof err === "object" && "name" in err ? String((err as { name?: unknown }).name) : "";
+      const msg = err instanceof Error ? err.message : String(err || "");
+      if (name === "PasswordException" || /password/i.test(msg)) {
+        setMessage("该 PDF 已加密，请先解除密码保护后再关联。");
+      } else if (name === "NotReadableError" || /could not be read|permission/i.test(msg)) {
+        setMessage("本机缓存的原 PDF 文件已失效，请重新点击下方按钮关联原 PDF。");
+      } else if (/worker|fetch|network|loading chunk/i.test(msg)) {
+        setMessage("PDF 渲染组件加载失败，请刷新页面后重试。");
+      } else {
+        setMessage("无法打开原版 PDF，请重新关联可读取的未加密 PDF 或刷新重试。");
+      }
+    });
     return () => { cancelled = true; void task?.destroy(); };
   }, [replacement, sourceKey]);
 

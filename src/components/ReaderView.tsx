@@ -2627,7 +2627,7 @@ export function ReaderView({
               </div>
               <p className={`text-[11.5px] leading-relaxed ${surface.muted}`}>
                 {ordered.length === 0
-                  ? "选中正文任意文字或短语，在浮窗顶部点画笔图标即可标色或写批注。"
+                  ? "选中正文任意词句，在右侧「词句」面板顶部即可划线标色或写批注。"
                   : "换个筛选条件或清空搜索词试试。"}
               </p>
             </div>
@@ -3005,7 +3005,7 @@ export function ReaderView({
                   ))}
                 </select>
                 <button title="版本历史" aria-label="版本历史" onClick={() => setAction({ mode: "history" })}
-                  className={`shrink-0 inline-flex items-center gap-1 px-2 h-8 rounded-lg text-xs hover:bg-black/5 ${ts.muted}`}>
+                  className={`shrink-0 inline-flex items-center gap-1 px-2 h-8 rounded-lg text-xs hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${ts.muted}`}>
                   <History size={16}/><span className="@[600px]:hidden">版本历史</span>
                 </button>
                 {tocItems.length >= 2 && (
@@ -3014,7 +3014,9 @@ export function ReaderView({
                     aria-label="章节目录"
                     aria-pressed={(!leftSidebarCollapsed && leftPanelTab === "toc") || (mobileTocOpen && mobileLeftTab === "toc")}
                     title="章节目录"
-                    className={`h-8 px-2 rounded-lg inline-flex items-center gap-1 text-[12px] font-medium shrink-0 transition-colors ${ts.muted} hover:bg-black/[0.05] ${
+                    className={`h-8 px-2 rounded-lg items-center gap-1 text-[12px] font-medium shrink-0 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${ts.muted} hover:bg-black/[0.05] ${
+                      renderUnifiedLeftSidebar && !leftSidebarCollapsed ? "inline-flex lg:hidden" : "inline-flex"
+                    } ${
                       !leftSidebarCollapsed && leftPanelTab === "toc"
                         ? "lg:!bg-[#0071E3]/10 lg:!text-[#0071E3]"
                         : ""
@@ -3033,7 +3035,9 @@ export function ReaderView({
                   aria-label="划线与批注列表"
                   aria-pressed={(!leftSidebarCollapsed && leftPanelTab === "marks") || (mobileTocOpen && mobileLeftTab === "marks")}
                   title="划线与批注"
-                  className={`h-8 px-2 rounded-lg inline-flex items-center gap-1 text-[12px] font-medium shrink-0 transition-colors ${ts.muted} hover:bg-black/[0.05] ${
+                  className={`h-8 px-2 rounded-lg items-center gap-1 text-[12px] font-medium shrink-0 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${ts.muted} hover:bg-black/[0.05] ${
+                    renderUnifiedLeftSidebar && !leftSidebarCollapsed ? "inline-flex lg:hidden" : "inline-flex"
+                  } ${
                     !leftSidebarCollapsed && leftPanelTab === "marks"
                       ? "lg:!bg-[#0071E3]/10 lg:!text-[#0071E3]"
                       : ""
@@ -4020,8 +4024,41 @@ export function ReaderView({
               </div>
             )}
 
-            {/* End-of-article completion */}
+            {/* Bottom Pagination (intermediate pages of long books) OR End-of-article completion */}
+            {paged && page < starts.length - 1 ? (
+              <div className={`mt-12 pt-6 border-t ${ts.border} flex items-center justify-between gap-3 text-[13px] tabular-nums`}>
+                <button
+                  type="button"
+                  disabled={page === 0}
+                  onClick={() => turnPage(page - 1)}
+                  className={`px-3.5 py-2 rounded-xl border ${ts.border} ${ts.title} hover:bg-black/[0.04] disabled:opacity-35 transition-colors`}
+                >
+                  上一页
+                </button>
+                <span className={`text-[12px] ${ts.muted}`}>
+                  第 {page + 1} / {starts.length} 页
+                </span>
+                <button
+                  type="button"
+                  onClick={() => turnPage(page + 1)}
+                  className="apple-btn-primary !px-4 !py-2 !text-[13px]"
+                >
+                  下一页
+                </button>
+              </div>
+            ) : (
             <div className={`mt-14 pt-8 border-t ${ts.border} text-center space-y-4`}>
+              {paged && page > 0 && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => turnPage(page - 1)}
+                    className={`px-3.5 py-1.5 rounded-xl border ${ts.border} text-[12.5px] ${ts.muted} hover:bg-black/[0.04] transition-colors`}
+                  >
+                    返回上一页（第 {page} / {starts.length} 页）
+                  </button>
+                </div>
+              )}
               <div className={`text-[12px] ${ts.muted} flex flex-wrap items-center justify-center gap-2`}>
                 {readSeconds >= 15 && (
                   <>
@@ -4074,6 +4111,7 @@ export function ReaderView({
                 </div>
               )}
             </div>
+            )}
           </article>
         </div>
         </>}

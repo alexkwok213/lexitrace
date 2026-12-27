@@ -20,10 +20,25 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.13.0";
+export const APP_VERSION = "1.13.1";
 export const APP_RELEASE_DATE = "2026-12-27";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.13.1",
+    date: "2026-12-27",
+    dateLabel: "2026年12月27日",
+    summary: "大书秒开缓存、左栏可拖拽调宽与分页阅读细节打磨。",
+    sections: [{
+      category: "阅读体验与性能",
+      items: [
+        { title: "云端大书正文增加内存与本机 IndexedDB 双层缓存：切回「阅读」0ms 秒开、刷新复用本地缓存，仅在正文修订时自动更新。" },
+        { title: "桌面左栏支持右边缘拖拽调宽（双击恢复默认）；左栏展开时自动隐藏顶栏重复的目录与标注图标。" },
+        { title: "长书分页在非末页底部提供「上一页 / 下一页」快捷翻页，仅在最后一页显示「标记为已读」。" },
+        { title: "原版 PDF 改存独立 Blob 副本防原文件移动失效，并按实际原因区分错误提示。" },
+      ],
+    }],
+  },
   {
     version: "1.13.0",
     date: "2026-12-27",

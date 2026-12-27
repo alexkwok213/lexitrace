@@ -6,6 +6,13 @@ import { Sidebar, type NavTab } from "@/components/Sidebar";
 import { reviseText } from "@/lib/reader-edits";
 import { HomeDashboardView } from "@/components/HomeDashboardView";
 import { pdfSource } from "@/lib/pdf-source";
+import {
+  bookBodyVersion,
+  deleteCachedBookBody,
+  getMemoryBookBody,
+  readCachedBookBody,
+  writeCachedBookBody,
+} from "@/lib/book-body-cache";
 import { ReaderView } from "@/components/ReaderView";
 import { LibraryView } from "@/components/LibraryView";
 import { VocabView } from "@/components/VocabView";
@@ -1124,6 +1131,14 @@ export default function HomePage() {
         { immediate: true }
       );
       await flushPersistNow();
+      const uid = storageMetaRef.current.userId;
+      if (uid) {
+        for (const d of docs) {
+          if (d.id.startsWith("doc-book-") && d.paragraphs.length > 0) {
+            void writeCachedBookBody(uid, d.id, bookBodyVersion(d), d.paragraphs);
+          }
+        }
+      }
       return scope === getUnflushedScopeKey(storageMetaRef.current) &&
         !pendingSnapshotRef.current && docs.every(d => stateRef.current.documents.some(item => item.id === d.id));
     },
@@ -1176,8 +1191,12 @@ export default function HomePage() {
   const handleDeleteDocs = useCallback(
     (ids: string[]) => {
       const removed = new Set(ids);
+      const uid = storageMetaRef.current.userId;
       for (const id of removed) {
-        if (/^doc-(book|pdf)-/.test(id)) void pdfSource(getUnflushedScopeKey(storageMetaRef.current) + ":" + id, null).catch(() => undefined);
+        if (/^doc-(book|pdf)-/.test(id)) {
+          void pdfSource(getUnflushedScopeKey(storageMetaRef.current) + ":" + id, null).catch(() => undefined);
+          if (uid) void deleteCachedBookBody(uid, id);
+        }
       }
       recordPendingDeletions((sets) => {
         removed.forEach(id => sets.docIds.add(id));
@@ -2048,33 +2067,56 @@ export default function HomePage() {
     [state.documents, activeDocId]
   );
 
-  // Keep only the open cloud book in memory, outside the sync queue.
+  // Two-tier cache (L1 memory + L2 IndexedDB) for deferred cloud book paragraphs:
+  // switching tabs back to 阅读 is 0ms, and page reloads reuse IDB (~20ms) unless text revisions changed.
   const bookId = activeTab === "read" && selectedDoc?.bodyDeferred ? selectedDoc.id : null;
-  const [body, setBody] = useState<{ id: string; userId: string; paragraphs: string[] } | null>(null);
+  const bookVersion = selectedDoc?.bodyDeferred ? bookBodyVersion(selectedDoc) : "";
+  const userId = storageMeta.userId;
+  const memBody = bookId && userId ? getMemoryBookBody(userId, bookId, bookVersion) : null;
+  const [body, setBody] = useState<{ id: string; userId: string; version: string; paragraphs: string[] } | null>(null);
   const [bodyError, setBodyError] = useState(false);
   const [retryBody, setRetryBody] = useState(0);
-  const userId = storageMeta.userId;
+
   useEffect(() => {
-    setBody(null);
     setBodyError(false);
     if (!bookId || !userId) return;
+    if (getMemoryBookBody(userId, bookId, bookVersion)) return;
+
     const controller = new AbortController();
     const signal = controller.signal;
-    fetch("/api/state?book=" + encodeURIComponent(bookId), { cache: "no-store", signal })
-      .then(async res => {
-        if (!res.ok) throw new Error();
-        const data = await res.json();
-        if (data.userId !== userId || !Array.isArray(data.paragraphs)) throw new Error();
-        if (!signal.aborted) setBody({ id: bookId, userId, paragraphs: data.paragraphs });
-      })
-      .catch(() => { if (!signal.aborted) setBodyError(true); });
+    let settled = false;
+    (async () => {
+      const cached = await readCachedBookBody(userId, bookId, bookVersion);
+      if (signal.aborted) return;
+      if (cached) {
+        settled = true;
+        setBody({ id: bookId, userId, version: bookVersion, paragraphs: cached });
+        return;
+      }
+      const res = await fetch("/api/state?book=" + encodeURIComponent(bookId), { cache: "no-store", signal });
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      if (data.userId !== userId || !Array.isArray(data.paragraphs)) throw new Error();
+      if (signal.aborted) return;
+      settled = true;
+      setBody({ id: bookId, userId, version: bookVersion, paragraphs: data.paragraphs });
+      void writeCachedBookBody(userId, bookId, bookVersion, data.paragraphs);
+    })().catch(() => {
+      if (!signal.aborted && !settled) setBodyError(true);
+    });
     return () => controller.abort();
-  }, [bookId, userId, retryBody]);
+  }, [bookId, userId, bookVersion, retryBody]);
+
   const activeDoc = useMemo(() => {
     if (!selectedDoc?.bodyDeferred) return selectedDoc;
-    if (body?.id !== selectedDoc.id || body.userId !== userId) return null;
-    return { ...selectedDoc, bodyDeferred: undefined, paragraphs: body.paragraphs };
-  }, [selectedDoc, body, userId]);
+    const paragraphs =
+      memBody ||
+      (body?.id === selectedDoc.id && body.userId === userId && body.version === bookVersion
+        ? body.paragraphs
+        : null);
+    if (!paragraphs) return null;
+    return { ...selectedDoc, bodyDeferred: undefined, paragraphs };
+  }, [selectedDoc, memBody, body, userId, bookVersion]);
 
   const dueCount = useMemo(
     () => state.vocabCards.filter((v) => isDueForReview(v.nextReviewAt)).length,
@@ -2291,6 +2333,15 @@ export default function HomePage() {
                 const next = reviseText(prev, doc, changes, restored);
                 if (next === prev) return false;
                 commitState(() => next, { immediate: true });
+                const revisedDoc = next.documents.find((d) => d.id === doc.id);
+                if (userId && revisedDoc && revisedDoc.id.startsWith("doc-book-")) {
+                  void writeCachedBookBody(
+                    userId,
+                    revisedDoc.id,
+                    bookBodyVersion(revisedDoc),
+                    revisedDoc.paragraphs
+                  );
+                }
                 return true;
               }}
               onUpdateDocStatus={handleUpdateDocStatus}
