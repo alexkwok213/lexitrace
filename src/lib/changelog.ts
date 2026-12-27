@@ -20,10 +20,24 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.13.5";
+export const APP_VERSION = "1.13.6";
 export const APP_RELEASE_DATE = "2026-12-27";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.13.6",
+    date: "2026-12-27",
+    dateLabel: "2026年12月27日",
+    summary: "精简导入弹窗结构，清洗网页插图 URL 图注并自动剔除正文后的推荐与页脚杂项。",
+    sections: [{
+      category: "导入与正文提取",
+      items: [
+        { title: "导入弹窗由 7 栏合并为「网页 / 文件 / 文本」3 栏：浏览器剪藏插件收进网页栏折叠区，文件栏统一支持拖入 PDF / Markdown / HTML 并自动识别格式，文本栏内置「文章 / 笔记」切换。" },
+        { title: "自动过滤图片下方的网址、文件名与占位图注（已导入文章同步隐藏），并对相邻重复插图去重。" },
+        { title: "网页正文提取新增 DOM 语义噪声过滤与文末推荐/分类尾巴识别（如 Related articles、Posted in、推荐阅读、评论区），避免正文后杂项混入。" },
+      ],
+    }],
+  },
   {
     version: "1.13.5",
     date: "2026-12-27",

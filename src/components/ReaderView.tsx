@@ -59,7 +59,7 @@ import {
   type SelectionPopupState,
 } from "./ReaderPopover";
 import type { TextChange } from "@/lib/types";
-import { parseImageParagraph } from "@/lib/media-blocks";
+import { parseImageParagraph, sanitizeImageCaption } from "@/lib/media-blocks";
 import { getSelectionOffsetsInParagraph, resolveHighlightSpan } from "@/lib/anchors";
 import { buildParagraphSegments, normalizeMicroDragSelection } from "@/lib/paragraph-spans";
 import { extractDocToc, type TocItem } from "@/lib/doc-meta";
@@ -3683,6 +3683,7 @@ export function ReaderView({
                 }
 
                 if (imageBlock) {
+                  const caption = sanitizeImageCaption(imageBlock.alt, imageBlock.url);
                   return (
                     <figure
                       key={idx}
@@ -3693,7 +3694,7 @@ export function ReaderView({
                     >
                       <button
                         type="button"
-                        onClick={() => setLightboxImage(imageBlock)}
+                        onClick={() => setLightboxImage({ url: imageBlock.url, alt: caption })}
                         className={`${nearChapterStart ? "inline-block w-auto max-w-full" : "block w-full"} text-left cursor-zoom-in group/img`}
                         title="点击查看大图"
                       >
@@ -3701,7 +3702,7 @@ export function ReaderView({
                         <img
                           src={imageBlock.url}
                           referrerPolicy="no-referrer"
-                          alt={imageBlock.alt || "文章插图"}
+                          alt={caption || "文章插图"}
                           loading="lazy"
                           className={
                             nearChapterStart
@@ -3710,9 +3711,9 @@ export function ReaderView({
                           }
                         />
                       </button>
-                      {imageBlock.alt && (
+                      {caption && (
                         <figcaption className={`px-4 py-2 text-xs text-center ${ts.muted} border-t ${ts.border}`}>
-                          {imageBlock.alt}
+                          {caption}
                         </figcaption>
                       )}
                     </figure>

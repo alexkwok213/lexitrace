@@ -4,15 +4,17 @@ import { useEffect, useRef, useState } from "react";
 import { FileCode2, Globe, Loader2 } from "lucide-react";
 import { cleanTags, INDUSTRY_CATEGORIES, inferAutoTags, inferDocumentCategory } from "@/lib/doc-meta";
 import type { WebArticle } from "@/lib/html-import";
-import { parseImageParagraph } from "@/lib/media-blocks";
+import { parseImageParagraph, sanitizeImageCaption } from "@/lib/media-blocks";
 import type { DocumentItem } from "@/lib/types";
 
 type Props = {
   mode: "url" | "html";
+  initialFile?: File | null;
+  onResetFile?: () => void;
   onSave: (doc: DocumentItem) => void;
 };
 
-export function WebImport({ mode, onSave }: Props) {
+export function WebImport({ mode, initialFile, onResetFile, onSave }: Props) {
   const fileInput = useRef<HTMLInputElement>(null);
   const controller = useRef<AbortController | null>(null);
   const [url, setUrl] = useState("");
@@ -26,6 +28,12 @@ export function WebImport({ mode, onSave }: Props) {
   const [drag, setDrag] = useState(false);
 
   useEffect(() => () => controller.current?.abort(), []);
+  useEffect(() => {
+    if (mode === "html" && initialFile) {
+      void extract(initialFile);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, initialFile]);
 
   async function extract(file?: File) {
     if (busy) return;
@@ -111,7 +119,7 @@ export function WebImport({ mode, onSave }: Props) {
           e.target.value = "";
           if (file) void extract(file);
         }} />
-        <button type="button" disabled={busy} onClick={() => fileInput.current?.click()}
+        <button type="button" disabled={busy} onClick={() => (onResetFile ? onResetFile() : fileInput.current?.click())}
           onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
           onDrop={e => {
             e.preventDefault(); setDrag(false);
@@ -121,8 +129,8 @@ export function WebImport({ mode, onSave }: Props) {
           className={`w-full rounded-xl border border-dashed flex items-center justify-center gap-3 px-3 ${article ? "py-3" : "py-8"} ${drag ? "bg-blue-50 border-blue-500" : "bg-[#f8faff] border-[#b7cbe6] hover:border-[#0071e3]"}`}>
           {busy ? <Loader2 className="size-5 animate-spin" /> : <FileCode2 className="size-6 text-[#0071e3] shrink-0" />}
           <span className="min-w-0 text-left">
-            <span className="block font-medium truncate">{article ? article.meta.htmlFileName : "选择或拖入 HTML 文件"}</span>
-            <span className="text-xs text-[#6e6e73]">{article ? "点击更换文件" : ".html / .htm · 最大 8 MB · 本地解析，仅保留内嵌图片"}</span>
+            <span className="block font-medium truncate">{article ? article.meta.htmlFileName : initialFile ? initialFile.name : "选择或拖入 HTML 文件"}</span>
+            <span className="text-xs text-[#6e6e73]">{article || initialFile ? (onResetFile ? "点击返回重新选择文件" : "点击更换文件") : ".html / .htm · 最大 8 MB · 本地解析，仅保留内嵌图片"}</span>
           </span>
         </button>
       </>
@@ -145,14 +153,15 @@ export function WebImport({ mode, onSave }: Props) {
           <span>正文预览 · {article.paragraphs.length} 段{via && ` · ${via}`}</span>
           <button className="text-xs text-[#0071e3]" onClick={() => setPlain(plain === null ? article.paragraphs.map(p => {
             const image = parseImageParagraph(p);
-            return image ? image.alt : p.replace(/^\[(代码块|表格)\]\n/, "");
+            return image ? sanitizeImageCaption(image.alt, image.url) : p.replace(/^\[(代码块|表格)\]\n/, "");
           }).join("\n\n") : null)}>{plain === null ? "转为纯文本编辑" : "恢复原格式"}</button>
         </div>
         {plain === null ? <div className="max-h-44 overflow-auto rounded-xl bg-[#f5f5f7] px-4 py-3 leading-relaxed break-words space-y-2">
           {article.paragraphs.slice(0, 60).map((p, idx) => {
             const image = parseImageParagraph(p);
             const heading = /^#{1,2} /.test(p);
-            return <p key={idx} className={heading ? "font-semibold" : "whitespace-pre-wrap"}>{image ? "插图 · " + (image.alt || "图片") : p.replace(/^#{1,2} /, "")}</p>;
+            const caption = image ? sanitizeImageCaption(image.alt, image.url) : "";
+            return <p key={idx} className={heading ? "font-semibold" : "whitespace-pre-wrap"}>{image ? "插图 · " + (caption || "图片") : p.replace(/^#{1,2} /, "")}</p>;
           })}
           {article.paragraphs.length > 60 && <p className="text-[#6e6e73]">仅预览前 60 段，保存后可阅读全文。</p>}
         </div> : <>

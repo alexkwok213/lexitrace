@@ -6,7 +6,6 @@ import {
   Plus,
   LayoutGrid,
   List,
-  FileCode2,
   ArrowUp,
   ArrowDown,
   Search,
@@ -19,7 +18,6 @@ import {
   Trash2,
   FolderSync,
   RefreshCw,
-  Upload,
   FolderUp,
   FileUp,
   CheckSquare,
@@ -30,6 +28,7 @@ import {
   BookOpen,
   Pencil,
   ChevronRight,
+  ChevronDown,
 } from "lucide-react";
 import { extractImageRefsFromMarkdown } from "@/lib/markdown";
 import { fileToCompressedDataUrl } from "@/lib/image-client";
@@ -190,9 +189,11 @@ export function LibraryView({
       : ""
   );
 
-  const [importMode, setImportMode] = useState<"url" | "html" | "md" | "paste" | "ai_note" | "pdf" | "clipper">(
-    "url"
-  );
+  const [importMode, setImportMode] = useState<"url" | "file" | "text">("url");
+  const [textKind, setTextKind] = useState<"article" | "ai_note">("article");
+  const [showClipperGuide, setShowClipperGuide] = useState(false);
+  const [selectedHtmlFile, setSelectedHtmlFile] = useState<File | null>(null);
+  const [fileDropDrag, setFileDropDrag] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
 
@@ -227,7 +228,6 @@ export function LibraryView({
   const [copiedServerUrl, setCopiedServerUrl] = useState(false);
 
   const folderInputRef = useRef<HTMLInputElement | null>(null);
-  const singleMdInputRef = useRef<HTMLInputElement | null>(null);
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const pdfChapters = useMemo(() => {
@@ -394,31 +394,74 @@ export function LibraryView({
     }
   };
 
-  const handleUploadMarkdownFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
+  const importMarkdownFiles = async (files: File[]) => {
+    if (files.length === 0) return;
     setImportError(null);
-    setUploadStatus(`正在导入 ${file.name}…`);
+    setSelectedHtmlFile(null);
+    setPdfBook(null);
+    setUploadStatus(files.length === 1 ? `正在导入 ${files[0].name}…` : `正在导入 ${files.length} 个 Markdown 文件…`);
     try {
-      const text = await file.text();
-      const res = await fetch("/api/import-local", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filename: file.name, markdownContent: text }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "导入失败");
-      const imported: DocumentItem[] = Array.isArray(data.imported) ? data.imported : [];
-      onMergeImported({ imported });
+      const allImported: DocumentItem[] = [];
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        if (files.length > 1) {
+          setUploadStatus(`正在导入 (${i + 1}/${files.length})：${file.name}…`);
+        }
+        const text = await file.text();
+        const res = await fetch("/api/import-local", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ filename: file.name, markdownContent: text }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `导入 ${file.name} 失败`);
+        if (Array.isArray(data.imported)) allImported.push(...data.imported);
+      }
+      onMergeImported({ imported: allImported });
       setShowImport(false);
-      flashBanner("Markdown 导入成功");
-      if (imported[0]?.id) onOpenDoc(imported[0].id);
+      flashBanner(allImported.length > 1 ? `已导入 ${allImported.length} 篇 Markdown` : "Markdown 导入成功");
+      if (allImported[0]?.id) onOpenDoc(allImported[0].id);
     } catch (err) {
       setImportError(err instanceof Error ? err.message : "上传解析失败");
     } finally {
       setUploadStatus(null);
     }
+  };
+
+  const handleUnifiedFiles = async (files: File[]) => {
+    if (files.length === 0 || pdfParsing || uploadStatus) return;
+    setImportError(null);
+    const pdfs = files.filter((f) => /\.pdf$/i.test(f.name) || f.type === "application/pdf");
+    const htmls = files.filter((f) => /\.html?$/i.test(f.name) || f.type === "text/html");
+    const mds = files.filter((f) => /\.(?:md|markdown|txt)$/i.test(f.name) || f.type === "text/markdown");
+
+    if (pdfs.length > 0 && htmls.length === 0 && mds.length === 0) {
+      setSelectedHtmlFile(null);
+      if (pdfImportMode === "auto") {
+        await autoImportPdfFiles(pdfs);
+      } else {
+        await handleSelectPdfManual(pdfs[0]);
+      }
+      return;
+    }
+    if (htmls.length > 0 && pdfs.length === 0 && mds.length === 0) {
+      if (htmls.length > 1) {
+        setImportError("请一次导入一个 HTML 文件。");
+        return;
+      }
+      setPdfBook(null);
+      setSelectedHtmlFile(htmls[0]);
+      return;
+    }
+    if (mds.length > 0 && pdfs.length === 0 && htmls.length === 0) {
+      await importMarkdownFiles(mds);
+      return;
+    }
+    if (pdfs.length + htmls.length + mds.length > 0) {
+      setImportError("请每次只选择同一种格式的文件（PDF、Markdown 或 HTML）。");
+      return;
+    }
+    setImportError("暂仅支持 PDF (.pdf)、Markdown (.md) 与 HTML (.html/.htm) 文件。");
   };
 
   const handleUploadMarkdownFolder = async (
@@ -576,7 +619,8 @@ export function LibraryView({
     if (pdfImportMode === "auto") {
       await autoImportPdfFiles(files);
     } else {
-      setImportMode("pdf");
+      setImportMode("file");
+      setSelectedHtmlFile(null);
       setShowImport(true);
       await handleSelectPdfManual(files[0]);
     }
@@ -873,6 +917,7 @@ export function LibraryView({
   const openImport = (mode: typeof importMode) => {
     setImportMode(mode);
     setImportError(null);
+    setSelectedHtmlFile(null);
     setShowImport(true);
   };
 
@@ -912,7 +957,7 @@ export function LibraryView({
       id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       title: cleanTitle,
       author: author.trim() || undefined,
-      kind: importMode === "ai_note" ? "ai_note" : "article",
+      kind: textKind,
       status: "unread",
       bookmarked: false,
       tags: cleanTags(tagsInput),
@@ -953,13 +998,6 @@ export function LibraryView({
           onChange={handleUploadMarkdownFolder}
           className="hidden"
         />
-        <input
-          ref={singleMdInputRef}
-          type="file"
-          accept=".md,.markdown,.txt"
-          onChange={handleUploadMarkdownFile}
-          className="hidden"
-        />
 
         <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
           <div className="flex items-baseline gap-3">
@@ -978,9 +1016,6 @@ export function LibraryView({
           <div className="flex items-center flex-wrap gap-1.5 sm:gap-2 [&>button]:!px-2 sm:[&>button]:!px-3 [&>button]:!text-xs sm:[&>button]:!text-[12.5px]">
             <button onClick={() => openImport("url")} className="apple-btn">
               <Globe size={15} /> 导入网页
-            </button>
-            <button onClick={() => openImport("html")} className="apple-btn">
-              <FileCode2 size={15} /> HTML
             </button>
             <button
               type="button"
@@ -1004,8 +1039,8 @@ export function LibraryView({
               className="hidden"
               onChange={handleSelectPdfFile}
             />
-            <button onClick={() => openImport("md")} className="apple-btn-primary">
-              <Plus className="w-4 h-4" /> <span>更多<span className="hidden sm:inline">导入</span></span>
+            <button onClick={() => openImport("file")} className="apple-btn-primary">
+              <Plus className="w-4 h-4" /> <span>导入<span className="hidden sm:inline">内容</span></span>
             </button>
           </div>
         </div>
@@ -1366,21 +1401,17 @@ export function LibraryView({
             </div>
 
             <div className="px-6 pb-5 space-y-4 overflow-y-auto flex-1 text-[13px]">
-              <div className="apple-segmented w-full flex overflow-x-auto max-sm:!flex-wrap">
+              <div className="apple-segmented w-full flex">
                 {(
                   [
                     ["url", "网页"],
-                    ["html", "HTML"],
-                    ["md", "Markdown"],
-                    ["pdf", "PDF"],
-                    ["paste", "粘贴"],
-                    ["ai_note", "笔记"],
-                    ["clipper", "插件"],
+                    ["file", "文件"],
+                    ["text", "文本"],
                   ] as const
                 ).map(([m, label]) => (
                   <button
                     key={m}
-                    className="flex-1 !px-2"
+                    className="flex-1 !px-3"
                     data-active={importMode === m}
                     onClick={() => {
                       setImportMode(m);
@@ -1392,59 +1423,72 @@ export function LibraryView({
                 ))}
               </div>
 
-              {(importMode === "url" || importMode === "html") && (
-                <WebImport key={importMode} mode={importMode} onSave={doc => {
-                  onAddDoc(doc);
-                  setShowImport(false);
-                  onOpenDoc(doc.id);
-                }} />
-              )}
+              {importMode === "url" && (
+                <div className="space-y-4">
+                  <WebImport
+                    mode="url"
+                    onSave={(doc) => {
+                      onAddDoc(doc);
+                      setShowImport(false);
+                      onOpenDoc(doc.id);
+                    }}
+                  />
 
-              {importMode === "md" && (
-                <>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="pt-2 border-t border-black/[0.06]">
                     <button
                       type="button"
-                      onClick={() => singleMdInputRef.current?.click()}
-                      disabled={Boolean(uploadStatus)}
-                      className="flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#F5F5F7] text-[#1d1d1f] text-[12.5px] font-medium hover:bg-[#ECECEF] transition-colors"
+                      onClick={() => setShowClipperGuide((v) => !v)}
+                      className="w-full flex items-center justify-between gap-2 text-[12px] text-[#6e6e73] hover:text-[#1d1d1f] transition-colors py-1"
                     >
-                      <Upload className="w-3.5 h-3.5" /> 选择 .md 文件
+                      <span className="inline-flex items-center gap-1.5">
+                        <Puzzle className="w-3.5 h-3.5 text-[#0071E3]" />
+                        需要登录或动态加载的网页？使用浏览器剪藏插件
+                      </span>
+                      {showClipperGuide ? (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                      )}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => folderInputRef.current?.click()}
-                      disabled={Boolean(uploadStatus)}
-                      className="flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#F5F5F7] text-[#1d1d1f] text-[12.5px] font-medium hover:bg-[#ECECEF] transition-colors"
-                    >
-                      <FolderUp className="w-3.5 h-3.5" /> 选择含图 Markdown 文件夹
-                    </button>
+
+                    {showClipperGuide && (
+                      <div className="mt-2.5 space-y-2.5 text-[12px] text-[#3a3a3e] leading-relaxed">
+                        <div className="p-3.5 rounded-xl bg-[#F5F5F7] space-y-1.5">
+                          <div className="font-medium text-[#1d1d1f]">安装到 Chrome（开发者模式）</div>
+                          <ol className="list-decimal list-inside space-y-1 text-[#5e5e63]">
+                            <li>
+                              打开 <code className="px-1.5 py-0.5 rounded bg-white">chrome://extensions</code>，开启「开发者模式」
+                            </li>
+                            <li>
+                              点击「加载已解压的扩展程序」，选择项目内的 <code className="px-1.5 py-0.5 rounded bg-white">chrome-extension</code> 文件夹
+                            </li>
+                            <li>在插件弹窗中填入下方服务地址并登录账号即可一键剪藏</li>
+                          </ol>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <code className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#F5F5F7] font-mono text-[11.5px] text-[#1d1d1f] truncate">
+                            {currentOrigin}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(currentOrigin);
+                              setCopiedServerUrl(true);
+                              setTimeout(() => setCopiedServerUrl(false), 2000);
+                            }}
+                            className="apple-btn !py-1.5 !px-3 !text-[11.5px]"
+                          >
+                            {copiedServerUrl && <Check className="w-3 h-3" />}
+                            {copiedServerUrl ? "已复制" : "复制地址"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
-
-                  {canSyncLocalFolder && (
-                    <div className="flex items-center gap-2 bg-[#F5F5F7] rounded-xl px-3 py-2 text-[12px]">
-                      <FolderSync className="w-3.5 h-3.5 text-[#86868b] shrink-0" />
-                      <input
-                        value={folderPath}
-                        onChange={(e) => setFolderPath(e.target.value)}
-                        placeholder="本机 Markdown 目录绝对路径"
-                        className="flex-1 bg-transparent text-[#1d1d1f] focus:outline-none"
-                      />
-                      <button
-                        onClick={() => {
-                          setShowImport(false);
-                          void handleSyncLocalFolder();
-                        }}
-                        disabled={syncingFolder || Boolean(uploadStatus)}
-                        className="text-[#0071E3] font-medium text-[11.5px] shrink-0"
-                      >
-                        {syncingFolder ? "同步中…" : "扫描"}
-                      </button>
-                    </div>
-                  )}
-
-                </>
+                </div>
               )}
+
               {uploadStatus && (
                 <div className="p-3 rounded-xl bg-[#0071E3]/[0.06] text-[#0071E3] text-[12.5px] flex items-center gap-2">
                   <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -1452,51 +1496,128 @@ export function LibraryView({
                 </div>
               )}
 
-              {importMode === "pdf" && (
-                <div className="space-y-4">
-                  <div className="flex items-center gap-1 rounded-xl bg-[#F5F5F7] p-1 text-[12px]">
-                    <button
-                      type="button"
-                      onClick={() => switchPdfImportMode("auto")}
-                      className={`flex-1 rounded-lg py-1.5 px-2 font-medium transition-colors ${
-                        pdfImportMode === "auto" ? "bg-white text-[#1d1d1f] shadow-sm" : "text-[#6e6e73]"
-                      }`}
-                    >
-                      一键自动导入（推荐）
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => switchPdfImportMode("manual")}
-                      className={`flex-1 rounded-lg py-1.5 px-2 font-medium transition-colors ${
-                        pdfImportMode === "manual" ? "bg-white text-[#1d1d1f] shadow-sm" : "text-[#6e6e73]"
-                      }`}
-                    >
-                      手动挑选章节
-                    </button>
-                  </div>
-                  <label className="flex flex-col items-center justify-center gap-2 p-6 rounded-2xl border border-dashed border-black/15 bg-[#F9F9FB] hover:bg-[#F5F5F7] cursor-pointer transition-colors">
-                    <FileUp className="w-6 h-6 text-[#0071E3]" />
-                    <div className="text-[13.5px] font-medium text-[#1d1d1f]">
-                      {pdfParsing
-                        ? "正在浏览器内解析 PDF…"
-                        : pdfImportMode === "auto"
-                        ? "点击选择 PDF（支持多选批量导入）"
-                        : "点击选择 PDF 书籍或论文"}
-                    </div>
-                    <p className="text-[11.5px] text-[#86868b] text-center">
-                      {pdfImportMode === "auto"
-                        ? "纯本地规则：自动分章合成 1 本书、还原粗斜体与表格、自动分类打标签并打开"
-                        : "手动确认章节范围、书名、行业分类与标签后再导入（默认合并为 1 本书）"}
-                    </p>
-                    <input
-                      type="file"
-                      accept="application/pdf,.pdf"
-                      multiple={pdfImportMode === "auto"}
-                      onChange={handleSelectPdfFile}
-                      disabled={pdfParsing}
-                      className="hidden"
+              {importMode === "file" && (
+                <div className="space-y-3.5">
+                  {selectedHtmlFile ? (
+                    <WebImport
+                      key={`${selectedHtmlFile.name}-${selectedHtmlFile.lastModified}`}
+                      mode="html"
+                      initialFile={selectedHtmlFile}
+                      onResetFile={() => setSelectedHtmlFile(null)}
+                      onSave={(doc) => {
+                        onAddDoc(doc);
+                        setSelectedHtmlFile(null);
+                        setShowImport(false);
+                        onOpenDoc(doc.id);
+                      }}
                     />
-                  </label>
+                  ) : (
+                    <>
+                      <label
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setFileDropDrag(true);
+                        }}
+                        onDragLeave={() => setFileDropDrag(false)}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setFileDropDrag(false);
+                          void handleUnifiedFiles(Array.from(e.dataTransfer.files || []));
+                        }}
+                        className={`flex flex-col items-center justify-center gap-2 p-6 rounded-2xl border border-dashed cursor-pointer transition-colors ${
+                          fileDropDrag
+                            ? "border-[#0071E3] bg-[#0071E3]/[0.06]"
+                            : "border-black/15 bg-[#F9F9FB] hover:bg-[#F5F5F7] hover:border-[#0071E3]/50"
+                        }`}
+                      >
+                        {pdfParsing || uploadStatus ? (
+                          <Loader2 className="w-6 h-6 text-[#0071E3] animate-spin" />
+                        ) : (
+                          <FileUp className="w-6 h-6 text-[#0071E3]" />
+                        )}
+                        <div className="text-[13.5px] font-medium text-[#1d1d1f]">
+                          {pdfParsing
+                            ? "正在浏览器内解析 PDF…"
+                            : "点击或拖入文件（PDF / Markdown / HTML）"}
+                        </div>
+                        <p className="text-[11.5px] text-[#86868b] text-center">
+                          自动按格式识别 · PDF 支持多选批量自动分章，纯本地解析
+                        </p>
+                        <input
+                          type="file"
+                          accept=".pdf,.md,.markdown,.html,.htm,.txt,application/pdf,text/markdown,text/html"
+                          multiple
+                          onChange={(e) => {
+                            const files = Array.from(e.target.files || []);
+                            e.target.value = "";
+                            void handleUnifiedFiles(files);
+                          }}
+                          disabled={pdfParsing || Boolean(uploadStatus)}
+                          className="hidden"
+                        />
+                      </label>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="inline-flex items-center gap-1 rounded-xl bg-[#F5F5F7] p-1 text-[11.5px]">
+                          <span className="px-2 text-[#86868b]">PDF 模式</span>
+                          <button
+                            type="button"
+                            onClick={() => switchPdfImportMode("auto")}
+                            className={`rounded-lg py-1 px-2.5 font-medium transition-colors ${
+                              pdfImportMode === "auto"
+                                ? "bg-white text-[#1d1d1f] shadow-xs"
+                                : "text-[#6e6e73] hover:text-[#1d1d1f]"
+                            }`}
+                          >
+                            一键自动
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => switchPdfImportMode("manual")}
+                            className={`rounded-lg py-1 px-2.5 font-medium transition-colors ${
+                              pdfImportMode === "manual"
+                                ? "bg-white text-[#1d1d1f] shadow-xs"
+                                : "text-[#6e6e73] hover:text-[#1d1d1f]"
+                            }`}
+                          >
+                            手动选章
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => folderInputRef.current?.click()}
+                          disabled={Boolean(uploadStatus) || pdfParsing}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F5F5F7] text-[#3a3a3e] text-[12px] font-medium hover:bg-[#ECECEF] transition-colors"
+                        >
+                          <FolderUp className="w-3.5 h-3.5 text-[#6e6e73]" />
+                          导入含图 Markdown 文件夹
+                        </button>
+                      </div>
+
+                      {canSyncLocalFolder && (
+                        <div className="flex items-center gap-2 bg-[#F5F5F7] rounded-xl px-3 py-2 text-[12px]">
+                          <FolderSync className="w-3.5 h-3.5 text-[#86868b] shrink-0" />
+                          <input
+                            value={folderPath}
+                            onChange={(e) => setFolderPath(e.target.value)}
+                            placeholder="本机 Markdown 目录绝对路径"
+                            className="flex-1 bg-transparent text-[#1d1d1f] focus:outline-none"
+                          />
+                          <button
+                            onClick={() => {
+                              setShowImport(false);
+                              void handleSyncLocalFolder();
+                            }}
+                            disabled={syncingFolder || Boolean(uploadStatus)}
+                            className="text-[#0071E3] font-medium text-[11.5px] shrink-0"
+                          >
+                            {syncingFolder ? "同步中…" : "扫描"}
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
 
                   {pdfParsing && pdfProgress && (
                     <div className="space-y-1.5">
@@ -1706,60 +1827,43 @@ export function LibraryView({
                 </div>
               )}
 
-              {importMode === "clipper" && (
-                <div className="space-y-3 text-[12.5px] text-[#3a3a3e] leading-relaxed">
-                  <p className="text-[#6e6e73]">
-                    浏览器剪藏插件可以直接抓取当前网页的正文与图片（包括需要登录或动态加载的页面），保存到 LexiTrace。
-                  </p>
-                  <div className="p-4 rounded-2xl bg-[#F5F5F7] space-y-2">
-                    <div className="font-medium text-[#1d1d1f] flex items-center gap-1.5">
-                      <Puzzle className="w-4 h-4 text-[#0071E3]" /> 安装到 Chrome（开发者模式）
-                    </div>
-                    <ol className="list-decimal list-inside space-y-1 text-[#5e5e63]">
-                      <li>
-                        Chrome 打开 <code className="px-1.5 py-0.5 rounded bg-white">chrome://extensions</code>
-                        ，开启右上角「开发者模式」
-                      </li>
-                      <li>点击「加载已解压的扩展程序」，选择项目里的 <code className="px-1.5 py-0.5 rounded bg-white">chrome-extension</code> 文件夹</li>
-                      <li>点击浏览器工具栏的插件图标，填入下方地址即可使用</li>
-                    </ol>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl border border-black/[0.08] space-y-2">
-                    <div className="text-[12px] font-medium text-[#3a3a3e]">当前服务地址</div>
-                    <div className="flex items-center gap-2">
-                      <code className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#F5F5F7] font-mono text-[11.5px] text-[#1d1d1f] truncate">
-                        {currentOrigin}
-                      </code>
+              {importMode === "text" && (
+                <>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[12px] font-medium text-[#6e6e73]">保存类型</span>
+                    <div className="inline-flex items-center gap-1 rounded-xl bg-[#F5F5F7] p-1 text-[12px]">
                       <button
                         type="button"
-                        onClick={() => {
-                          navigator.clipboard?.writeText(currentOrigin);
-                          setCopiedServerUrl(true);
-                          setTimeout(() => setCopiedServerUrl(false), 2000);
-                        }}
-                        className="apple-btn !py-1.5 !px-3 !text-[11.5px]"
+                        onClick={() => setTextKind("article")}
+                        className={`rounded-lg py-1 px-3 font-medium transition-colors ${
+                          textKind === "article"
+                            ? "bg-white text-[#1d1d1f] shadow-xs"
+                            : "text-[#6e6e73] hover:text-[#1d1d1f]"
+                        }`}
                       >
-                        {copiedServerUrl && <Check className="w-3 h-3" />}
-                        {copiedServerUrl ? "已复制" : "复制"}
+                        文章
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTextKind("ai_note")}
+                        className={`rounded-lg py-1 px-3 font-medium transition-colors ${
+                          textKind === "ai_note"
+                            ? "bg-white text-[#1d1d1f] shadow-xs"
+                            : "text-[#6e6e73] hover:text-[#1d1d1f]"
+                        }`}
+                      >
+                        笔记
                       </button>
                     </div>
-                    <p className="text-[11.5px] text-[#86868b]">
-                      线上版本需在插件弹窗内登录账号后剪藏；网页版数据直接保存在你的浏览器或云端账号中。
-                    </p>
                   </div>
-                </div>
-              )}
 
-              {(importMode === "paste" || importMode === "ai_note") && (
-                <>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="text-[12px] font-medium text-[#3a3a3e] block mb-1">标题</label>
                       <input
                         value={title}
                         onChange={(e) => setTitle(e.target.value)}
-                        placeholder={importMode === "ai_note" ? "笔记标题" : "文章标题"}
+                        placeholder={textKind === "ai_note" ? "笔记标题" : "文章标题"}
                         className="apple-input"
                       />
                     </div>
@@ -1795,7 +1899,7 @@ export function LibraryView({
                       rows={8}
                       value={contentInput}
                       onChange={(e) => setContentInput(e.target.value)}
-                      placeholder="粘贴英文正文，换行分段…"
+                      placeholder={textKind === "ai_note" ? "粘贴或输入学习笔记，换行分段…" : "粘贴英文或双语正文，换行分段…"}
                       className="apple-input"
                     />
                   </div>
@@ -1809,14 +1913,12 @@ export function LibraryView({
               )}
             </div>
 
-            {(importMode === "paste" ||
-              importMode === "ai_note" ||
-              (importMode === "pdf" && pdfBook)) && (
+            {(importMode === "text" || (importMode === "file" && pdfBook)) && (
               <div className="px-6 py-4 border-t border-black/[0.06] flex justify-end gap-2 shrink-0">
                 <button onClick={() => setShowImport(false)} className="apple-btn">
                   取消
                 </button>
-                {importMode === "pdf" && pdfBook ? (
+                {importMode === "file" && pdfBook ? (
                   <button
                     onClick={handleImportPdfChapters}
                     disabled={pdfParsing || pdfChapters.filter((c) => isChapterSelected(c.id)).length === 0}

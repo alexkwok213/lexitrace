@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { parseHtmlArticle, decodePage } from "../src/lib/html-import";
 import { sanitizeDocumentMeta, extractDocToc } from "../src/lib/doc-meta";
-import { parseImageParagraph } from "../src/lib/media-blocks";
+import { parseImageParagraph, sanitizeImageCaption } from "../src/lib/media-blocks";
 
 test("an article preserves short and repeated paragraphs, headings and nested style offsets", () => {
   const doc = parseHtmlArticle(`<title>Site</title><meta name="author" content="Lin">
@@ -66,4 +66,70 @@ test("skips hidden cells and does not use a separate recommendation as the artic
     <article>Other writing</article>`);
   assert.deepEqual(doc.paragraphs, ["Intro", "[表格]\nA\n1"]);
   assert.throws(() => parseHtmlArticle("<body hidden>Private text</body>"), /没有找到可读正文/);
+});
+
+test("sanitizeImageCaption strips raw URLs, image filenames and generic placeholders while keeping real captions", () => {
+  const url = "https://storage.googleapis.com/gweb-cloudblog-publish/images/build-reliable-guardrails-.max-1400x1400.jpg";
+  assert.equal(sanitizeImageCaption(url, url), "");
+  assert.equal(sanitizeImageCaption("https://example.com/a.png"), "");
+  assert.equal(sanitizeImageCaption("build-reliable-guardrails-.max-1400x1400.jpg", url), "");
+  assert.equal(sanitizeImageCaption("IMG_20261227.PNG"), "");
+  assert.equal(sanitizeImageCaption("image"), "");
+  assert.equal(sanitizeImageCaption("文章插图"), "");
+  assert.equal(sanitizeImageCaption("Figure 1: Multi-agent verification loop", url), "Figure 1: Multi-agent verification loop");
+  assert.equal(sanitizeImageCaption("系统架构图", url), "系统架构图");
+});
+
+test("strips URL image alt, deduplicates adjacent duplicate images, and trims trailing Related articles & Posted in blocks", () => {
+  const hero = "https://storage.googleapis.com/blog/hero.max-1400x1400.jpg";
+  const bodyImg = "https://storage.googleapis.com/blog/chart.max-1200x1200.jpg";
+  const doc = parseHtmlArticle(`
+    <article class="nRhiJb-qJTHM">
+      <h1>Designing Better Loops</h1>
+      <img src="${hero}" alt="${hero}">
+      <p>Verification gates keep multi-agent coding loops reliable across long tasks by validating every requirement against executable tests.</p>
+      <img src="${bodyImg}" alt="${bodyImg}">
+      <img src="${bodyImg}" alt="chart.max-1200x1200.jpg">
+      <p>In our evaluation runs, we also discuss related articles and benchmarks inside the main body without truncating normal prose.</p>
+      <p>Finally, persisting structured memory on disk keeps constraints intact across compaction boundaries in production workflows.</p>
+      <section class="nRhiJb-DARUcf">
+        <p>Posted in</p>
+        <ul><li>Developers &amp; Practitioners</li></ul>
+        <h5>Related articles</h5>
+        <div>
+          <img src="https://storage.googleapis.com/blog/card1.jpg" alt="https://storage.googleapis.com/blog/card1.jpg">
+          <p>DevOps &amp; SRE</p>
+          <h4>Put chaos on a schedule</h4>
+          <p>By Deepanshu Kalra • 9-minute read</p>
+        </div>
+      </section>
+    </article>
+  `, { sourceUrl: "https://cloud.google.com/blog/post" });
+
+  assert.equal(doc.paragraphs.length, 5);
+  assert.deepEqual(parseImageParagraph(doc.paragraphs[0]), { url: hero, alt: "" });
+  assert.deepEqual(parseImageParagraph(doc.paragraphs[2]), { url: bodyImg, alt: "" });
+  assert.ok(doc.paragraphs[3].includes("related articles and benchmarks"));
+  assert.ok(doc.paragraphs[4].includes("compaction boundaries"));
+  assert.ok(!doc.paragraphs.some((p) => /Related articles|Posted in|Put chaos|Deepanshu/.test(p)));
+});
+
+test("skips semantic boilerplate containers and trims Chinese trailing recommendation sections", () => {
+  const doc = parseHtmlArticle(`
+    <main>
+      <article>
+        <h1>多智能体工程实践</h1>
+        <p>在大型代码仓库中，引入确定性校验门禁可以显著降低模型在多轮修改中产生的隐性回归问题。</p>
+        <p>结合自动化测试与结构化记忆文件，可以在上下文压缩后依然保持关键约束不丢失。</p>
+        <p>经过多轮生产环境验证，这套方案在复杂重构任务上的首次通过率得到了稳定提升。</p>
+        <div class="newsletter-box"><p>立即订阅我们的周报</p></div>
+        <div class="related-posts"><p>不应该出现的语义容器内容</p></div>
+        <h2>推荐阅读</h2>
+        <p>另一篇推荐文章标题</p>
+      </article>
+    </main>
+  `, { sourceUrl: "https://example.cn/post" });
+
+  assert.equal(doc.paragraphs.length, 3);
+  assert.ok(!doc.paragraphs.some((p) => /订阅|推荐阅读|另一篇|语义容器/.test(p)));
 });
