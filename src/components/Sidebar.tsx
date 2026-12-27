@@ -91,25 +91,25 @@ export function Sidebar({
     count?: number;
     showPill?: boolean;
   }[] = [
-    { id: "home", label: "主页", icon: <Home className="w-4 h-4" /> },
+    { id: "home", label: "主页", icon: <Home className="w-[17px] h-[17px]" /> },
     {
       id: "library",
       label: "文库",
-      icon: <Library className="w-4 h-4" />,
+      icon: <Library className="w-[17px] h-[17px]" />,
       count: counts.docs,
     },
-    { id: "read", label: "阅读", icon: <BookOpen className="w-4 h-4" /> },
-    { id: "words", label: "单词", icon: <BookA className="w-4 h-4" />, count: counts.words },
+    { id: "read", label: "阅读", icon: <BookOpen className="w-[17px] h-[17px]" /> },
+    { id: "words", label: "单词", icon: <BookA className="w-[17px] h-[17px]" />, count: counts.words },
     {
       id: "sentences",
       label: "句子",
-      icon: <Quote className="w-4 h-4" />,
+      icon: <Quote className="w-[17px] h-[17px]" />,
       count: counts.sentences,
     },
-    { id: "review", label: "复习", icon: <RotateCcw className="w-4 h-4" />, count: counts.dueReview, showPill: counts.dueReview > 0 },
-    { id: "history", label: "记录", icon: <History className="w-4 h-4" /> },
-    { id: "concepts", label: "概念", icon: <Lightbulb className="w-4 h-4" />, count: counts.concepts },
-    { id: "notes", label: "笔记", icon: <NotebookPen className="w-4 h-4" /> },
+    { id: "review", label: "复习", icon: <RotateCcw className="w-[17px] h-[17px]" />, count: counts.dueReview, showPill: counts.dueReview > 0 },
+    { id: "history", label: "记录", icon: <History className="w-[17px] h-[17px]" /> },
+    { id: "concepts", label: "概念", icon: <Lightbulb className="w-[17px] h-[17px]" />, count: counts.concepts },
+    { id: "notes", label: "笔记", icon: <NotebookPen className="w-[17px] h-[17px]" /> },
   ];
 
   const handleNav = (tab: NavTab) => {
@@ -249,7 +249,7 @@ export function Sidebar({
           onToggleCollapse && (
             <button
               onClick={onToggleCollapse}
-              className="apple-icon-btn !w-7 !h-7 shrink-0"
+              className="apple-icon-btn !w-7 !h-7 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40"
               title="收起侧栏 (⌘\)"
               aria-label="收起侧栏"
             >
@@ -268,10 +268,10 @@ export function Sidebar({
         {items.map((item) => {
           const active = activeTab === item.id;
           return (
-            <button
+              <button
               key={item.id}
               onClick={() => handleNav(item.id)}
-              className={`w-full flex items-center justify-between px-3 py-[7px] rounded-[9px] text-[13.5px] transition-colors ${
+              className={`w-full flex items-center justify-between px-3 py-2 rounded-[9px] text-[14.5px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${
                 active
                   ? "bg-black/[0.065] text-[#1d1d1f] font-medium"
                   : "text-[#3a3a3e] hover:bg-black/[0.04]"
@@ -285,11 +285,11 @@ export function Sidebar({
               </span>
               {item.count !== undefined && item.count > 0 && (
                 item.showPill ? (
-                  <span className="min-w-[20px] px-1.5 py-0.5 rounded-full bg-[#0071E3] text-white text-[10px] font-semibold text-center leading-none">
+                  <span className="min-w-[20px] px-1.5 py-0.5 rounded-full bg-[#0071E3] text-white text-[11px] font-semibold text-center leading-none">
                     {item.count > 99 ? "99+" : item.count}
                   </span>
                 ) : (
-                  <span className="text-[12px] text-[#98989f] tabular-nums font-normal">
+                  <span className="text-[12.5px] text-[#98989f] tabular-nums font-normal">
                     {item.count}
                   </span>
                 )
@@ -313,14 +313,14 @@ export function Sidebar({
                 : "hover:bg-black/[0.04]"
             }`}
           >
-            <span className="-ml-1 w-6 h-6 rounded-full bg-[#0071E3] text-white text-[11px] font-semibold flex items-center justify-center shrink-0 select-none">
+            <span className="-ml-1 w-6 h-6 rounded-full bg-[#0071E3] text-white text-[11.5px] font-semibold flex items-center justify-center shrink-0 select-none">
               {avatarChar}
             </span>
             <span className="flex-1 min-w-0 text-left">
-              <span className="block text-[13px] font-medium text-[#1d1d1f] truncate leading-[1.3]">
+              <span className="block text-[14px] font-medium text-[#1d1d1f] truncate leading-[1.3]">
                 {displayUsername}
               </span>
-              <span className="block text-[11px] text-[#86868b] truncate leading-[1.3] mt-0.5">
+              <span className="block text-[12px] text-[#86868b] truncate leading-[1.3] mt-0.5">
                 账号与同步
               </span>
             </span>
@@ -332,13 +332,13 @@ export function Sidebar({
               onOpenCloudSync();
               onCloseMobile?.();
             }}
-            className="w-full flex items-center justify-between px-3 py-[7px] rounded-[9px] text-[13.5px] text-[#3a3a3e] hover:bg-black/[0.04] transition-colors"
+            className="w-full flex items-center justify-between px-3 py-2 rounded-[9px] text-[14px] text-[#3a3a3e] hover:bg-black/[0.04] transition-colors"
           >
             <span className="flex items-center gap-2.5 min-w-0">
-              <Cloud className="w-4 h-4 shrink-0 text-[#6e6e73]" />
+              <Cloud className="w-[17px] h-[17px] shrink-0 text-[#6e6e73]" />
               <span className="truncate">登录 / 注册</span>
             </span>
-            <span className="text-[11.5px] text-[#98989f] shrink-0 ml-2 tabular-nums">
+            <span className="text-[12px] text-[#98989f] shrink-0 ml-2 tabular-nums">
               {syncStatus === "saving"
                 ? "保存中…"
                 : syncStatus === "error"
@@ -353,18 +353,18 @@ export function Sidebar({
             onOpenSettings();
             onCloseMobile?.();
           }}
-          className="w-full flex items-center justify-between px-3 py-[7px] rounded-[9px] text-[13.5px] text-[#3a3a3e] hover:bg-black/[0.04] transition-colors"
+          className="w-full flex items-center justify-between px-3 py-2 rounded-[9px] text-[14px] text-[#3a3a3e] hover:bg-black/[0.04] transition-colors"
         >
           <span className="flex items-center gap-2.5">
-            <Settings className="w-4 h-4 text-[#6e6e73]" />
+            <Settings className="w-[17px] h-[17px] text-[#6e6e73]" />
             设置
           </span>
           {syncStatus === "saving" && (
-            <Loader2 className="w-3 h-3 animate-spin text-[#86868b]" />
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#86868b]" />
           )}
         </button>
 
-        <div className="pl-[38px] pr-3 pt-1.5 pb-0.5 text-[11.5px] text-[#98989f] flex items-center justify-between">
+        <div className="pl-[39px] pr-3 pt-1.5 pb-0.5 text-[12px] text-[#98989f] flex items-center justify-between">
           <Link
             href="/whats-new"
             onClick={onMarkChangelogRead}

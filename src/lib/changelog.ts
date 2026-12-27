@@ -20,10 +20,22 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.13.4";
+export const APP_VERSION = "1.13.5";
 export const APP_RELEASE_DATE = "2026-12-27";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.13.5",
+    date: "2026-12-27",
+    dateLabel: "2026年12月27日",
+    summary: "放大左侧边栏整体字号与图标比例，提升桌面端目录与导航扫读舒适度。",
+    sections: [{
+      category: "界面细节",
+      items: [
+        { title: "左栏导航调至 14.5px（图标 17px）、顶部标签 13px、目录 13.5px / 13px、标注摘录 13.5px，同时收敛鼠标点击聚焦边框。" },
+      ],
+    }],
+  },
   {
     version: "1.13.4",
     date: "2026-12-27",
