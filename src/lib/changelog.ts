@@ -20,10 +20,23 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.13.2";
+export const APP_VERSION = "1.13.3";
 export const APP_RELEASE_DATE = "2026-12-27";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.13.3",
+    date: "2026-12-27",
+    dateLabel: "2026年12月27日",
+    summary: "改进双语 PDF 排版解析：中英自动分段，修复字间多余空格与连字断词。",
+    sections: [{
+      category: "PDF 导入排版",
+      items: [
+        { title: "增加中英文语言边界分段：纯中文副标题/译文段落不再误拼入相邻英文正文。" },
+        { title: "清理中文字符及中文标点间误插的单个空格（如「先 生」「大 学」），并放宽 fi/fl/ffi 连字字距容差避免拆词（如「o ffi cers」）。" },
+      ],
+    }],
+  },
   {
     version: "1.13.2",
     date: "2026-12-27",

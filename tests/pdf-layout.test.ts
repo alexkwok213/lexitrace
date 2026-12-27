@@ -297,3 +297,36 @@ test("bilingual headings, initial and translated subtitle precede distinct body 
   assert.deepEqual(out, ["## Part I The notes of JOHN H. WATSON, M.D.", "## 第一部分",
     "### Mr. Sherlock Holmes", "### 福尔摩斯先生", "IN the year 1878 I took my degree."]);
 });
+
+test("body-sized Chinese subtitle or short Chinese line never merges into following English body paragraph", () => {
+  const items = [
+    textItem("Mr. Sherlock Holmes", 57, 540, 13, "sans-serif"),
+    textItem("福尔摩斯先生", 57, 518, 11, "serif"),
+    textItem("IN the year 1878 I took my degree of Doctor of Medicine of the University of London.", 57, 502, 11, "serif"),
+    textItem("Having completed my studies there, I was duly attached to the Fifth Fusiliers.", 57, 486, 11, "serif"),
+    textItem("1878年，我获得了伦敦大学医学博士学位。", 57, 470, 11, "serif"),
+  ];
+  const blocks = reconstructRichPageBlocks({ items, page: 1, pageWidth: 595, pageHeight: 842, bodySize: 11 });
+  const out = assembleRichChapterParagraphs({ blocks, singleDoc: true });
+  assert.deepEqual(out, [
+    "### Mr. Sherlock Holmes",
+    "福尔摩斯先生",
+    "IN the year 1878 I took my degree of Doctor of Medicine of the University of London. Having completed my studies there, I was duly attached to the Fifth Fusiliers.",
+    "1878年，我获得了伦敦大学医学博士学位。",
+  ]);
+});
+
+test("collapses spurious single spaces between CJK characters and around CJK punctuation or ligature gaps", () => {
+  const items = [
+    { ...textItem("福尔摩斯先 生", 50, 200, 11), width: 66 },
+    { ...textItem("在印度，", 50, 180, 11), width: 44 },
+    { ...textItem("在我加 入 之前", 96, 180, 11), width: 70 },
+    { ...textItem("other o", 50, 160, 11), width: 34 },
+    { ...textItem("\ufb03", 85.8, 160, 11), width: 9 },
+    { ...textItem("cers", 96.4, 160, 11), width: 20 },
+  ];
+  const lines = buildVisualLines(items, 500, 600);
+  assert.equal(lines[0].text, "福尔摩斯先生");
+  assert.equal(lines[1].text, "在印度，在我加入之前");
+  assert.equal(lines[2].text, "other officers");
+});

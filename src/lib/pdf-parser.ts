@@ -76,6 +76,7 @@ interface LineItem {
   fontFamily: string;
   bold?: boolean;
   italic?: boolean;
+  hadLigature?: boolean;
 }
 
 function median(values: number[]): number {
@@ -174,6 +175,29 @@ function collapseStyledWhitespace(raw: string, rawStyles: CharStyle[]): { text: 
   if (out.endsWith(" ")) {
     out = out.slice(0, -1);
     outStyles.pop();
+  }
+  // Drop spurious single spaces between CJK characters / CJK punctuation (e.g. "福尔摩斯先 生", "在印度， 在我")
+  // while keeping per-character styles 1:1 aligned.
+  const cjkOrPunct = /[\u4e00-\u9fff，。！？；：、（）《》“”‘’]/;
+  if (out.includes(" ") && /[\u4e00-\u9fff]/.test(out)) {
+    let compactOut = "";
+    const compactStyles: CharStyle[] = [];
+    for (let k = 0; k < out.length; k++) {
+      if (
+        out[k] === " " &&
+        k > 0 &&
+        k + 1 < out.length &&
+        cjkOrPunct.test(out[k - 1]) &&
+        cjkOrPunct.test(out[k + 1])
+      ) {
+        continue;
+      }
+      compactOut += out[k];
+      compactStyles.push(outStyles[k]);
+    }
+    out = compactOut;
+    outStyles.length = 0;
+    outStyles.push(...compactStyles);
   }
   void lastNonWsStart;
   // Typographic double quotes: decide open vs close per-character from surrounding context
@@ -321,6 +345,7 @@ export function buildVisualLines(
         fontFamily: it.fontFamily || "",
         bold: Boolean(it.bold),
         italic: Boolean(it.italic),
+        hadLigature: /[\ufb00-\ufb06]/.test(it.str),
       };
     })
     .filter((it) => it.str.trim().length > 0)
@@ -370,6 +395,7 @@ export function buildVisualLines(
       let rawStr = "";
       let rawStyles: CharStyle[] = [];
       let prevItemX1: number | null = null;
+      let prevHadLigature = false;
       for (const item of curItems) {
         const physicalGap = prevItemX1 !== null ? item.x - prevItemX1 : 0;
         const itemStyles: CharStyle[] = new Array(item.str.length).fill(undefined).map(() => ({ ...(item.bold ? { bold: true } : {}), ...(item.italic ? { italic: true } : {}) }));
@@ -384,17 +410,25 @@ export function buildVisualLines(
         while (startB < item.str.length && /\s/.test(item.str[startB])) startB++;
         const bText = item.str.slice(startB);
         const bStyles = itemStyles.slice(startB);
-        if (!rawStr) { rawStr = bText; rawStyles = bStyles; prevItemX1 = item.x1; continue; }
+        if (!rawStr) {
+          rawStr = bText;
+          rawStyles = bStyles;
+          prevItemX1 = item.x1;
+          prevHadLigature = Boolean(item.hadLigature);
+          continue;
+        }
         if (!bText) continue;
         prevItemX1 = prevItemX1 !== null ? Math.max(prevItemX1, item.x1) : item.x1;
         let sep = " ";
         if (/[a-zA-Z]{2,}-$/.test(rawStr) && /^[a-z]{2,}/.test(bText)) { rawStr = rawStr.slice(0, -1); rawStyles = rawStyles.slice(0, -1); sep = ""; }
-        else if (/[\u4e00-\u9fff]$/.test(rawStr) && /^[\u4e00-\u9fff]/.test(bText)) sep = "";
+        else if (/[\u4e00-\u9fff，。！？；：、（）《》“”‘’]$/.test(rawStr) && /^[\u4e00-\u9fff，。！？；：、（）《》“”‘’]/.test(bText)) sep = "";
         else if (/^[,.;:!?)\]}%”’]/.test(bText) || endsWithOpenQuote(rawStr)) sep = "";
+        else if (!explicitSpace && (item.hadLigature || prevHadLigature) && Math.abs(physicalGap) < medianHeight * 0.25) sep = "";
         else if (!explicitSpace && Math.abs(physicalGap) < medianHeight * 0.09) sep = "";
         const sepStyles: CharStyle[] = sep ? [rawStyles[rawStyles.length - 1]] : [];
         rawStr = rawStr + sep + bText;
         rawStyles = rawStyles.concat(sepStyles, bStyles);
+        prevHadLigature = Boolean(item.hadLigature);
       }
       const collapsed = collapseStyledWhitespace(rawStr, rawStyles);
       const text = collapsed.text;
@@ -1365,7 +1399,23 @@ export function reconstructRichPageBlocks(opts: {
       // Callout card vs plain body boundary: never glue a card into surrounding prose
       const prevCardNow = paraLineObjs.length > 0 && paraLineObjs.filter((l) => isCardLineShape(l, paraBodyX)).length / paraLineObjs.length >= 0.6;
       const cardBoundaryBreak = cardNow !== prevCardNow && (cardNow || Math.abs(line.x0 - lastProcessedLine.x0) > bodySize * 0.8);
-      if (isParaBreakByGap || indentBreak || shortLineBreak || cardBoundaryBreak) {
+      // Bilingual script boundary: never glue a pure Chinese subtitle/paragraph into a pure English paragraph (or vice versa)
+      const prevCjkCount = (lastProcessedLine.text.match(/[\u4e00-\u9fff]/g) || []).length;
+      const prevLatinCount = (lastProcessedLine.text.match(/[A-Za-z]/g) || []).length;
+      const nextCjkCount = (text.match(/[\u4e00-\u9fff]/g) || []).length;
+      const nextLatinCount = (text.match(/[A-Za-z]/g) || []).length;
+      const prevPureCjk = prevCjkCount >= 2 && prevLatinCount === 0;
+      const prevPureLatin = prevLatinCount >= 4 && prevCjkCount === 0;
+      const nextPureCjk = nextCjkCount >= 2 && nextLatinCount === 0;
+      const nextPureLatin = nextLatinCount >= 4 && nextCjkCount === 0;
+      const bilingualBoundaryBreak =
+        (prevPureCjk &&
+          nextPureLatin &&
+          (!prevFilled || lastProcessedLine.text.length <= 36 || endsSentence(lastProcessedLine.text))) ||
+        (prevPureLatin &&
+          nextPureCjk &&
+          (!prevFilled || endsSentence(lastProcessedLine.text)));
+      if (isParaBreakByGap || indentBreak || shortLineBreak || cardBoundaryBreak || bilingualBoundaryBreak) {
         flushPara();
         paraParts = [{ text, runs: line.runs }];
         paraLineObjs = [line];
