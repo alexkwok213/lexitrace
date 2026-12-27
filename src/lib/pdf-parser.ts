@@ -1731,10 +1731,102 @@ export function detectTocOutline(
     if (matched) verified.push({ title: c.title.trim(), pageNumber: c.pageNumber });
   }
 
-  if (verified.length < 2) {
-    return { outline: [], tocPageNumbers: [] };
+  if (verified.length >= 2) {
+    return { outline: verified, tocPageNumbers: [...tocPages].sort((a, b) => a - b) };
   }
-  return { outline: verified, tocPageNumbers: [...tocPages].sort((a, b) => a - b) };
+
+  // Fallback pass for ebook-converted PDFs whose printed 目录/Contents pages list chapter titles WITHOUT page numbers.
+  const unnumberedTocPages: number[] = [];
+  const unnumberedTitles: string[] = [];
+  let inTocPages = false;
+  for (let p = 0; p < scanLimit; p++) {
+    const items = rawItemsByPage[p] || [];
+    const valid = items.filter((it) => it.str.trim().length > 0);
+    if (valid.length === 0) continue;
+    const sorted = [...valid].sort((a, b) => (Math.abs(a.y - b.y) > 3 ? b.y - a.y : a.x - b.x));
+    const rows: string[] = [];
+    let curRow: PdfTextItem[] = [];
+    for (const it of sorted) {
+      if (curRow.length > 0 && Math.abs(curRow[0].y - it.y) <= 3.5) {
+        curRow.push(it);
+      } else {
+        if (curRow.length > 0) {
+          curRow.sort((a, b) => a.x - b.x);
+          rows.push(curRow.map((x) => x.str.trim()).filter(Boolean).reduce((acc, s) => joinWrappedLine(acc, s), ""));
+        }
+        curRow = [it];
+      }
+    }
+    if (curRow.length > 0) {
+      curRow.sort((a, b) => a.x - b.x);
+      rows.push(curRow.map((x) => x.str.trim()).filter(Boolean).reduce((acc, s) => joinWrappedLine(acc, s), ""));
+    }
+
+    const hasTocHeader = rows.some((r) => /^(?:目录|contents|table of contents)$/i.test(r.trim()));
+    if (!inTocPages && !hasTocHeader) continue;
+
+    const shortLines = rows.filter((r) => {
+      const t = r.trim();
+      return t.length >= 2 && t.length <= 105 && !isPageNumberNoise(t);
+    });
+    const avgLen =
+      shortLines.length > 0
+        ? shortLines.reduce((sum, s) => sum + s.length, 0) / shortLines.length
+        : 999;
+    const looksLikeTocContinuation =
+      hasTocHeader || (inTocPages && shortLines.length >= 4 && shortLines.length / Math.max(1, rows.length) >= 0.7 && avgLen <= 65);
+
+    if (!looksLikeTocContinuation) {
+      if (inTocPages) break;
+      continue;
+    }
+
+    inTocPages = true;
+    unnumberedTocPages.push(p + 1);
+    for (const line of shortLines) {
+      const t = line.trim();
+      if (/^(?:目录|contents|table of contents|封面|cover|版权信息|copyright)$/i.test(t)) continue;
+      if (/^\d+[.、)\s]+(?:目录|封面|版权信息|cover|copyright)$/i.test(t)) continue;
+      unnumberedTitles.push(t);
+    }
+  }
+
+  if (unnumberedTitles.length >= 2 && unnumberedTocPages.length > 0) {
+    const startSearchPage = unnumberedTocPages[unnumberedTocPages.length - 1] + 1;
+    let cursorPage = startSearchPage;
+    const matchedOutline: PdfOutlineEntry[] = [];
+    const usedPages = new Set<number>();
+
+    const stripLeadingNum = (s: string) => s.replace(/^(?:\d+[.、)\s]+|[IVXLC]+[.、)\s]+)/i, "").trim();
+
+    for (const title of unnumberedTitles) {
+      const bare = stripLeadingNum(title);
+      if (bare.length < 2) continue;
+      for (let pg = cursorPage; pg <= pageCount; pg++) {
+        const blocks = richPages[pg - 1] || [];
+        const candidatesOnPage = blocks
+          .filter((b) => b.kind === "title" || b.kind === "heading" || (b.kind === "paragraph" && b.text.length <= 110))
+          .map((b) => b.text);
+        const hit = candidatesOnPage.some(
+          (t) => titlesMatch(t, title) || titlesMatch(stripLeadingNum(t), bare)
+        );
+        if (hit) {
+          if (!usedPages.has(pg)) {
+            usedPages.add(pg);
+            matchedOutline.push({ title, pageNumber: pg });
+          }
+          cursorPage = pg;
+          break;
+        }
+      }
+    }
+
+    if (matchedOutline.length >= 2) {
+      return { outline: matchedOutline, tocPageNumbers: unnumberedTocPages };
+    }
+  }
+
+  return { outline: [], tocPageNumbers: [] };
 }
 
 function countWords(paragraphs: string[]): number {

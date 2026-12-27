@@ -5,7 +5,6 @@ import { BookOpen, Loader2, Menu, PanelLeftOpen, AlertCircle, RotateCw } from "l
 import { Sidebar, type NavTab } from "@/components/Sidebar";
 import { reviseText } from "@/lib/reader-edits";
 import { HomeDashboardView } from "@/components/HomeDashboardView";
-import { pdfSource } from "@/lib/pdf-source";
 import {
   bookBodyVersion,
   deleteCachedBookBody,
@@ -854,6 +853,14 @@ export default function HomePage() {
     void loadState().then(() => loadAIProfilesStore(stateRef.current.settings));
 
     try {
+      if (typeof indexedDB !== "undefined") {
+        // Reclaim browser storage from legacy local original-PDF cache
+        indexedDB.deleteDatabase("lexitrace-pdf-sources");
+      }
+    } catch {
+      // ignore
+    }
+    try {
       const seen = window.localStorage.getItem("lexitrace.lastSeenVersion");
       if (seen === APP_VERSION) setHasUnreadChangelog(false);
       else if (seen) setHasUnreadChangelog(true);
@@ -1114,13 +1121,9 @@ export default function HomePage() {
   );
 
   const handleImportPdf = useCallback(
-    async (docs: DocumentItem[], file?: File) => {
+    async (docs: DocumentItem[], _file?: File) => {
+      void _file;
       const scope = getUnflushedScopeKey(storageMetaRef.current);
-      if (file && docs.length === 1) {
-        await pdfSource(scope + ":" + docs[0].id, file).catch(() =>
-          showToast("原文件未能保存在此浏览器，阅读原版时可重新关联"));
-        if (scope !== getUnflushedScopeKey(storageMetaRef.current)) return false;
-      }
       pendingPdfIds.current = [...pendingPdfIds.current, ...docs.map(d => d.id)];
       commitState(
         (curr) => {
@@ -1194,7 +1197,6 @@ export default function HomePage() {
       const uid = storageMetaRef.current.userId;
       for (const id of removed) {
         if (/^doc-(book|pdf)-/.test(id)) {
-          void pdfSource(getUnflushedScopeKey(storageMetaRef.current) + ":" + id, null).catch(() => undefined);
           if (uid) void deleteCachedBookBody(uid, id);
         }
       }
@@ -2315,7 +2317,6 @@ export default function HomePage() {
           )}
           {activeTab === "read" && (!bookId || activeDoc) && (
             <ReaderView
-              pdfScope={getUnflushedScopeKey(storageMeta)}
               documents={state.documents}
               activeDoc={activeDoc}
               highlights={state.highlights}

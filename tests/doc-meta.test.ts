@@ -9,6 +9,7 @@ import {
   mergeDocsIntoBook,
   normalizeTextSpaces,
 } from "../src/lib/doc-meta";
+import { detectTocOutline } from "../src/lib/pdf-parser";
 import type { DocumentItem } from "../src/lib/types";
 
 test("cleanTags strips junk PDF defaults and long book titles and splits Chinese/English commas", () => {
@@ -167,4 +168,85 @@ test("getCleanCardSubtitle suppresses 本地文件 / PDF 导入 clutter", () => 
     getCleanCardSubtitle({ ...base, subtitle: "本地文件：foo.md · Long Name", author: "Ryan Lopopolo" }),
     "Ryan Lopopolo"
   );
+});
+
+test("extractDocToc replaces synthetic 15-page chunks with real chapter headings matched from printed TOC and body", () => {
+  const paragraphs = [
+    "# The Complete Sherlock Holmes（第 1–15 页）",
+    "## 目录",
+    "1. 封面",
+    "2. 版权信息",
+    "1. A Study in Scarlet",
+    "2. The Science of Deduction",
+    "3. The Lauriston Garden Mystery",
+    "In the year 1878 I took my degree of Doctor of Medicine of the University of London and proceeded to Netley.",
+    "1. A Study in Scarlet",
+    "Long narrative paragraph of chapter one discussing Netley and the Fifth Northumberland Fusiliers.",
+    "# The Complete Sherlock Holmes（第 16–30 页）",
+    "2. The Science of Deduction",
+    "Sherlock Holmes was not a difficult man to live with and his habits were regular.",
+    "# The Complete Sherlock Holmes（第 31–45 页）",
+    "3. The Lauriston Garden Mystery",
+    "I confess that I was considerably startled by this fresh proof of the practical nature of my companion theories.",
+  ];
+  const toc = extractDocToc({
+    title: "The Complete Sherlock Holmes",
+    paragraphs,
+    meta: {
+      contentType: "book",
+      chapters: [
+        { title: "The Complete Sherlock Holmes（第 1–15 页）", level: 1, paragraphIndex: 0, pageStart: 1, pageEnd: 15 },
+        { title: "目录", level: 2, paragraphIndex: 1 },
+        { title: "The Complete Sherlock Holmes（第 16–30 页）", level: 1, paragraphIndex: 10, pageStart: 16, pageEnd: 30 },
+        { title: "The Complete Sherlock Holmes（第 31–45 页）", level: 1, paragraphIndex: 13, pageStart: 31, pageEnd: 45 },
+      ],
+    },
+  });
+  assert.deepEqual(
+    toc.map((t) => ({ title: t.title, idx: t.paragraphIndex, level: t.level })),
+    [
+      { title: "1. A Study in Scarlet", idx: 8, level: 1 },
+      { title: "2. The Science of Deduction", idx: 11, level: 1 },
+      { title: "3. The Lauriston Garden Mystery", idx: 14, level: 1 },
+    ]
+  );
+});
+
+test("detectTocOutline detects unnumbered ebook-style printed TOC pages by matching body titles", () => {
+  const mkItem = (str: string, y: number) => ({
+    str,
+    x: 50,
+    y,
+    width: str.length * 6,
+    height: 12,
+    fontSize: 12,
+    fontFamily: "serif",
+    fontName: "F1",
+    hasEOL: true,
+  });
+  const rawItemsByPage = [
+    [
+      mkItem("目录", 740),
+      mkItem("1. 封面", 710),
+      mkItem("1. A Study in Scarlet", 680),
+      mkItem("2. The Science of Deduction", 650),
+      mkItem("3. The Lauriston Garden Mystery", 620),
+    ],
+    [mkItem("A Study in Scarlet", 740), mkItem("Body of chapter 1...", 700)],
+    [mkItem("The Science of Deduction", 740), mkItem("Body of chapter 2...", 700)],
+    [mkItem("The Lauriston Garden Mystery", 740), mkItem("Body of chapter 3...", 700)],
+  ];
+  const richPages = [
+    [{ kind: "heading" as const, level: 2 as const, text: "目录", page: 1 }],
+    [{ kind: "title" as const, text: "1. A Study in Scarlet", page: 2 }],
+    [{ kind: "title" as const, text: "2. The Science of Deduction", page: 3 }],
+    [{ kind: "title" as const, text: "3. The Lauriston Garden Mystery", page: 4 }],
+  ];
+  const res = detectTocOutline(rawItemsByPage, richPages, 4);
+  assert.deepEqual(res.tocPageNumbers, [1]);
+  assert.deepEqual(res.outline, [
+    { title: "1. A Study in Scarlet", pageNumber: 2 },
+    { title: "2. The Science of Deduction", pageNumber: 3 },
+    { title: "3. The Lauriston Garden Mystery", pageNumber: 4 },
+  ]);
 });

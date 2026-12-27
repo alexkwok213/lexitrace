@@ -1,7 +1,5 @@
 "use client";
 
-import { PdfOriginal } from "./PdfOriginal";
-import { sourcePage } from "@/lib/pdf-position";
 import { pageStarts, pageForParagraph } from "@/lib/reader-pages";
 import React, { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
@@ -96,7 +94,6 @@ import type {
 } from "@/lib/types";
 
 interface ReaderViewProps {
-  pdfScope: string;
   documents: DocumentItem[];
   activeDoc: DocumentItem | null;
   highlights: HighlightItem[];
@@ -307,7 +304,6 @@ function extractContextSentence(paragraph: string, start: number, end: number): 
 }
 
 export function ReaderView({
-  pdfScope,
   documents,
   activeDoc,
   highlights,
@@ -347,8 +343,7 @@ export function ReaderView({
   onJumpToSource,
 }: ReaderViewProps) {
   // 流利说双 Tab：原文 vs 讲解
-  const [readerMode, setReaderMode] = useState<"original" | "guide" | "pdf">("original");
-  const [originalPage, setOriginalPage] = useState({ page: 1, index: 0, visit: 0 });
+  const [readerMode, setReaderMode] = useState<"original" | "guide">("original");
   const isPdf = !!activeDoc && (/^doc-(book|pdf)-/.test(activeDoc.id) || !!activeDoc.meta?.pdfPages);
   // 扇贝阅读外观配置：纸色 + 字号 + 标注开关 + 单击查词开关
   const [theme, setTheme] = useState<ReaderTheme>("white");
@@ -2450,14 +2445,6 @@ export function ReaderView({
 
 
   const jumpToTocItem = (entry: TocItem) => {
-    if (readerMode === "pdf") {
-      setOriginalPage(prev => ({
-        page: entry.pageStart ?? sourcePage(activeDoc, entry.paragraphIndex),
-        index: entry.paragraphIndex, visit: prev.visit + 1,
-      }));
-      if (window.innerWidth < 1024) setMobileTocOpen(false);
-      return;
-    }
     revealPage(entry.paragraphIndex);
     setScrollParaIdx(entry.paragraphIndex);
     setFlashedPara(entry.paragraphIndex);
@@ -3072,25 +3059,10 @@ export function ReaderView({
           <div className={`apple-segmented shrink-0 @max-[360px]:[&>button]:!px-2 ${isDarkSurface ? "[&>button:not([data-active=true])]:!text-zinc-300" : ""}`}>
             <button
               data-active={readerMode === "original"}
-              onClick={() => {
-                setReaderMode("original");
-                if (readerMode === "pdf") requestAnimationFrame(() =>
-                  document.getElementById("para-" + scrollParaIdx)?.scrollIntoView({ block: "start" }));
-              }}
+              onClick={() => setReaderMode("original")}
             >
-              {isPdf ? "精读" : "原文"}
+              原文
             </button>
-            {isPdf && <button data-active={readerMode === "pdf"} title="原版 PDF · 文件仅存当前浏览器"
-              onClick={() => {
-                if (readerMode === "pdf") return;
-                stopAudio();
-                setPopup(null);
-                if (scrollThrottleRef.current) clearTimeout(scrollThrottleRef.current);
-                scrollThrottleRef.current = null;
-                const current = scrollParaIdx;
-                setOriginalPage({ page: sourcePage(activeDoc, current), index: current, visit: 0 });
-                setReaderMode("pdf");
-              }}>原版</button>}
             <button
               data-active={readerMode === "guide"}
               onClick={() => setReaderMode("guide")}
@@ -3413,26 +3385,6 @@ export function ReaderView({
           </div>
         )}
 
-        {readerMode === "pdf" && isPdf ? (
-          <PdfOriginal key={pdfScope + activeDoc.id + ":" + originalPage.visit} sourceKey={pdfScope + ":" + activeDoc.id}
-            doc={activeDoc} startPage={originalPage.page} startIndex={originalPage.index} highlights={showMarks ? docHighlights : []} notice={showToast}
-            onPosition={(_, index) => {
-              if (index === undefined || index < 0 || index === scrollParaIdx) return;
-              revealPage(index);
-              setScrollParaIdx(index);
-              const pct = Math.min(99, Math.round(index * 100 / activeDoc.paragraphs.length));
-              setScrollPct(pct);
-              lastReportedScrollRef.current = { docId: activeDoc.id, para: index, pct };
-              onUpdateReadingProgress(activeDoc.id, {
-                paragraphIndex: index, scrollPercent: pct, totalParagraphs: activeDoc.paragraphs.length,
-              });
-            }}
-            onSelect={(idx, start, end, rect, tap) => {
-              const para = activeDoc.paragraphs[idx];
-              if (!tap) selectText(idx, para, start, end, rect);
-              else if (tapLookupEnabled) openWordPopover(rect, idx, para, para.slice(start, end), start);
-            }} />
-        ) : <>
         {paged && (
           <nav aria-label="阅读分页" className={`flex shrink-0 items-center justify-center gap-2 border-b py-1 text-xs tabular-nums ${ts.border} ${ts.body}`}>
             <button className="rounded-lg px-2 py-2 hover:bg-current/5 disabled:opacity-35" disabled={page === 0}
@@ -4114,7 +4066,6 @@ export function ReaderView({
             )}
           </article>
         </div>
-        </>}
 
         {/* Docked inline vocab drawer (flush above bottom toolbar, aligned to reading measure) */}
         {vocabDrawerOpen && (() => {

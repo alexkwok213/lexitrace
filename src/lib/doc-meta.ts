@@ -380,11 +380,175 @@ function headingLevelOf(para: string): 0 | 1 | 2 {
  * Uses explicit meta.chapters for books when present; otherwise derives from # / ## headings.
  * Returns [] when fewer than 2 meaningful entries exist.
  */
+const SYNTHETIC_CHUNK_TITLE_RE =
+  /(?:[（(]\s*第\s*\d+\s*[–—-]\s*\d+\s*页\s*[）)]|^PDF\s*第\s*\d+\s*[–—-]\s*\d+\s*页)$/i;
+
+const FRONT_MATTER_NOISE_RE = /^(?:目录|contents|table of contents|封面|cover|版权信息|copyright)$/i;
+
+function normalizeTocKey(raw: string): string {
+  return normalizeTextSpaces(raw)
+    .replace(/^#{1,3}\s+/, "")
+    .replace(/^(?:\d+[.、)\s]+|[IVXLC]+[.、)\s]+)/i, "")
+    .replace(/[’‘]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/[\s·•:：\-–—]+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function isSyntheticChunkTitle(title: string): boolean {
+  return SYNTHETIC_CHUNK_TITLE_RE.test(normalizeTextSpaces(title));
+}
+
+function recoverRealTocFromSyntheticChunks(
+  paras: string[],
+  valid: TocItem[],
+  pdfPages?: number[]
+): TocItem[] | null {
+  const l1 = valid.filter((c) => c.level === 1);
+  if (l1.length < 2) return null;
+  const syntheticCount = l1.filter((c) => isSyntheticChunkTitle(c.title)).length;
+  if (syntheticCount / l1.length < 0.7) return null;
+
+  const pageForPara = (idx: number): number | undefined => {
+    const exact = pdfPages?.[idx];
+    if (typeof exact === "number" && exact >= 1) return exact;
+    let fallback: number | undefined;
+    for (const c of l1) {
+      if (c.paragraphIndex <= idx && typeof c.pageStart === "number") {
+        fallback = c.pageStart;
+      } else if (c.paragraphIndex > idx) {
+        break;
+      }
+    }
+    return fallback;
+  };
+
+  // 1. Detect an embedded printed TOC block near the start of the book (e.g. `## 目录` + list of chapter titles)
+  let tocHeaderIdx = -1;
+  const headerScanLimit = Math.min(40, paras.length);
+  for (let i = 0; i < headerScanLimit; i++) {
+    const plain = normalizeTextSpaces((paras[i] || "").replace(/^#{1,3}\s+/, ""));
+    if (/^(?:目录|contents|table of contents)$/i.test(plain)) {
+      tocHeaderIdx = i;
+      break;
+    }
+  }
+
+  let tocEndIdx = -1;
+  const printedTocEntries: { title: string; key: string }[] = [];
+  const seenPrintedKeys = new Set<string>();
+  if (tocHeaderIdx >= 0) {
+    const maxEnd = Math.min(paras.length, tocHeaderIdx + 320);
+    for (let i = tocHeaderIdx + 1; i < maxEnd; i++) {
+      const raw = (paras[i] || "").trim();
+      if (!raw) continue;
+      if (raw.startsWith("[图片]") || raw.startsWith("[表格]") || raw.startsWith("[代码块]")) continue;
+      const plain = normalizeTextSpaces(raw.replace(/^#{1,3}\s+/, ""));
+      if (!plain) continue;
+      if (isSyntheticChunkTitle(plain)) continue;
+      // Stop when hitting real narrative prose (long paragraph, sentence ending in punctuation, or multi-sentence prose)
+      const sentenceEnds = (plain.match(/[.!?。！？](?:\s|$)/g) || []).length;
+      const endsWithSentencePunct = /[.!?。！？]$/.test(plain);
+      const wordCount = plain.split(/\s+/).filter(Boolean).length;
+      if (
+        plain.length > 115 ||
+        (plain.length > 65 && sentenceEnds >= 2) ||
+        (endsWithSentencePunct && (plain.length >= 45 || wordCount >= 9))
+      ) {
+        break;
+      }
+      const key = normalizeTocKey(plain);
+      // If we hit a title already listed in the printed TOC, the real chapter body has started.
+      if (printedTocEntries.length >= 2 && key.length >= 4 && seenPrintedKeys.has(key)) {
+        break;
+      }
+      tocEndIdx = i;
+      if (key.length >= 2 && !FRONT_MATTER_NOISE_RE.test(key)) {
+        printedTocEntries.push({ title: plain, key });
+        seenPrintedKeys.add(key);
+      }
+    }
+  }
+
+  const matchedByPara = new Map<number, TocItem>();
+  const addEntry = (idx: number, title: string) => {
+    if (idx < 0 || idx >= paras.length) return;
+    if (tocHeaderIdx >= 0 && idx >= tocHeaderIdx && idx <= tocEndIdx) return;
+    if (matchedByPara.has(idx)) return;
+    const clean = normalizeTextSpaces(title.replace(/^#{1,3}\s+/, ""));
+    if (!clean || isSyntheticChunkTitle(clean)) return;
+    const key = normalizeTocKey(clean);
+    if (!key || FRONT_MATTER_NOISE_RE.test(key)) return;
+    matchedByPara.set(idx, {
+      title: clean,
+      paragraphIndex: idx,
+      level: 1,
+      pageStart: pageForPara(idx),
+    });
+  };
+
+  // 2. Match printed TOC entries sequentially against short standalone paragraphs in the body
+  if (printedTocEntries.length >= 2) {
+    let cursor = Math.max(0, tocEndIdx + 1);
+    for (const entry of printedTocEntries) {
+      for (let i = cursor; i < paras.length; i++) {
+        const raw = (paras[i] || "").trim();
+        if (!raw || raw.startsWith("[图片]") || raw.startsWith("[表格]") || raw.startsWith("[代码块]")) {
+          continue;
+        }
+        const plain = normalizeTextSpaces(raw.replace(/^#{1,3}\s+/, ""));
+        if (plain.length < 2 || plain.length > 130 || isSyntheticChunkTitle(plain)) continue;
+        const pKey = normalizeTocKey(plain);
+        if (
+          pKey === entry.key ||
+          (entry.key.length >= 6 && pKey.length >= 6 && (pKey.includes(entry.key) || entry.key.includes(pKey)))
+        ) {
+          addEntry(i, entry.title);
+          cursor = i + 1;
+          break;
+        }
+      }
+    }
+  }
+
+  // 3. Also include genuine markdown headings (## / ###) and non-synthetic level-2 entries outside the TOC block
+  for (const c of valid) {
+    if (c.level === 2) addEntry(c.paragraphIndex, c.title);
+  }
+  for (let i = Math.max(0, tocEndIdx + 1); i < paras.length; i++) {
+    const raw = (paras[i] || "").trim();
+    if (raw.startsWith("## ") || raw.startsWith("### ")) {
+      addEntry(i, raw);
+    }
+  }
+
+  const recovered = Array.from(matchedByPara.values()).sort(
+    (a, b) => a.paragraphIndex - b.paragraphIndex
+  );
+  // Deduplicate adjacent entries with identical normalized titles within 2 paragraphs
+  const deduped: TocItem[] = [];
+  for (const item of recovered) {
+    const prev = deduped[deduped.length - 1];
+    if (
+      prev &&
+      item.paragraphIndex - prev.paragraphIndex <= 2 &&
+      normalizeTocKey(prev.title) === normalizeTocKey(item.title)
+    ) {
+      continue;
+    }
+    deduped.push(item);
+  }
+
+  return deduped.length >= 2 ? deduped : null;
+}
+
 export function extractDocToc(
   doc: Pick<DocumentItem, "title" | "paragraphs" | "meta">
 ): TocItem[] {
   const paras = doc.paragraphs || [];
-  const explicit = sanitizeDocumentMeta(doc.meta || {}).chapters;
+  const sanitized = sanitizeDocumentMeta(doc.meta || {});
+  const explicit = sanitized.chapters;
   if (explicit && explicit.length > 0) {
     const valid = explicit
       .filter((c) => c.paragraphIndex < paras.length)
@@ -395,7 +559,11 @@ export function extractDocToc(
         pageStart: c.pageStart,
         pageEnd: c.pageEnd,
       }));
-    if (valid.length >= 2) return valid;
+    if (valid.length >= 2) {
+      const recovered = recoverRealTocFromSyntheticChunks(paras, valid, sanitized.pdfPages);
+      if (recovered) return recovered;
+      return valid;
+    }
   }
 
   const items: TocItem[] = [];

@@ -20,10 +20,24 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.13.1";
+export const APP_VERSION = "1.13.2";
 export const APP_RELEASE_DATE = "2026-12-27";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.13.2",
+    date: "2026-12-27",
+    dateLabel: "2026年12月27日",
+    summary: "精简移除占空间的原版 PDF 缓存，全面升级书籍真实章节目录识别。",
+    sections: [{
+      category: "阅读与目录",
+      items: [
+        { title: "移除「原版」PDF 视图与本地大文件缓存，自动回收旧缓存空间，顶栏回归纯净的「原文 / 讲解」双视图。" },
+        { title: "升级书籍目录提取：自动剥离机械的「PDF 第 X–Y 页」分组，直接展示真实章节标题（对已导入旧书同样生效）。" },
+        { title: "导入电子书转制的无页码目录 PDF 时，自动按正文反查真实章节页码生成大纲。" },
+      ],
+    }],
+  },
   {
     version: "1.13.1",
     date: "2026-12-27",
