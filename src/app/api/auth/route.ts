@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createClient, getAuthenticatedUser } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { checkRateLimit, clientIpFromRequest } from "@/lib/rate-limit";
 import {
   getAllowedCorsHeaders,
   hasJsonContentType,
@@ -19,19 +20,10 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// Lightweight per-instance rate limit against brute-force proxying.
-const attempts = new Map<string, { count: number; resetAt: number }>();
+// Bounded sliding-window rate limit against brute-force proxying.
 function allowAttempt(request: Request, bucket = "auth", limit = 30): boolean {
-  const ip = (request.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "local";
-  const key = `${bucket}:${ip}`;
-  const now = Date.now();
-  const item = attempts.get(key);
-  if (!item || item.resetAt <= now) {
-    attempts.set(key, { count: 1, resetAt: now + 5 * 60 * 1000 });
-    return true;
-  }
-  item.count += 1;
-  return item.count <= limit;
+  const key = `${bucket}:${clientIpFromRequest(request)}`;
+  return checkRateLimit(key, { limit, windowMs: 5 * 60 * 1000 }).allowed;
 }
 
 function friendlyAuthError(message: string, viaUsername = false): string {

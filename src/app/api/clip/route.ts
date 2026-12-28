@@ -12,6 +12,7 @@ import { readState, writeState } from "@/lib/store";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { writeCloudKnowledge } from "@/lib/supabase/knowledge";
 import { getAuthenticatedUser } from "@/lib/supabase/server";
+import { checkRateLimit, clientIpFromRequest } from "@/lib/rate-limit";
 import {
   getAllowedCorsHeaders,
   hasJsonContentType,
@@ -95,6 +96,14 @@ export async function POST(request: Request) {
   if (!hasJsonContentType(request)) {
     return jsonWithCors(request, { error: "请使用 application/json" }, 415);
   }
+  const contentLength = Number(request.headers.get("content-length") || 0);
+  if (Number.isFinite(contentLength) && contentLength > 20 * 1024 * 1024) {
+    return jsonWithCors(
+      request,
+      { error: "剪藏内容体积超过 20MB 上限，请关闭「转存图片」后重试。" },
+      413
+    );
+  }
 
   try {
     const configured = isSupabaseConfigured();
@@ -112,6 +121,23 @@ export async function POST(request: Request) {
           code: "AUTH_REQUIRED",
         },
         401
+      );
+    }
+
+    const rl = checkRateLimit(
+      auth.user?.id ? `clip:user:${auth.user.id}` : `clip:ip:${clientIpFromRequest(request)}`,
+      { limit: 30, windowMs: 5 * 60 * 1000 }
+    );
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `剪藏请求过于频繁，请 ${rl.retryAfterSec} 秒后再试。` },
+        {
+          status: 429,
+          headers: {
+            ...getAllowedCorsHeaders(request),
+            "Retry-After": String(rl.retryAfterSec),
+          },
+        }
       );
     }
 

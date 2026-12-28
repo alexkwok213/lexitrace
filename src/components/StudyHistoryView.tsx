@@ -262,7 +262,7 @@ export function StudyHistoryView({
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="搜索查过的词、释义或原句…"
-                  className="apple-input !pl-9 !rounded-full"
+                  className="apple-input !pl-9 !py-1.5 !rounded-full !bg-white"
                 />
               </div>
               <div className="apple-segmented">

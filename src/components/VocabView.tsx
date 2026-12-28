@@ -151,6 +151,8 @@ export function VocabView({
   }, [initialBandFilter?.nonce]);
 
   const [mobileShowDetail, setMobileShowDetail] = useState(false);
+  const [batchMode, setBatchMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [dictCache, setDictCache] = useState<Record<string, LocalDictResult>>({});
   const [dictLoading, setDictLoading] = useState(false);
   const [activeOxford, setActiveOxford] = useState<OxfordEntry | null>(null);
@@ -174,6 +176,14 @@ export function VocabView({
 
   // Oxford illustration lightbox
   const [lightboxImage, setLightboxImage] = useState<{ url: string; alt: string } | null>(null);
+  useEffect(() => {
+    if (!lightboxImage) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLightboxImage(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [lightboxImage]);
 
   // Context AI explain state
   const [explainingOccId, setExplainingOccId] = useState<string | null>(null);
@@ -496,6 +506,128 @@ export function VocabView({
     );
   };
 
+  const toggleSelectId = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAllFiltered = () => {
+    const allSelected = filtered.length > 0 && filtered.every((c) => selectedIds.has(c.id));
+    if (allSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filtered.map((c) => c.id)));
+    }
+  };
+
+  const handleBatchStatus = (nextStatus: "learning" | "mastered") => {
+    const targets = filtered.filter((c) => selectedIds.has(c.id));
+    if (targets.length === 0) return;
+    for (const c of targets) {
+      onUpdateVocab(c.id, applyManualVocabStatus(c.srsStage, nextStatus));
+    }
+    flashSaved(
+      nextStatus === "mastered"
+        ? `已将 ${targets.length} 个词标为已掌握`
+        : `已将 ${targets.length} 个词标为学习中`
+    );
+    setSelectedIds(new Set());
+    setBatchMode(false);
+  };
+
+  const handleBatchDelete = async () => {
+    const targets = filtered.filter((c) => selectedIds.has(c.id));
+    if (targets.length === 0) return;
+    const ok = await confirm({
+      title: `批量删除 ${targets.length} 张词卡？`,
+      message: "删除后原文中对应的生词高亮也会一并移除，且无法撤回。",
+      confirmLabel: `删除 ${targets.length} 张`,
+    });
+    if (!ok) return;
+    stopAllAudio();
+    for (const c of targets) {
+      onDeleteVocab(c.id);
+    }
+    setSelectedIds(new Set());
+    setBatchMode(false);
+  };
+
+  // Keyboard navigation in VocabView: ↑/↓ or J/K step words, R pronounce, M toggle mastered, B bookmark
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (editingMemory || lightboxImage || filtered.length === 0) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+        return;
+      }
+      const key = e.key;
+      if (
+        key === "ArrowDown" ||
+        key === "j" ||
+        key === "J" ||
+        key === "ArrowUp" ||
+        key === "k" ||
+        key === "K"
+      ) {
+        e.preventDefault();
+        const curIdx = activeCard ? filtered.findIndex((c) => c.id === activeCard.id) : -1;
+        const delta = key === "ArrowDown" || key === "j" || key === "J" ? 1 : -1;
+        const nextIdx =
+          curIdx < 0 ? 0 : Math.max(0, Math.min(filtered.length - 1, curIdx + delta));
+        const nextCard = filtered[nextIdx];
+        if (nextCard && nextCard.id !== activeCard?.id) {
+          onSelectLemma(nextCard.lemma);
+          requestAnimationFrame(() => {
+            document
+              .querySelector<HTMLElement>(`[data-vocab-id="${nextCard.id}"]`)
+              ?.scrollIntoView({ block: "nearest" });
+          });
+        }
+        return;
+      }
+      if (!activeCard) return;
+      if (key === "r" || key === "R") {
+        e.preventDefault();
+        const oxfordKey = oxfordAudio.us || oxfordAudio.uk || oxfordAudio.fallback;
+        if (oxfordKey) playOxfordAudio(oxfordKey);
+        else speakWithAccent(activeCard.word, "en-US", `tts:us:${activeCard.id}`);
+        return;
+      }
+      if (key === "m" || key === "M") {
+        e.preventDefault();
+        const nextSt = activeCard.status === "mastered" ? "learning" : "mastered";
+        onUpdateVocab(activeCard.id, applyManualVocabStatus(activeCard.srsStage, nextSt));
+        flashSaved(
+          nextSt === "mastered" ? "已标为已掌握（30 天后复查）" : "已标为学习中（明天复习）"
+        );
+        return;
+      }
+      if (key === "b" || key === "B") {
+        e.preventDefault();
+        onUpdateVocab(activeCard.id, { bookmarked: !activeCard.bookmarked });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [
+    editingMemory,
+    lightboxImage,
+    filtered,
+    activeCard,
+    onSelectLemma,
+    onUpdateVocab,
+    oxfordAudio,
+    playOxfordAudio,
+    speakWithAccent,
+    flashSaved,
+  ]);
+
   const openMemoryEditor = (focusNote = false) => {
     if (!activeCard) return;
     setDraftMeaning(activeCard.meaning || "");
@@ -611,21 +743,38 @@ export function VocabView({
             </div>
             <div className="flex items-center gap-1.5">
               {vocabCards.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    downloadTextFile(
-                      `lexitrace-anki-${new Date().toISOString().slice(0, 10)}.tsv`,
-                      exportVocabToAnkiTsv(filtered.length > 0 ? filtered : vocabCards, highlights),
-                      "text/tab-separated-values;charset=utf-8"
-                    );
-                  }}
-                  className="apple-icon-btn !w-8 !h-8"
-                  title="导出当前词表为 Anki TSV"
-                  aria-label="导出 Anki TSV"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBatchMode((v) => !v);
+                      setSelectedIds(new Set());
+                    }}
+                    className={`px-2.5 py-1.5 rounded-full text-[11.5px] font-medium transition-colors cursor-pointer ${
+                      batchMode
+                        ? "bg-[#0071E3]/12 text-[#0071E3]"
+                        : "bg-[#F2F2F5] text-[#5e5e63] hover:bg-[#E8E8ED]"
+                    }`}
+                    title="批量管理词卡"
+                  >
+                    {batchMode ? "完成" : "批量"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      downloadTextFile(
+                        `lexitrace-anki-${new Date().toISOString().slice(0, 10)}.tsv`,
+                        exportVocabToAnkiTsv(filtered.length > 0 ? filtered : vocabCards, highlights),
+                        "text/tab-separated-values;charset=utf-8"
+                      );
+                    }}
+                    className="apple-icon-btn !w-8 !h-8"
+                    title="导出当前词表为 Anki TSV"
+                    aria-label="导出 Anki TSV"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                  </button>
+                </>
               )}
               <button onClick={() => onGoToReview(docFilter !== "all" ? docFilter : undefined)} className="apple-btn-primary !py-1.5 !px-3.5 !text-[12px]">
                 <RotateCcw className="w-3.5 h-3.5" /> 去复习
@@ -688,7 +837,7 @@ export function VocabView({
               <select
                 value={docFilter}
                 onChange={(e) => setDocFilter(e.target.value)}
-                className="apple-input !py-1 !px-2.5 !text-[11.5px] !rounded-lg flex-1 min-w-0"
+                className="apple-input !py-1.5 !pl-2.5 !pr-7 !text-[11.5px] !rounded-lg flex-1 min-w-0"
                 title="按来源文章筛选"
               >
                 <option value="all">全部文章</option>
@@ -702,7 +851,7 @@ export function VocabView({
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as "recent" | "freq" | "alpha")}
-              className="apple-input !w-auto !py-1 !px-2 !text-[11.5px] !rounded-lg shrink-0"
+              className="apple-input !w-auto !py-1.5 !pl-2.5 !pr-7 !text-[11.5px] !rounded-lg shrink-0"
               title="排序方式"
             >
               <option value="recent">最新</option>
@@ -727,21 +876,82 @@ export function VocabView({
           )}
         </div>
 
+        {batchMode && filtered.length > 0 && (
+          <div className="px-3 py-2 border-b border-black/[0.06] bg-[#F8F9FB] flex flex-wrap items-center justify-between gap-1.5 text-[11.5px]">
+            <button
+              type="button"
+              onClick={toggleSelectAllFiltered}
+              className="text-[#0071E3] font-medium hover:underline cursor-pointer"
+            >
+              {filtered.every((c) => selectedIds.has(c.id))
+                ? "取消全选"
+                : `全选 (${filtered.length})`}
+            </button>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[#86868b] tabular-nums">已选 {selectedIds.size}</span>
+              <button
+                type="button"
+                disabled={selectedIds.size === 0}
+                onClick={() => handleBatchStatus("mastered")}
+                className="px-2 py-0.5 rounded-md bg-emerald-600/10 text-emerald-700 font-medium hover:bg-emerald-600/18 disabled:opacity-40 cursor-pointer"
+              >
+                已掌握
+              </button>
+              <button
+                type="button"
+                disabled={selectedIds.size === 0}
+                onClick={() => handleBatchStatus("learning")}
+                className="px-2 py-0.5 rounded-md bg-black/[0.06] text-[#1d1d1f] font-medium hover:bg-black/[0.1] disabled:opacity-40 cursor-pointer"
+              >
+                学习中
+              </button>
+              <button
+                type="button"
+                disabled={selectedIds.size === 0}
+                onClick={handleBatchDelete}
+                className="px-2 py-0.5 rounded-md bg-red-500/10 text-red-600 font-medium hover:bg-red-500/18 disabled:opacity-40 cursor-pointer"
+              >
+                删除
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="flex-1 overflow-y-auto divide-y divide-black/[0.05]">
           {filtered.map((card) => {
             const occCount = occCountByLemma.get(card.lemma.toLowerCase()) || 0;
             const isSelected = activeCard?.id === card.id;
+            const isChecked = selectedIds.has(card.id);
             const cardIsPhrase = isPhraseEntry(card);
             return (
               <button
                 key={card.id}
-                onClick={() => selectCardOnMobile(card)}
+                data-vocab-id={card.id}
+                onClick={() => {
+                  if (batchMode) toggleSelectId(card.id);
+                  else selectCardOnMobile(card);
+                }}
                 className={`w-full text-left px-4 py-3 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0071E3]/40 ${
-                  isSelected ? "bg-[#0071E3]/[0.08]" : "hover:bg-[#F7F7F9]"
+                  batchMode && isChecked
+                    ? "bg-[#0071E3]/[0.08]"
+                    : !batchMode && isSelected
+                    ? "bg-[#0071E3]/[0.08]"
+                    : "hover:bg-[#F7F7F9]"
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">
+                    {batchMode && (
+                      <span
+                        className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors ${
+                          isChecked
+                            ? "bg-[#0071E3] border-[#0071E3] text-white"
+                            : "border-black/20 bg-white"
+                        }`}
+                      >
+                        {isChecked && <Check className="w-3 h-3" />}
+                      </span>
+                    )}
                     <span
                       className={`text-[14.5px] font-semibold truncate ${
                         isSelected ? "text-[#0071E3]" : "text-[#1d1d1f]"
@@ -1240,6 +1450,13 @@ export function VocabView({
                       onPlayAudio={playOxfordAudio}
                       onEntryChange={setActiveOxford}
                       onOpenImage={(url, alt) => setLightboxImage({ url, alt })}
+                      onPickSenseMeaning={(meaning) => {
+                        onUpdateVocab(activeCard.id, { meaning });
+                        flashSaved("已设为我的释义");
+                      }}
+                      onSpeakText={(text) =>
+                        speakWithAccent(text, "en-US", `ex:${text.slice(0, 32)}`, 0.92)
+                      }
                     />
 
                     {/* Optional collocations + collapsible brief ECDICT supplement */}
@@ -1537,7 +1754,10 @@ export function VocabView({
       {/* Lightbox for Oxford dictionary illustrations */}
       {lightboxImage && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="词典插图预览"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-[3px] flex items-center justify-center p-4"
           onClick={() => setLightboxImage(null)}
         >
           <div

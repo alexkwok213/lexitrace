@@ -3,7 +3,19 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
 function sanitizeNext(nextParam: string | null): string {
-  if (!nextParam || !nextParam.startsWith("/") || nextParam.startsWith("//")) {
+  if (
+    !nextParam ||
+    !nextParam.startsWith("/") ||
+    nextParam.startsWith("//") ||
+    nextParam.includes("\\") ||
+    /[\u0000-\u001f\u007f]/.test(nextParam)
+  ) {
+    return "/app";
+  }
+  try {
+    const resolved = new URL(nextParam, "https://lexitrace.local");
+    if (resolved.origin !== "https://lexitrace.local") return "/app";
+  } catch {
     return "/app";
   }
   return nextParam;

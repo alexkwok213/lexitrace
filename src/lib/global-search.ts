@@ -382,6 +382,74 @@ export function searchKnowledgeBase(
   chatHits.sort((a, b) => b.score - a.score);
   results.push(...chatHits.slice(0, limitPerGroup));
 
+  // 7. Study Guide annotations (phrases, nuanced words, structures, subtext)
+  const guideHits: GlobalSearchResult[] = [];
+  for (const doc of state.documents || []) {
+    const annMap = doc.studyGuide?.paragraphAnnotations;
+    if (!annMap) continue;
+    for (const [pKey, ann] of Object.entries(annMap)) {
+      const pIdx = Number(pKey);
+      if (!Number.isFinite(pIdx) || !ann) continue;
+      for (const p of ann.phrases || []) {
+        const hit = Math.max(
+          scoreText(p.text, q, useTokens, 75, 22).score,
+          scoreText(p.meaning, q, useTokens, 55, 16).score
+        );
+        if (hit > 0) {
+          guideHits.push({
+            type: "sentence",
+            id: `guide-phrase:${doc.id}:${pIdx}:${p.text}`,
+            title: p.text,
+            subtitle: `讲解词组 · ${doc.title} · 第 ${pIdx + 1} 段`,
+            snippet: p.meaning || undefined,
+            docId: doc.id,
+            paragraphIndex: pIdx,
+            score: hit,
+          });
+        }
+      }
+      for (const nw of ann.nuancedWords || []) {
+        const hit = Math.max(
+          scoreText(nw.word, q, useTokens, 75, 22).score,
+          scoreText(`${nw.commonMeaning} ${nw.contextMeaning}`, q, useTokens, 55, 16).score
+        );
+        if (hit > 0) {
+          guideHits.push({
+            type: "sentence",
+            id: `guide-nuanced:${doc.id}:${pIdx}:${nw.word}`,
+            title: `${nw.word}（熟词僻义）`,
+            subtitle: `熟词僻义 · ${doc.title} · 第 ${pIdx + 1} 段`,
+            snippet: `常见：${nw.commonMeaning} → 文中：${nw.contextMeaning}`,
+            docId: doc.id,
+            paragraphIndex: pIdx,
+            score: hit,
+          });
+        }
+      }
+      for (const st of ann.structures || []) {
+        const hit = Math.max(
+          scoreText(st.pattern, q, useTokens, 68, 20).score,
+          scoreText(st.sentence, q, useTokens, 60, 18).score,
+          scoreText(`${st.skeleton || ""} ${st.breakdown} ${st.imitation || ""}`, q, useTokens, 50, 15).score
+        );
+        if (hit > 0) {
+          guideHits.push({
+            type: "sentence",
+            id: `guide-struct:${doc.id}:${pIdx}:${st.pattern}:${st.sentence.slice(0, 24)}`,
+            title: `【${st.pattern}】${st.sentence.slice(0, 72)}`,
+            subtitle: `句式拆解 · ${doc.title} · 第 ${pIdx + 1} 段`,
+            snippet: st.breakdown,
+            docId: doc.id,
+            paragraphIndex: pIdx,
+            score: hit,
+          });
+        }
+      }
+    }
+  }
+  guideHits.sort((a, b) => b.score - a.score);
+  results.push(...guideHits.slice(0, limitPerGroup));
+
   return results;
 }
 

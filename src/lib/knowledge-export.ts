@@ -4,6 +4,7 @@ import type {
   DocumentItem,
   HighlightItem,
   KnowledgeState,
+  ParagraphGuideAnnotation,
   VocabCard,
 } from "./types";
 
@@ -34,9 +35,11 @@ export function exportArticleToObsidianMarkdown(opts: {
   vocabCards: VocabCard[];
   cornellNote?: CornellNote;
   concepts?: ConceptCard[];
+  guideAnnotations?: Record<string, ParagraphGuideAnnotation>;
   exportedAt?: string;
 }): string {
   const { doc, highlights, vocabCards, cornellNote, concepts = [] } = opts;
+  const guideAnnotations = opts.guideAnnotations ?? doc.studyGuide?.paragraphAnnotations;
   const exportedAt = (opts.exportedAt || new Date().toISOString()).slice(0, 10);
 
   const docHighlights = highlights
@@ -145,15 +148,67 @@ export function exportArticleToObsidianMarkdown(opts: {
     lines.push("");
   }
 
+  if (guideAnnotations && Object.keys(guideAnnotations).length > 0) {
+    const orderedKeys = Object.keys(guideAnnotations).sort((a, b) => Number(a) - Number(b));
+    const guideLines: string[] = [];
+    for (const key of orderedKeys) {
+      const ann = guideAnnotations[key];
+      if (!ann) continue;
+      const hasAny =
+        (ann.phrases?.length ?? 0) > 0 ||
+        (ann.structures?.length ?? 0) > 0 ||
+        (ann.nuancedWords?.length ?? 0) > 0 ||
+        Boolean(ann.discourseRole) ||
+        Boolean(ann.subtext);
+      if (!hasAny) continue;
+      const pNum = Number.isFinite(Number(key)) ? Number(key) + 1 : key;
+      guideLines.push(`### 第 ${pNum} 段${ann.discourseRole ? ` · ${ann.discourseRole}` : ""}`, "");
+      if (ann.phrases && ann.phrases.length > 0) {
+        guideLines.push("**词组与固定搭配：**");
+        for (const p of ann.phrases) {
+          const srcTag = p.source === "oxford" ? "牛津" : p.source === "ai" ? "AI" : "核心";
+          guideLines.push(`- **[[${p.text}]]**（${srcTag}）：${p.meaning || "—"}`);
+        }
+        guideLines.push("");
+      }
+      if (ann.nuancedWords && ann.nuancedWords.length > 0) {
+        guideLines.push("**熟词僻义：**");
+        for (const nw of ann.nuancedWords) {
+          guideLines.push(`- **[[${nw.word}]]**：常见「${nw.commonMeaning}」→ 文中「${nw.contextMeaning}」`);
+        }
+        guideLines.push("");
+      }
+      if (ann.structures && ann.structures.length > 0) {
+        guideLines.push("**长难句拆解：**");
+        for (const st of ann.structures) {
+          guideLines.push(`> ${st.sentence}`);
+          guideLines.push(`- **句式**：${st.pattern}`);
+          if (st.skeleton) guideLines.push(`- **主干**：${st.skeleton}`);
+          if (st.breakdown) guideLines.push(`- **拆解**：${st.breakdown}`);
+          if (st.imitation) guideLines.push(`- **仿写模板**：${st.imitation}`);
+          guideLines.push("");
+        }
+      }
+      if (ann.subtext) {
+        guideLines.push(`- **潜台词 / 修辞**：${ann.subtext}`, "");
+      }
+    }
+    if (guideLines.length > 0) {
+      lines.push("## 讲解模式：词组与句式拆解", "", ...guideLines);
+    }
+  }
+
   return lines.join("\n").trimEnd() + "\n";
 }
 
 function escapeTsvField(raw?: string): string {
   if (!raw) return "";
-  return raw
+  const cleaned = raw
     .replace(/\t/g, " ")
     .replace(/\r?\n/g, "<br>")
     .trim();
+  // Guard against spreadsheet formula injection (CSV/TSV injection) when opened in Excel/Sheets
+  return /^[=+\-@]/.test(cleaned) ? `'${cleaned}` : cleaned;
 }
 
 /**
@@ -968,6 +1023,7 @@ export function exportArticleToPrintableHtml(opts: {
   cornellNote?: CornellNote;
   concepts?: ConceptCard[];
   translations?: Record<string, string>;
+  guideAnnotations?: Record<string, ParagraphGuideAnnotation>;
   exportedAt?: string;
 }): string {
   const {
@@ -977,6 +1033,7 @@ export function exportArticleToPrintableHtml(opts: {
     cornellNote,
     concepts = [],
     translations = doc.studyGuide?.paragraphTranslations || {},
+    guideAnnotations = doc.studyGuide?.paragraphAnnotations,
     exportedAt = new Date().toISOString().slice(0, 10),
   } = opts;
 
@@ -1194,6 +1251,55 @@ export function exportArticleToPrintableHtml(opts: {
   ${vocabHtml}
   ${sentencesHtml}
   ${conceptsHtml}
+  ${(() => {
+    if (!guideAnnotations || Object.keys(guideAnnotations).length === 0) return "";
+    const orderedKeys = Object.keys(guideAnnotations).sort((a, b) => Number(a) - Number(b));
+    const blocks = orderedKeys
+      .map((key) => {
+        const ann = guideAnnotations[key];
+        if (!ann) return "";
+        const hasAny =
+          (ann.phrases?.length ?? 0) > 0 ||
+          (ann.structures?.length ?? 0) > 0 ||
+          (ann.nuancedWords?.length ?? 0) > 0;
+        if (!hasAny) return "";
+        const pNum = Number.isFinite(Number(key)) ? Number(key) + 1 : key;
+        const phrasesPart =
+          ann.phrases && ann.phrases.length > 0
+            ? `<p class="quote-meta"><strong>词组：</strong>${ann.phrases
+                .map((p) => `<span><strong>${escapeHtml(p.text)}</strong>${p.meaning ? `（${escapeHtml(p.meaning)}）` : ""}</span>`)
+                .join(" · ")}</p>`
+            : "";
+        const nuancedPart =
+          ann.nuancedWords && ann.nuancedWords.length > 0
+            ? `<p class="quote-meta"><strong>熟词僻义：</strong>${ann.nuancedWords
+                .map((nw) => `<span><strong>${escapeHtml(nw.word)}</strong>：${escapeHtml(nw.commonMeaning)} → ${escapeHtml(nw.contextMeaning)}</span>`)
+                .join(" · ")}</p>`
+            : "";
+        const structPart =
+          ann.structures && ann.structures.length > 0
+            ? ann.structures
+                .map(
+                  (st) => `<div style="margin-top:6px">
+                    <blockquote>${escapeHtml(st.sentence)}</blockquote>
+                    <p class="quote-meta"><strong>${escapeHtml(st.pattern)}</strong>${st.skeleton ? ` · 主干：${escapeHtml(st.skeleton)}` : ""}</p>
+                    ${st.breakdown ? `<p class="quote-meta">${escapeHtml(st.breakdown)}</p>` : ""}
+                    ${st.imitation ? `<p class="quote-meta"><strong>仿写模板：</strong>${escapeHtml(st.imitation)}</p>` : ""}
+                  </div>`
+                )
+                .join("\n")
+            : "";
+        return `<div class="quote-card">
+          <div class="concept-title">第 ${escapeHtml(String(pNum))} 段${ann.discourseRole ? ` <span>· ${escapeHtml(ann.discourseRole)}</span>` : ""}</div>
+          ${phrasesPart}
+          ${nuancedPart}
+          ${structPart}
+        </div>`;
+      })
+      .filter(Boolean);
+    if (blocks.length === 0) return "";
+    return `<section class="section"><h2>讲解模式：词组与句式拆解</h2>${blocks.join("\n")}</section>`;
+  })()}
   ${cornellHtml}
 </body>
 </html>`;
@@ -1201,8 +1307,15 @@ export function exportArticleToPrintableHtml(opts: {
 
 export function openPrintableHtmlWindow(html: string): boolean {
   if (typeof window === "undefined") return false;
-  const win = window.open("", "_blank", "noopener,noreferrer");
+  // Passing "noopener" in windowFeatures forces window.open() to return null per HTML spec,
+  // breaking document.write() and leaving an empty about:blank tab. Detach opener after opening.
+  const win = window.open("", "_blank");
   if (!win) return false;
+  try {
+    win.opener = null;
+  } catch {
+    // ignore read-only opener environments
+  }
   win.document.open();
   win.document.write(html);
   win.document.close();

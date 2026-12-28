@@ -1,5 +1,9 @@
 import { lookup } from "node:dns/promises";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
+import { Readable } from "node:stream";
+import { isHostedDeployment } from "./deployment";
 
 export interface SafeUrlOptions {
   /** Allow private LAN / localhost targets (only for user-configured local AI or local dev). */
@@ -152,6 +156,54 @@ function mergeAbortSignals(signals: AbortSignal[]): AbortSignal {
   return controller.signal;
 }
 
+function pinnedHttpFetch(
+  url: URL,
+  address: string,
+  opts: {
+    method: string;
+    headers?: Record<string, string>;
+    body?: string | Uint8Array;
+    signal: AbortSignal;
+  }
+): Promise<Response> {
+  return new Promise<Response>((resolve, reject) => {
+    const reqFn = url.protocol === "https:" ? httpsRequest : httpRequest;
+    const family = isIP(address);
+    const req = reqFn(
+      url,
+      {
+        method: opts.method,
+        headers: opts.headers,
+        signal: opts.signal,
+        agent: false,
+        family,
+        lookup: (_name, _o, cb) => cb(null, address, family),
+      },
+      (res) => {
+        const out = new Headers();
+        for (const [k, v] of Object.entries(res.headers)) {
+          if (typeof v === "string") out.set(k, v);
+          else if (Array.isArray(v)) out.set(k, v.join(", "));
+        }
+        const status = res.statusCode || 502;
+        const empty = [204, 205, 304].includes(status);
+        if (empty) res.resume();
+        resolve(
+          new Response(
+            empty ? null : (Readable.toWeb(res) as ReadableStream<Uint8Array>),
+            { status, headers: out }
+          )
+        );
+      }
+    );
+    req.on("error", reject);
+    if (opts.body != null) {
+      req.write(typeof opts.body === "string" ? opts.body : Buffer.from(opts.body));
+    }
+    req.end();
+  });
+}
+
 export async function fetchSafeBuffer(
   rawUrl: string,
   options?: SafeUrlOptions & {
@@ -178,8 +230,16 @@ export async function fetchSafeBuffer(
       ? mergeAbortSignals([options.signal, AbortSignal.timeout(timeoutMs)])
       : AbortSignal.timeout(timeoutMs);
 
+    const usePinned = !options?.publicGet && !options?.allowPrivateNetwork && isHostedDeployment();
     const res = options?.publicGet
       ? await options.publicGet(target.url, target.address, options.headers || {}, signal)
+      : usePinned
+      ? await pinnedHttpFetch(target.url, target.address, {
+          method,
+          headers: options?.headers,
+          body: options?.body,
+          signal,
+        })
       : await fetch(current, {
           method,
           headers: options?.headers,

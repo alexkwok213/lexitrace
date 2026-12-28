@@ -1,7 +1,9 @@
 import { sanitizeContextualPhrase } from "@/lib/vocab-kind";
+import { sanitizeGuideAnnotations } from "@/lib/guide-annotations";
 import { NextResponse } from "next/server";
 import { AIConfigError, AIProviderError, callLLM } from "@/lib/ai-client";
 import { isNonTextParagraph } from "@/lib/media-blocks";
+import { checkRateLimit, clientIpFromRequest } from "@/lib/rate-limit";
 import { hasJsonContentType, isLocalCliAllowed, isSameOriginRequest } from "@/lib/security";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { getAuthenticatedUser } from "@/lib/supabase/server";
@@ -40,18 +42,35 @@ export async function POST(request: Request) {
   if (!hasJsonContentType(request)) {
     return NextResponse.json({ error: "请使用 application/json" }, { status: 415 });
   }
+  const contentLength = Number(request.headers.get("content-length") || 0);
+  if (Number.isFinite(contentLength) && contentLength > 512 * 1024) {
+    return NextResponse.json({ error: "请求体过大（上限 512KB）" }, { status: 413 });
+  }
 
   try {
+    const allowLocalCli = isLocalCliAllowed(request);
+    let userId: string | null = null;
+    if (isSupabaseConfigured()) {
+      const { user } = await getAuthenticatedUser(request).catch(() => ({ user: null }));
+      userId = user?.id ?? null;
+    }
+    const isSignedIn = Boolean(userId);
+
+    const rl = checkRateLimit(
+      userId ? `ai:user:${userId}` : `ai:ip:${clientIpFromRequest(request)}`,
+      { limit: 60, windowMs: 5 * 60 * 1000 }
+    );
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `AI 请求过于频繁，请 ${rl.retryAfterSec} 秒后再试。` },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+      );
+    }
+
     const body = await request.json();
     const action = String(body?.action || "");
     const settings = (body?.settings || undefined) as AISettings | undefined;
 
-    const allowLocalCli = isLocalCliAllowed(request);
-    let isSignedIn = false;
-    if (isSupabaseConfigured()) {
-      const { user } = await getAuthenticatedUser(request).catch(() => ({ user: null }));
-      isSignedIn = Boolean(user);
-    }
     const callOpts = {
       allowLocalCli,
       allowServerEnvKey: allowLocalCli || isSignedIn,
@@ -247,6 +266,9 @@ cues 给 2-3 条；concept 仅当文中确有核心概念时给出，否则填 n
 
     if (action === "generate-guide") {
       const docTitle = String(body?.docTitle || "").slice(0, 200);
+      const rawStyle = typeof body?.guideStyle === "string" ? body.guideStyle : "intensive";
+      const guideStyle: "intensive" | "skim" | "writing" =
+        rawStyle === "skim" || rawStyle === "writing" ? rawStyle : "intensive";
       const rawSlices = Array.isArray(body?.paragraphSlices)
         ? (body.paragraphSlices as { index?: unknown; text?: unknown }[])
             .filter(
@@ -270,14 +292,47 @@ cues 给 2-3 条；concept 仅当文中确有核心概念时给出，否则填 n
               .slice(0, 24);
       const numbered = slices.map(({ index, text }) => `[${index}] ${text}`).join("\n\n");
 
-      const systemPrompt = `你是英文精读编辑。为文章生成中文标题、简明内容概要和逐段自然中文译文。严格输出 JSON，不要代码块：
+      const styleInstruction =
+        guideStyle === "skim"
+          ? `当前为【速读视角】：优先给出忠实流畅的逐段译文、每段简明段落功能（discourseRole，2-6字）与核心词组（每段0-2个），structures/nuancedWords/quiz 可省略以保持轻快。`
+          : guideStyle === "writing"
+          ? `当前为【写作仿写视角】：除了译文与地道表达 phrases，重点在 structures 中为高价值句式提供可直接套用的英文仿写模板（imitation），并在 subtext 中点评作者遣词造句技巧。`
+          : `当前为【深度精读视角】：提供逐段译文、段落功能（discourseRole）、高价值词组（phrases）、熟词僻义（nuancedWords，仅当段内确有常见词以非常见义出现时填写）、指代消解（references，仅当段内有容易看混的 this/that/it/the former 时填写）、长难句 X-Ray 拆解（structures，含 segments 按原文顺序切分 core 主干 / modifier 修饰 / connector 连接），并在全篇挑 2-3 个最有价值的段落附 1 道先猜后讲微互动快问（quiz）。`;
+
+      const systemPrompt = `你是英文外刊精读教练。${styleInstruction}
+严格输出 JSON，不要代码块：
 {
   "zhTitle": "忠实自然的中文标题（不要标题党）",
-  "intro": "100字左右的背景与核心内容说明，客观陈述，不用宣传式形容词",
-  "questions": [{"question": "有助于理解主旨的问题", "hint": "简短的阅读提示或参考要点"}],
-  "paragraphTranslations": {"0": "对应编号段落的准确中文译文"}
+  "intro": "100字左右的背景与核心内容说明，客观陈述",
+  "questions": [{"question": "有助于理解主旨的问题", "hint": "简短阅读提示"}],
+  "paragraphTranslations": {"0": "对应编号段落的准确中文译文"},
+  "paragraphAnnotations": {
+    "0": {
+      "discourseRole": "段落功能短标签，如 立论 / 抛反例 / 机制拆解 / 举证 / 转折收束",
+      "subtext": "可选：1句话点出作者潜台词、隐喻、文化典故或写作手法（无则省略）",
+      "references": [{"pronoun": "this / it / the former", "refersTo": "指代前文具体内容"}],
+      "nuancedWords": [{"word": "原段中真实出现的熟词", "commonMeaning": "常见义", "contextMeaning": "本文语境义", "note": "可选简注"}],
+      "phrases": [
+        {"text": "原段中真实出现的2-5词固定搭配/短语动词/习语", "lemma": "词典原形小写", "meaning": "贴合本句语境的简明中文释义", "kind": "phrasal-verb | idiom | collocation | phrase"}
+      ],
+      "structures": [
+        {
+          "sentence": "本段最值得拆解的1-2个长难句原句",
+          "pattern": "简短句式标签",
+          "skeleton": "精简英文主干",
+          "breakdown": "1-2句平实中文说明主干与修饰关系",
+          "segments": [{"text": "按原句顺序切分的连续片段（拼接即原句）", "role": "core | modifier | connector"}],
+          "imitation": "可选：可套用的英文仿写骨架模板"
+        }
+      ],
+      "quiz": {"question": "10秒精读快问（如指代/主干/态度）", "options": ["选项A", "选项B", "选项C"], "answerIndex": 0, "explanation": "1句解析"}
+    }
+  }
 }
-questions 给 2-3 个；paragraphTranslations 的键必须与输入方括号中的段落编号一致。`;
+规则：
+1. paragraphTranslations 和 paragraphAnnotations 的键必须与输入方括号中的段落编号一致。
+2. phrases 与 nuancedWords 的词必须原样摘自对应英文段落，严禁编造。
+3. structures 仅挑选结构复杂的长难句（每段 0-2 句），segments 切分必须忠实保留原句顺序；简单句不要强行拆解。`;
 
       const { text } = await callLLM(
         [
@@ -293,7 +348,148 @@ questions 给 2-3 个；paragraphTranslations 的键必须与输入方括号中�
       if (!parsed) {
         return NextResponse.json({ error: "双语译文解析失败，请重试" }, { status: 502 });
       }
-      return NextResponse.json({ usedMock: false, ...parsed });
+      const paragraphByIndex = new Map<number, string>(slices.map((s) => [s.index, s.text]));
+      const sanitizedAnnotations = sanitizeGuideAnnotations(
+        parsed.paragraphAnnotations,
+        paragraphByIndex,
+        guideStyle
+      );
+      return NextResponse.json({
+        usedMock: false,
+        ...parsed,
+        guideStyle,
+        paragraphAnnotations: sanitizedAnnotations,
+      });
+    }
+
+    if (action === "guide-paragraph") {
+      const docTitle = String(body?.docTitle || "").slice(0, 200);
+      const index = Number(body?.index);
+      const paraText = typeof body?.text === "string" ? body.text.trim().slice(0, 4000) : "";
+      const prevText = typeof body?.prevText === "string" ? body.prevText.trim().slice(0, 800) : "";
+      const nextText = typeof body?.nextText === "string" ? body.nextText.trim().slice(0, 800) : "";
+      const rawStyle = typeof body?.guideStyle === "string" ? body.guideStyle : "intensive";
+      const guideStyle: "intensive" | "skim" | "writing" =
+        rawStyle === "skim" || rawStyle === "writing" ? rawStyle : "intensive";
+
+      if (!Number.isInteger(index) || index < 0 || !paraText) {
+        return NextResponse.json({ error: "缺少有效段落内容" }, { status: 400 });
+      }
+
+      const systemPrompt = `你是英文外刊精读教练。对下面这一个英文段落做${
+        guideStyle === "writing" ? "写作仿写" : guideStyle === "skim" ? "速读逻辑" : "深度精读"
+      }解析。严格输出 JSON，不要代码块：
+{
+  "translation": "准确自然的中文译文",
+  "annotation": {
+    "discourseRole": "段落功能短标签（2-6字）",
+    "subtext": "可选：作者潜台词/隐喻/写作手法（1句话）",
+    "references": [{"pronoun": "容易看混的指代词", "refersTo": "具体指代对象"}],
+    "nuancedWords": [{"word": "原段真实出现的熟词", "commonMeaning": "常见义", "contextMeaning": "本文义", "note": "简注"}],
+    "phrases": [{"text": "原段真实出现的2-5词词组", "lemma": "原形", "meaning": "语境释义", "kind": "phrasal-verb | idiom | collocation | phrase"}],
+    "structures": [{
+      "sentence": "本段核心长难句原句",
+      "pattern": "句式标签",
+      "skeleton": "英文主干",
+      "breakdown": "平实中文拆解",
+      "segments": [{"text": "按原句顺序切分", "role": "core | modifier | connector"}],
+      "imitation": "可套用的英文仿写模板"
+    }],
+    "quiz": {"question": "1道精读理解快问", "options": ["选项A", "选项B", "选项C"], "answerIndex": 0, "explanation": "1句解析"}
+  }
+}
+严禁编造段落中未出现的词组或熟词。`;
+
+      const ctxParts = [
+        `文章标题：${docTitle}`,
+        prevText ? `上一段参考：${prevText}` : "",
+        `目标段落 [${index}]：\n${paraText}`,
+        nextText ? `下一段参考：${nextText}` : "",
+      ].filter(Boolean);
+
+      const { text } = await callLLM(
+        [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: ctxParts.join("\n\n") },
+        ],
+        settings,
+        "chat",
+        callOpts
+      );
+
+      const parsed = extractJsonObject(text);
+      if (!parsed) {
+        return NextResponse.json({ error: "单段精讲解析失败，请重试" }, { status: 502 });
+      }
+      const paragraphByIndex = new Map<number, string>([[index, paraText]]);
+      const sanitizedMap = sanitizeGuideAnnotations(
+        { [String(index)]: parsed.annotation },
+        paragraphByIndex,
+        guideStyle
+      );
+      return NextResponse.json({
+        usedMock: false,
+        index,
+        translation: typeof parsed.translation === "string" ? parsed.translation.trim() : "",
+        annotation: sanitizedMap[String(index)] || null,
+        guideStyle,
+      });
+    }
+
+    if (action === "check-imitation") {
+      const originalSentence = String(body?.originalSentence || "").trim().slice(0, 600);
+      const pattern = String(body?.pattern || "").trim().slice(0, 120);
+      const imitationTemplate = String(body?.imitationTemplate || "").trim().slice(0, 300);
+      const userSentence = String(body?.userSentence || "").trim().slice(0, 600);
+      if (!userSentence) {
+        return NextResponse.json({ error: "请先输入你的仿写英文句子" }, { status: 400 });
+      }
+      const { text } = await callLLM(
+        [
+          {
+            role: "system",
+            content:
+              '你是英语写作精读教练。请点评用户基于指定句型的英文仿写，严格返回 JSON（不要 Markdown 代码块）：{"score": 1到10的整数, "isNatural": true或false, "feedback": "60字以内的精准中文点评（先肯定亮点再指出语法/搭配问题）", "polished": "母语者级别的地道英文润色版"}。',
+          },
+          {
+            role: "user",
+            content: [
+              pattern ? `目标句型：${pattern}` : "",
+              imitationTemplate ? `仿写模板：${imitationTemplate}` : "",
+              originalSentence ? `原句参考：${originalSentence}` : "",
+              `用户仿写：${userSentence}`,
+            ]
+              .filter(Boolean)
+              .join("\n"),
+          },
+        ],
+        settings,
+        "chat",
+        callOpts
+      );
+      const parsed = extractJsonObject(text) as {
+        score?: number;
+        isNatural?: boolean;
+        feedback?: string;
+        polished?: string;
+      } | null;
+      const score =
+        typeof parsed?.score === "number" && Number.isFinite(parsed.score)
+          ? Math.max(1, Math.min(10, Math.round(parsed.score)))
+          : 7;
+      return NextResponse.json({
+        usedMock: false,
+        score,
+        isNatural: Boolean(parsed?.isNatural ?? score >= 8),
+        feedback:
+          typeof parsed?.feedback === "string" && parsed.feedback.trim()
+            ? parsed.feedback.trim()
+            : text.trim().slice(0, 220),
+        polished:
+          typeof parsed?.polished === "string" && parsed.polished.trim()
+            ? parsed.polished.trim()
+            : userSentence,
+      });
     }
 
     if (action === "retell-feedback") {

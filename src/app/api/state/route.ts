@@ -7,6 +7,8 @@ import {
   readState,
   writeState,
 } from "@/lib/store";
+import { deleteDocumentAssets } from "@/lib/asset-storage";
+import { checkRateLimit, clientIpFromRequest } from "@/lib/rate-limit";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { readCloudKnowledgeWithProfile, writeCloudKnowledge } from "@/lib/supabase/knowledge";
 import { getAuthenticatedUser } from "@/lib/supabase/server";
@@ -178,6 +180,7 @@ export async function PUT(request: Request) {
       highlightIds: cleanIdList(bodyExtra?.removedHighlightIds),
       vocabCardIds: cleanIdList(bodyExtra?.removedVocabIds),
       conceptIds: cleanIdList(bodyExtra?.removedConceptIds),
+      cornellNoteIds: cleanIdList(bodyExtra?.removedCornellNoteIds),
       lookupIds: cleanIdList(bodyExtra?.removedLookupIds),
       customSkillIds: cleanIdList(bodyExtra?.removedCustomSkillIds),
       clearedChatDocIds: cleanIdList(bodyExtra?.clearedChatDocIds),
@@ -194,6 +197,13 @@ export async function PUT(request: Request) {
         if (expectedUser !== undefined && expectedUser !== user.id) {
           return NextResponse.json({ error: "登录账号已切换，请重新加载" }, { status: 409 });
         }
+        const rl = checkRateLimit(`state-put:user:${user.id}`, { limit: 120, windowMs: 60 * 1000 });
+        if (!rl.allowed) {
+          return NextResponse.json(
+            { error: `同步过于频繁，请 ${rl.retryAfterSec} 秒后再试。` },
+            { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+          );
+        }
         let order: Map<string, number> | undefined;
         if (isDelta) {
           const ids = bodyExtra?.documentOrder;
@@ -202,11 +212,17 @@ export async function PUT(request: Request) {
           }
           order = new Map(ids.map((id, i) => [id, i]));
         }
-        await runSerializedUserWrite(user.id, () =>
+        const writeResult = await runSerializedUserWrite(user.id, () =>
           writeCloudKnowledge(supabase, user.id, persistable, deletions, order)
         );
         return NextResponse.json({
-          ok: true, storage: "supabase", userId: user.id, durable: true, updatedAt: new Date().toISOString(),
+          ok: true,
+          storage: "supabase",
+          userId: user.id,
+          durable: true,
+          updatedAt: new Date().toISOString(),
+          ignoredStaleDocIds: writeResult.ignoredStaleDocIds,
+          tombstonedDocIds: writeResult.tombstonedDocIds,
         });
       }
     }
@@ -216,7 +232,17 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: "登录已失效，请重新登录后同步" }, { status: 401 });
     }
 
+    const localRl = checkRateLimit(`state-put:ip:${clientIpFromRequest(request)}`, { limit: 120, windowMs: 60 * 1000 });
+    if (!localRl.allowed) {
+      return NextResponse.json(
+        { error: `保存过于频繁，请 ${localRl.retryAfterSec} 秒后再试。` },
+        { status: 429, headers: { "Retry-After": String(localRl.retryAfterSec) } }
+      );
+    }
     writeState(persistable);
+    if (deletions.docIds.length > 0) {
+      await deleteDocumentAssets({ docIds: deletions.docIds });
+    }
     return NextResponse.json({
       ok: true,
       storage: "local",

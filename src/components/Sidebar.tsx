@@ -281,7 +281,7 @@ export function Sidebar({
                   <Search className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">搜索知识库…</span>
                 </span>
-                <kbd className="text-[10.5px] text-[#86868b] font-sans px-1.5 py-0.5 rounded bg-white/80 border border-black/[0.06] shrink-0">
+                <kbd className="apple-kbd !bg-white/80">
                   ⌘K
                 </kbd>
               </button>

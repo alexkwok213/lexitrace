@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Search,
   ArrowUpRight,
   Eye,
   EyeOff,
@@ -13,6 +14,8 @@ import {
   Trash2,
   X,
   Download,
+  Copy,
+  Check,
 } from "lucide-react";
 import type { AISettings, ConceptCard, CornellNote, DocumentItem } from "@/lib/types";
 import {
@@ -143,12 +146,15 @@ export function ConceptsView({
             <p className="text-[13px] text-[#6e6e73] mt-1">{concepts.length} 个已保存概念</p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索概念…"
-              className="apple-input !rounded-full sm:!w-52"
-            />
+            <div className="relative flex-1 sm:flex-initial sm:w-52">
+              <Search className="w-3.5 h-3.5 text-[#86868b] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="搜索概念…"
+                className="apple-input !pl-9 !py-1.5 !rounded-full !bg-white"
+              />
+            </div>
             {filtered.length > 0 && (
               <button
                 type="button"
@@ -384,6 +390,7 @@ export function CornellNotesView({
   const [cueQuestion, setCueQuestion] = useState("");
   const [cueAnswer, setCueAnswer] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [copiedMarkdown, setCopiedMarkdown] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [needsAI, setNeedsAI] = useState(false);
   const [loadingFeedback, setLoadingFeedback] = useState(false);
@@ -565,7 +572,7 @@ export function CornellNotesView({
                 flushPendingDraft();
                 setSelectedDocId(e.target.value);
               }}
-              className="apple-input !w-auto max-w-[260px] !rounded-full"
+              className="apple-input !w-auto max-w-[260px] !py-1.5 !rounded-full"
             >
               {documents.map((d) => (
                 <option key={d.id} value={d.id}>
@@ -606,6 +613,33 @@ export function CornellNotesView({
               title="导出当前文章的康奈尔笔记为 Obsidian Markdown"
             >
               <Download className="w-3.5 h-3.5" /> 导出笔记
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const md = exportCornellNoteToMarkdown(
+                  {
+                    cues: storedNote?.cues || [],
+                    summary: summaryDraft,
+                    retelling: retellingDraft,
+                    updatedAt: storedNote?.updatedAt || new Date().toISOString(),
+                  },
+                  doc
+                );
+                try {
+                  await navigator.clipboard.writeText(md);
+                  setCopiedMarkdown(true);
+                  setTimeout(() => setCopiedMarkdown(false), 1600);
+                } catch {}
+              }}
+              className="apple-btn"
+              title="一键复制康奈尔笔记 Markdown 到剪贴板（可直接粘贴到 Obsidian）"
+            >
+              {copiedMarkdown ? (
+                <><Check className="w-3.5 h-3.5 text-[#0071E3]" /> 已复制</>
+              ) : (
+                <><Copy className="w-3.5 h-3.5" /> 复制 MD</>
+              )}
             </button>
             {(storedNote?.cues.length || 0) > 0 && (
               <button
@@ -787,7 +821,14 @@ export function CornellNotesView({
         <section className="apple-surface p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="text-[13px] font-medium text-[#1d1d1f]">我的复述</div>
+              <div className="flex items-center gap-2">
+                <span className="text-[13px] font-medium text-[#1d1d1f]">我的复述</span>
+                {retellingDraft.trim().length > 0 && (
+                  <span className="text-[11px] tabular-nums px-1.5 py-0.5 rounded-md bg-black/[0.04] text-[#6e6e73]">
+                    {retellingDraft.trim().length} 字 · {retellingDraft.trim().split(/\s+/).filter(Boolean).length} 词
+                  </span>
+                )}
+              </div>
               <div className="text-[12px] text-[#86868b]">合上原文，用自己的话讲一遍</div>
             </div>
             <button

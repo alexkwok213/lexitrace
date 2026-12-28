@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { checkRateLimit } from "@/lib/rate-limit";
 import {
   getAllowedCorsHeaders,
   hasJsonContentType,
@@ -85,6 +86,21 @@ export async function PUT(request: Request) {
       request,
       { error: "请先登录后再同步接口配置", code: "AUTH_REQUIRED" },
       401
+    );
+  }
+
+  const rl = checkRateLimit(`ai-profiles-put:user:${user.id}`, { limit: 30, windowMs: 5 * 60 * 1000 });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: `配置同步过于频繁，请 ${rl.retryAfterSec} 秒后再试。` },
+      {
+        status: 429,
+        headers: {
+          "Cache-Control": "private, no-store",
+          ...getAllowedCorsHeaders(request, "GET, PUT, OPTIONS"),
+          "Retry-After": String(rl.retryAfterSec),
+        },
+      }
     );
   }
 

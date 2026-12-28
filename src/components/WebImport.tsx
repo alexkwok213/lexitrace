@@ -134,7 +134,7 @@ export function WebImport({ mode, initialFile, onResetFile, onSave }: Props) {
             if (e.dataTransfer.files.length !== 1) { setError("请一次拖入一个 HTML 文件。"); return; }
             void extract(e.dataTransfer.files[0]);
           }}
-          className={`w-full rounded-xl border border-dashed flex items-center justify-center gap-3 px-3 ${article ? "py-3" : "py-8"} ${drag ? "bg-blue-50 border-blue-500" : "bg-[#f8faff] border-[#b7cbe6] hover:border-[#0071e3]"}`}>
+          className={`w-full rounded-xl border border-dashed flex items-center justify-center gap-3 px-3 ${article ? "py-3" : "py-8"} transition-colors ${drag ? "bg-[#0071E3]/[0.06] border-[#0071E3]" : "bg-[#f8faff] border-[#b7cbe6] hover:border-[#0071e3]"}`}>
           {busy ? <Loader2 className="size-5 animate-spin" /> : <FileCode2 className="size-6 text-[#0071e3] shrink-0" />}
           <span className="min-w-0 text-left">
             <span className="block font-medium truncate">{article ? article.meta.htmlFileName : initialFile ? initialFile.name : "选择或拖入 HTML 文件"}</span>

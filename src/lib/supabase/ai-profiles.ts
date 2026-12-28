@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sanitizeAIProfilesStore } from "../ai-profiles";
+import { decryptSecret, encryptSecret } from "../secret-crypto";
 import type { AIProfilesStore } from "../types";
 
 interface UserAIProfilesRow {
@@ -47,8 +48,16 @@ export async function readCloudAIProfilesStore(
   }
 
   const row = data as UserAIProfilesRow;
+  const sanitized = sanitizeAIProfilesStore({ profiles: row.profiles, activeId: row.active_id });
+  const decryptedStore: AIProfilesStore = {
+    ...sanitized,
+    profiles: sanitized.profiles.map((p) => ({
+      ...p,
+      apiKey: p.apiKey ? decryptSecret(p.apiKey) : "",
+    })),
+  };
   return {
-    store: sanitizeAIProfilesStore({ profiles: row.profiles, activeId: row.active_id }),
+    store: decryptedStore,
     updatedAt: row.updated_at || null,
     tableMissing: false,
     error: null,
@@ -61,9 +70,13 @@ export async function writeCloudAIProfilesStore(
   store: AIProfilesStore
 ): Promise<{ updatedAt: string; tableMissing: boolean; error: string | null }> {
   const clean = sanitizeAIProfilesStore(store);
+  const encryptedProfiles = clean.profiles.map((p) => ({
+    ...p,
+    apiKey: p.apiKey ? encryptSecret(p.apiKey) : "",
+  }));
   const payload = {
     user_id: userId,
-    profiles: clean.profiles,
+    profiles: encryptedProfiles,
     active_id: clean.activeId,
     updated_at: new Date().toISOString(),
   };

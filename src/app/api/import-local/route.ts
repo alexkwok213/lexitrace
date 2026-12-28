@@ -305,30 +305,54 @@ export async function POST(request: Request) {
     }
 
     const targetDir = (body.folderPath || DEFAULT_LOCAL_FOLDER).trim();
-    if (!fs.existsSync(targetDir) || !fs.statSync(targetDir).isDirectory()) {
+    let rootResolved: string;
+    try {
+      const st = await fs.promises.stat(targetDir);
+      if (!st.isDirectory()) {
+        return NextResponse.json({ error: `找不到本地文件夹：${targetDir}` }, { status: 404 });
+      }
+      rootResolved = await fs.promises.realpath(targetDir);
+    } catch {
       return NextResponse.json({ error: `找不到本地文件夹：${targetDir}` }, { status: 404 });
     }
 
-    const rootResolved = path.resolve(targetDir);
-    const files = fs
-      .readdirSync(targetDir)
-      .filter((f) => f.toLowerCase().endsWith(".md") && !f.startsWith("."))
+    const rootEntries = await fs.promises.readdir(rootResolved, { withFileTypes: true });
+    const files = rootEntries
+      .filter(
+        (e) =>
+          !e.isSymbolicLink() &&
+          e.isFile() &&
+          e.name.toLowerCase().endsWith(".md") &&
+          !e.name.startsWith(".")
+      )
+      .map((e) => e.name)
       .sort();
 
     const localImagesByBase = new Map<string, string>();
-    const scanImages = (dir: string, depth: number) => {
-      if (depth > 2) return;
-      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (entry.name.startsWith(".")) continue;
+    const MAX_SCAN_ENTRIES = 2000;
+    let scannedCount = 0;
+    const scanImages = async (dir: string, depth: number) => {
+      if (depth > 2 || scannedCount >= MAX_SCAN_ENTRIES) return;
+      let entries: fs.Dirent[];
+      try {
+        entries = await fs.promises.readdir(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        if (scannedCount >= MAX_SCAN_ENTRIES) break;
+        scannedCount++;
+        if (entry.name.startsWith(".") || entry.isSymbolicLink()) continue;
         const full = path.join(dir, entry.name);
-        if (entry.isDirectory()) scanImages(full, depth + 1);
-        else if (entry.isFile() && isSupportedImageFilename(entry.name)) {
+        if (entry.isDirectory()) {
+          await scanImages(full, depth + 1);
+        } else if (entry.isFile() && isSupportedImageFilename(entry.name)) {
           const lowerBase = entry.name.toLowerCase();
           if (!localImagesByBase.has(lowerBase)) localImagesByBase.set(lowerBase, full);
         }
       }
     };
-    scanImages(rootResolved, 0);
+    await scanImages(rootResolved, 0);
 
     const imported: DocumentItem[] = [];
     const updated: DocumentItem[] = [];
@@ -336,8 +360,8 @@ export async function POST(request: Request) {
     let inlineBytesTotal = 0;
 
     for (const file of files.slice(0, 300)) {
-      const fullPath = path.join(targetDir, file);
-      const raw = fs.readFileSync(fullPath, "utf-8");
+      const fullPath = path.join(rootResolved, file);
+      const raw = await fs.promises.readFile(fullPath, "utf-8");
       const preview = parseMarkdownDocument(raw, file);
       const existing = existingDocs.find(
         (d) =>
@@ -350,15 +374,30 @@ export async function POST(request: Request) {
       for (const ref of refs) {
         if (isSafeImageSource(ref)) continue;
         const cleanRef = safeDecode(ref.split(/[?#]/)[0]);
-        let candidate = path.resolve(targetDir, cleanRef);
-        if (!candidate.startsWith(rootResolved + path.sep) || !fs.existsSync(candidate)) {
+        let candidate = path.resolve(rootResolved, cleanRef);
+        const insideRoot = candidate.startsWith(rootResolved + path.sep);
+        let candidateExists = false;
+        if (insideRoot) {
+          try {
+            const lst = await fs.promises.lstat(candidate);
+            candidateExists = !lst.isSymbolicLink() && lst.isFile();
+          } catch {
+            candidateExists = false;
+          }
+        }
+        if (!candidateExists) {
           candidate = localImagesByBase.get(path.basename(cleanRef).toLowerCase()) || "";
         }
-        if (candidate && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        if (candidate) {
           try {
-            const dataUrl = bufferToInlineDataUrl(fs.readFileSync(candidate), candidate);
-            if (dataUrl && inlineBytesTotal < MAX_INLINE_TOTAL_BYTES) {
-              imageMap[normalizeRelPath(cleanRef)] = dataUrl;
+            const lst = await fs.promises.lstat(candidate);
+            if (!lst.isSymbolicLink() && lst.isFile()) {
+              const buf = await fs.promises.readFile(candidate);
+              const dataUrl = bufferToInlineDataUrl(buf, candidate);
+              if (dataUrl && inlineBytesTotal + buf.length <= MAX_INLINE_TOTAL_BYTES) {
+                inlineBytesTotal += buf.length;
+                imageMap[normalizeRelPath(cleanRef)] = dataUrl;
+              }
             }
           } catch {
             // Skip unreadable image, keep text.

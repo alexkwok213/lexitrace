@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { DEFAULT_AI_SETTINGS, readRawLocalState } from "@/lib/store";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { mergeLocalIntoCloud } from "@/lib/supabase/knowledge";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { getAuthenticatedUser } from "@/lib/supabase/server";
 import { hasJsonContentType, isSameOriginRequest } from "@/lib/security";
 import type { KnowledgeState } from "@/lib/types";
@@ -22,6 +23,18 @@ export async function POST(request: Request) {
   const { supabase, user } = await getAuthenticatedUser(request);
   if (!supabase || !user) {
     return NextResponse.json({ error: "请先登录账号" }, { status: 401 });
+  }
+
+  const contentLength = Number(request.headers.get("content-length") || 0);
+  if (Number.isFinite(contentLength) && contentLength > 30 * 1024 * 1024) {
+    return NextResponse.json({ error: "迁移数据体积超过 30MB 上限" }, { status: 413 });
+  }
+  const rl = checkRateLimit(`migrate-local:user:${user.id}`, { limit: 5, windowMs: 5 * 60 * 1000 });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: `迁移请求过于频繁，请 ${rl.retryAfterSec} 秒后再试。` },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    );
   }
 
   try {

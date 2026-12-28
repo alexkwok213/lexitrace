@@ -36,7 +36,6 @@ import { APP_VERSION } from "@/lib/changelog";
 import { isDueForReview } from "@/lib/srs";
 import { findDuplicateHighlight } from "@/lib/anchors";
 import { mergeHighlightMarksRecord } from "@/lib/highlight-marks";
-import { normalizeVocabLemma } from "@/lib/oxford-ui";
 import {
   clearBrowserKnowledge,
   loadBrowserKnowledge,
@@ -49,14 +48,32 @@ import { cleanupLegacyDocuments } from "@/lib/doc-cleanup";
 import { mergeUnflushedOutbox } from "@/lib/outbox-merge";
 import {
   createEmptyPendingDeletions,
-  mergePendingDeletionSets,
-  parsePendingDeletionRecord,
   removeSentDeletions,
-  serializePendingDeletionSets,
   snapshotDeletionPayload,
 } from "@/lib/sync-tombstones";
 import type { PendingDeletionSets } from "@/lib/sync-tombstones";
-import type { LocalDataSummary } from "@/lib/store";
+import {
+  CLIENT_DEFAULT_SETTINGS,
+  GUEST_SCOPE,
+  OUTBOX_RECOVER_MAX_AGE_MS,
+  SESSION_SNAPSHOT_KEY,
+  SYNC_BROADCAST_CHANNEL,
+  emptyState,
+  genId,
+  getPendingDeletionsStorageKey,
+  getUnflushedScopeKey,
+  getVocabLinkedHighlightIds,
+  hasPendingDeletions,
+  normalizeLemma,
+  normalizeServerState,
+  notifyCloudSaveAcrossTabs,
+  persistPendingDeletions,
+  readDeviceSettings,
+  readPersistedPendingDeletions,
+  writeDeviceSettings,
+  type StorageMeta,
+} from "@/lib/app-storage-helpers";
+import { safeStorageGet, safeStorageSet } from "@/lib/safe-storage";
 import {
   hasMeaningfulLocalData,
   summarizeState,
@@ -75,92 +92,9 @@ import type {
   JumpTarget,
   KnowledgeState,
   LookupHistoryItem,
-  ReadingProgress,
   VocabCard,
 } from "@/lib/types";
 
-interface StorageMeta {
-  storage: "supabase" | "local" | "browser";
-  configured: boolean;
-  durable?: boolean;
-  userEmail: string | null;
-  username?: string | null;
-  userId?: string;
-  localSummary?: LocalDataSummary;
-}
-
-const DEVICE_SETTINGS_KEY = "lexitrace.deviceAISettings.v1";
-const LEGACY_SETTINGS_PREFIX = "lexitrace.aiSettings.v1:";
-const GUEST_SCOPE = "guest";
-const SESSION_SNAPSHOT_KEY = "lexitrace.cloudSnapshot.v1";
-function getUnflushedScopeKey(meta: StorageMeta): string {
-  if (meta.storage === "supabase" && meta.userId) {
-    return `unflushed:supabase:${meta.userId}`;
-  }
-  return "unflushed:guest";
-}
-
-const OUTBOX_RECOVER_MAX_AGE_MS = 10 * 60 * 1000;
-
-function getPendingDeletionsStorageKey(meta: StorageMeta): string {
-  if (meta.storage === "supabase" && meta.userId) {
-    return `lexitrace.pendingDeletions.v1:${meta.userId}`;
-  }
-  return "lexitrace.pendingDeletions.v1:guest";
-}
-
-function hasPendingDeletions(sets: PendingDeletionSets): boolean {
-  return (
-    sets.docIds.size > 0 ||
-    sets.highlightIds.size > 0 ||
-    sets.vocabIds.size > 0 ||
-    sets.conceptIds.size > 0 ||
-    sets.lookupIds.size > 0 ||
-    sets.customSkillIds.size > 0 ||
-    sets.clearedChatDocIds.size > 0
-  );
-}
-
-function readPersistedPendingDeletions(meta: StorageMeta): PendingDeletionSets {
-  if (typeof window === "undefined") return createEmptyPendingDeletions();
-  try {
-    return (
-      parsePendingDeletionRecord(window.localStorage.getItem(getPendingDeletionsStorageKey(meta))) ||
-      createEmptyPendingDeletions()
-    );
-  } catch {
-    return createEmptyPendingDeletions();
-  }
-}
-
-function persistPendingDeletions(meta: StorageMeta, sets: PendingDeletionSets): void {
-  if (typeof window === "undefined") return;
-  try {
-    const key = getPendingDeletionsStorageKey(meta);
-    const serialized = serializePendingDeletionSets(sets);
-    if (serialized) window.localStorage.setItem(key, serialized);
-    else window.localStorage.removeItem(key);
-  } catch {
-    // Storage quota or private mode: in-memory ref still covers the current session.
-  }
-}
-
-function getVocabLinkedHighlightIds(
-  state: KnowledgeState,
-  target: KnowledgeState["vocabCards"][number]
-): string[] {
-  const lemma = target.lemma.toLowerCase();
-  const wordLow = target.word.toLowerCase();
-  return state.highlights
-    .filter(
-      (h) =>
-        h.type === "word" &&
-        ((h.lemma && h.lemma.toLowerCase() === lemma) ||
-          h.selectedText.toLowerCase() === lemma ||
-          h.selectedText.toLowerCase() === wordLow)
-    )
-    .map((h) => h.id);
-}
 const VALID_TABS: NavTab[] = [
   "home",
   "read",
@@ -173,113 +107,6 @@ const VALID_TABS: NavTab[] = [
   "notes",
   "account",
 ];
-
-const CLIENT_DEFAULT_SETTINGS: AISettings = {
-  provider: "openai-compatible",
-  apiKey: "",
-  baseUrl: "https://api.openai.com/v1",
-  model: "gpt-4o-mini",
-  lookupEngine: "http-api",
-  chatEngine: "http-api",
-  cliTool: "claude",
-};
-
-function emptyState(): KnowledgeState {
-  return {
-    documents: [],
-    highlights: [],
-    vocabCards: [],
-    concepts: [],
-    cornellNotes: [],
-    chatsByDoc: {},
-    lookupHistory: [],
-    readingProgress: {},
-    customSkills: [],
-    settings: { ...CLIENT_DEFAULT_SETTINGS },
-  };
-}
-
-function genId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function normalizeLemma(raw: string): string {
-  return normalizeVocabLemma(raw);
-}
-
-function readDeviceSettings(): Partial<AISettings> | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const direct = window.localStorage.getItem(DEVICE_SETTINGS_KEY);
-    if (direct) {
-      const parsed = JSON.parse(direct) as Partial<AISettings>;
-      if (parsed && typeof parsed === "object") return parsed;
-    }
-  } catch {
-    // fall through to legacy keys
-  }
-
-  try {
-    const legacyKeys = Object.keys(window.localStorage).filter((k) =>
-      k.startsWith(LEGACY_SETTINGS_PREFIX)
-    );
-    legacyKeys.sort((a, b) => {
-      const aLocal = a.endsWith(":local") ? 0 : 1;
-      const bLocal = b.endsWith(":local") ? 0 : 1;
-      return aLocal - bLocal;
-    });
-    for (const key of legacyKeys) {
-      const raw = window.localStorage.getItem(key);
-      if (!raw) continue;
-      const parsed = JSON.parse(raw) as Partial<AISettings>;
-      if (parsed && typeof parsed === "object") {
-        // Migrate first usable settings object to the unified device-level key.
-        window.localStorage.setItem(DEVICE_SETTINGS_KEY, JSON.stringify(parsed));
-        return parsed;
-      }
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return null;
-}
-
-function writeDeviceSettings(settings: AISettings): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(DEVICE_SETTINGS_KEY, JSON.stringify(settings));
-  } catch {
-    // quota errors ignored
-  }
-}
-
-
-function normalizeServerState(raw: Record<string, unknown>, fallback: KnowledgeState): KnowledgeState {
-  const arr = <T,>(v: unknown, fb: T[]): T[] => (Array.isArray(v) ? (v as T[]) : fb);
-  const obj = <T,>(v: unknown, fb: Record<string, T>): Record<string, T> =>
-    v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, T>) : fb;
-
-  return {
-    documents: arr<DocumentItem>(raw.documents, fallback.documents),
-    highlights: arr<HighlightItem>(raw.highlights, fallback.highlights),
-    vocabCards: arr<VocabCard>(raw.vocabCards, fallback.vocabCards),
-    concepts: arr<ConceptCard>(raw.concepts, fallback.concepts),
-    cornellNotes: arr<CornellNote>(raw.cornellNotes, fallback.cornellNotes),
-    chatsByDoc: obj<ChatMessage[]>(raw.chatsByDoc, fallback.chatsByDoc),
-    lookupHistory: arr<LookupHistoryItem>(raw.lookupHistory, fallback.lookupHistory),
-    readingProgress: obj<ReadingProgress>(raw.readingProgress, fallback.readingProgress),
-    customSkills: arr<KnowledgeState["customSkills"][number]>(
-      raw.customSkills,
-      fallback.customSkills
-    ),
-    settings: {
-      ...CLIENT_DEFAULT_SETTINGS,
-      ...(raw.settings && typeof raw.settings === "object"
-        ? (raw.settings as Partial<AISettings>)
-        : {}),
-    },
-  };
-}
 
 export default function HomePage() {
   const [state, setState] = useState<KnowledgeState>(() => emptyState());
@@ -333,6 +160,7 @@ export default function HomePage() {
   const initialUrlAppliedRef = useRef(false);
   const loadSeqRef = useRef(0);
   const loadInFlightRef = useRef<Promise<boolean> | null>(null);
+  const loadStateRef = useRef<((opts?: { silent?: boolean; force?: boolean }) => Promise<boolean>) | null>(null);
   const localRevisionRef = useRef(0);
   const cloudBaseRef = useRef<{ userId: string; state: KnowledgeState } | null>(null);
   const lastPullRef = useRef(0);
@@ -508,6 +336,7 @@ export default function HomePage() {
     }
 
     const run = async () => {
+      let hadStaleConflict = false;
       while (pendingSnapshotRef.current) {
         const snapshot = pendingSnapshotRef.current;
         pendingSnapshotRef.current = null;
@@ -537,6 +366,7 @@ export default function HomePage() {
                 removedHighlightIds: delSnapshot.highlightIds,
                 removedVocabIds: delSnapshot.vocabCardIds,
                 removedConceptIds: delSnapshot.conceptIds,
+                removedCornellNoteIds: delSnapshot.cornellNoteIds,
                 removedLookupIds: delSnapshot.lookupIds,
                 removedCustomSkillIds: delSnapshot.customSkillIds,
                 clearedChatDocIds: delSnapshot.clearedChatDocIds,
@@ -547,9 +377,14 @@ export default function HomePage() {
               throw new Error(d.error || `保存失败 (${res.status})`);
             }
             if (meta.storage === "supabase") {
-              if (!confirmsCloudSave(await res.json(), meta.userId)) throw new Error("云端未确认保存");
+              const resJson = (await res.json()) as Record<string, unknown>;
+              if (!confirmsCloudSave(resJson, meta.userId)) throw new Error("云端未确认保存");
               if (storageMetaRef.current.userId !== meta.userId) return;
               if (delta && meta.userId) cloudBaseRef.current = { userId: meta.userId, state: snapshot };
+              if (Array.isArray(resJson.ignoredStaleDocIds) && resJson.ignoredStaleDocIds.length > 0) {
+                hadStaleConflict = true;
+              }
+              if (meta.userId) notifyCloudSaveAcrossTabs(meta.userId);
             }
             removeSentDeletions(pendingDeletionsRef.current, delSnapshot);
             persistPendingDeletions(meta, pendingDeletionsRef.current);
@@ -567,6 +402,9 @@ export default function HomePage() {
       pendingPdfIds.current = [];
       clearBrowserKnowledge(getUnflushedScopeKey(storageMetaRef.current));
       setSyncStatus("saved");
+      if (hadStaleConflict && !pendingSnapshotRef.current) {
+        void loadStateRef.current?.({ silent: true });
+      }
     };
 
     persistQueueRef.current = persistQueueRef.current.then(run).catch(() => undefined);
@@ -610,7 +448,7 @@ export default function HomePage() {
     [schedulePersist]
   );
 
-  // Flush on pagehide / backgrounding without oversized keepalive payloads
+  // Flush on pagehide / backgrounding and guard tab close when unsaved writes exist
   useEffect(() => {
     const flushOnHide = () => {
       const meta = storageMetaRef.current;
@@ -626,10 +464,18 @@ export default function HomePage() {
     const onVisibility = () => {
       if (document.visibilityState === "hidden") flushOnHide();
     };
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!pendingSnapshotRef.current) return;
+      flushOnHide();
+      e.preventDefault();
+      e.returnValue = "";
+    };
     window.addEventListener("pagehide", flushOnHide);
+    window.addEventListener("beforeunload", onBeforeUnload);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.removeEventListener("pagehide", flushOnHide);
+      window.removeEventListener("beforeunload", onBeforeUnload);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [flushPersistNow]);
@@ -843,6 +689,10 @@ export default function HomePage() {
     return run;
   }, [pullAIProfilesFromCloud, schedulePersist, showToast]);
 
+  useEffect(() => {
+    loadStateRef.current = loadState;
+  }, [loadState]);
+
   // Pull the shared account after returning to the tab or library, without polling during reading.
   useEffect(() => {
     if (!hydratedOnce || storageMeta.storage !== "supabase" || syncStatus !== "saved") return;
@@ -860,6 +710,32 @@ export default function HomePage() {
       window.removeEventListener("online", refresh);
     };
   }, [activeTab, hydratedOnce, storageMeta.storage, syncStatus, loadState]);
+
+  // Cross-tab cloud sync: when another tab confirms a Supabase save for the same user, pull silently.
+  useEffect(() => {
+    if (!hydratedOnce || storageMeta.storage !== "supabase" || !storageMeta.userId) return;
+    if (typeof BroadcastChannel === "undefined") return;
+    let ch: BroadcastChannel | null = null;
+    try {
+      ch = new BroadcastChannel(SYNC_BROADCAST_CHANNEL);
+      ch.onmessage = (event: MessageEvent) => {
+        const msg = event.data as { type?: string; userId?: string } | null;
+        if (!msg || msg.type !== "cloud-saved" || msg.userId !== storageMetaRef.current.userId) return;
+        if (loadInFlightRef.current || pendingSnapshotRef.current || hasPendingDeletions(pendingDeletionsRef.current)) return;
+        lastPullRef.current = Date.now();
+        void loadState({ silent: true });
+      };
+    } catch {
+      return;
+    }
+    return () => {
+      try {
+        ch?.close();
+      } catch {
+        // ignore
+      }
+    };
+  }, [hydratedOnce, storageMeta.storage, storageMeta.userId, loadState]);
 
   // Initial mount load + preferences
   useEffect(() => {
@@ -892,19 +768,14 @@ export default function HomePage() {
     } catch {
       // ignore
     }
-    try {
-      const seen = window.localStorage.getItem("lexitrace.lastSeenVersion");
-      if (seen === APP_VERSION) setHasUnreadChangelog(false);
-      else if (seen) setHasUnreadChangelog(true);
-      else {
-        window.localStorage.setItem("lexitrace.lastSeenVersion", APP_VERSION);
-        setHasUnreadChangelog(false);
-      }
-      const collapsed = window.localStorage.getItem("lexitrace.sidebarCollapsed");
-      if (collapsed === "1") setSidebarCollapsed(true);
-    } catch {
-      // ignore storage errors
+    const seen = safeStorageGet("lexitrace.lastSeenVersion");
+    if (seen === APP_VERSION) setHasUnreadChangelog(false);
+    else if (seen) setHasUnreadChangelog(true);
+    else {
+      safeStorageSet("lexitrace.lastSeenVersion", APP_VERSION);
+      setHasUnreadChangelog(false);
     }
+    if (safeStorageGet("lexitrace.sidebarCollapsed") === "1") setSidebarCollapsed(true);
 
     // Handle ?auth=login|register|confirmed and ?auth_error= deep links
     try {
@@ -1026,11 +897,7 @@ export default function HomePage() {
         if (window.innerWidth >= 1024) {
           setSidebarCollapsed((v) => {
             const next = !v;
-            try {
-              window.localStorage.setItem("lexitrace.sidebarCollapsed", next ? "1" : "0");
-            } catch {
-              // ignore
-            }
+            safeStorageSet("lexitrace.sidebarCollapsed", next ? "1" : "0");
             return next;
           });
         } else {
@@ -1045,11 +912,7 @@ export default function HomePage() {
   const handleToggleSidebarCollapse = useCallback(() => {
     setSidebarCollapsed((v) => {
       const next = !v;
-      try {
-        window.localStorage.setItem("lexitrace.sidebarCollapsed", next ? "1" : "0");
-      } catch {
-        // ignore
-      }
+      safeStorageSet("lexitrace.sidebarCollapsed", next ? "1" : "0");
       return next;
     });
   }, []);
@@ -2164,11 +2027,7 @@ export default function HomePage() {
 
   const handleMarkChangelogRead = useCallback(() => {
     setHasUnreadChangelog(false);
-    try {
-      window.localStorage.setItem("lexitrace.lastSeenVersion", APP_VERSION);
-    } catch {
-      // ignore
-    }
+    safeStorageSet("lexitrace.lastSeenVersion", APP_VERSION);
   }, []);
 
   // Derived data
@@ -2507,9 +2366,7 @@ export default function HomePage() {
               onToggleLeftSidebar={handleToggleSidebarCollapse}
               onSetLeftSidebarCollapsed={(nextCollapsed) => {
                 setSidebarCollapsed(nextCollapsed);
-                try {
-                  window.localStorage.setItem("lexitrace.sidebarCollapsed", nextCollapsed ? "1" : "0");
-                } catch {}
+                safeStorageSet("lexitrace.sidebarCollapsed", nextCollapsed ? "1" : "0");
               }}
               renderUnifiedLeftSidebar={({ headerTabs, altContent }) => (
                 <Sidebar

@@ -3,6 +3,7 @@ import { isSupportedImageFilename, parseDataUrl, saveAsset } from "@/lib/asset-s
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { getAuthenticatedUser } from "@/lib/supabase/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import { checkRateLimit, clientIpFromRequest } from "@/lib/rate-limit";
 import {
   getAllowedCorsHeaders,
   isExtensionOrSameOriginRequest,
@@ -43,6 +44,25 @@ export async function POST(request: Request) {
 
     if (isHostedDeployment() && !auth.user) {
       return jsonWithCors(request, { error: "请先登录后再上传云端图片", code: "AUTH_REQUIRED" }, 401);
+    }
+
+    const contentLength = Number(request.headers.get("content-length") || 0);
+    if (Number.isFinite(contentLength) && contentLength > 10 * 1024 * 1024) {
+      return jsonWithCors(request, { error: "上传请求体积过大（上限 10 MB）" }, 413);
+    }
+
+    const rl = checkRateLimit(
+      auth.user?.id ? `assets-upload:user:${auth.user.id}` : `assets-upload:ip:${clientIpFromRequest(request)}`,
+      { limit: 60, windowMs: 5 * 60 * 1000 }
+    );
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `图片上传过于频繁，请 ${rl.retryAfterSec} 秒后再试。` },
+        {
+          status: 429,
+          headers: { ...getAllowedCorsHeaders(request), "Retry-After": String(rl.retryAfterSec) },
+        }
+      );
     }
 
     const contentType = request.headers.get("content-type") || "";

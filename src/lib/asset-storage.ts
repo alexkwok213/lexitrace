@@ -146,3 +146,56 @@ export function readLocalAsset(docId: string, filename: string): { buffer: Buffe
     mimeType: guessMimeType(safeFile),
   };
 }
+
+/**
+ * Best-effort cleanup of orphaned image/media assets when documents are deleted.
+ * Never throws so document deletion cannot be blocked by storage permission or missing buckets.
+ */
+export async function deleteDocumentAssets(opts: {
+  docIds: string[];
+  supabase?: SupabaseClient | null;
+  userId?: string | null;
+}): Promise<void> {
+  const uniqueDocIds = Array.from(new Set((opts.docIds || []).filter(Boolean)));
+  if (uniqueDocIds.length === 0) return;
+
+  if (opts.supabase && opts.userId) {
+    const safeUserId = sanitizeSegment(opts.userId);
+    await Promise.all(
+      uniqueDocIds.map(async (docId) => {
+        const prefix = `${safeUserId}/${sanitizeSegment(docId)}`;
+        try {
+          const { data, error } = await opts.supabase!.storage
+            .from(ASSET_BUCKET)
+            .list(prefix, { limit: 200 });
+          if (error || !Array.isArray(data) || data.length === 0) return;
+          const paths = data
+            .map((item) => item?.name)
+            .filter((name): name is string => Boolean(name && name !== ".emptyFolderPlaceholder"))
+            .map((name) => `${prefix}/${name}`);
+          if (paths.length > 0) {
+            await opts.supabase!.storage.from(ASSET_BUCKET).remove(paths);
+          }
+        } catch {
+          // best-effort cleanup
+        }
+      })
+    );
+    return;
+  }
+
+  if (isHostedDeployment()) return;
+  const rootResolved = path.resolve(LOCAL_ASSETS_DIR);
+  await Promise.all(
+    uniqueDocIds.map(async (docId) => {
+      const safeDocId = sanitizeSegment(docId);
+      const dirPath = path.resolve(LOCAL_ASSETS_DIR, safeDocId);
+      if (!dirPath.startsWith(rootResolved + path.sep)) return;
+      try {
+        await fs.promises.rm(dirPath, { recursive: true, force: true });
+      } catch {
+        // best-effort cleanup
+      }
+    })
+  );
+}

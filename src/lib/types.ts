@@ -79,12 +79,116 @@ export interface DocumentMeta {
   cleanupVersion?: number;
 }
 
+export type GuidePhraseKind = "phrasal-verb" | "idiom" | "collocation" | "phrase";
+export type GuideVocabLevel = "off" | "cet4" | "cet6" | "ielts" | "gre" | "collins2";
+export type GuideStyle = "intensive" | "skim" | "writing";
+export type GuideDiscourseKind = "contrast" | "cause" | "concession" | "addition" | "summary";
+
+export interface GuidePhraseAnnotation {
+  /** Exact text substring appearing in the paragraph */
+  text: string;
+  /** Canonical dictionary headword, e.g. "turn out" */
+  lemma?: string;
+  /** Concise Chinese meaning */
+  meaning: string;
+  kind?: GuidePhraseKind;
+  source: "oxford" | "dict" | "ai";
+  /** Optional edition tag from Oxford MDX, e.g. "OPVD" / "OID" / "OALD10" */
+  edition?: string;
+  /** True when verb and particle are separated by a short object, e.g. "turn the offer down" */
+  separable?: boolean;
+  /** Resolved inclusive start offset in paragraph text */
+  start?: number;
+  /** Resolved exclusive end offset in paragraph text */
+  end?: number;
+}
+
+export interface GuideDiscourseMarker {
+  text: string;
+  kind: GuideDiscourseKind;
+  start: number;
+  end: number;
+}
+
+export interface GuideAdvancedWord {
+  word: string;
+  lemma: string;
+  start: number;
+  end: number;
+  shortMeaning: string;
+  phonetic?: string;
+  tags?: string[];
+  collinsStars?: number;
+}
+
+export interface GuideStructureSegment {
+  text: string;
+  role: "core" | "modifier" | "connector";
+}
+
+export interface GuideStructureAnnotation {
+  /** Complex sentence or clause excerpt from the paragraph */
+  sentence: string;
+  /** Grammar pattern tag, e.g. "定语从句" / "分词作状语" / "倒装句" */
+  pattern: string;
+  /** Main clause skeleton */
+  skeleton?: string;
+  /** Plain Chinese breakdown */
+  breakdown: string;
+  /** Origin of structure annotation: AI breakdown or deterministic local syntax radar */
+  source?: "ai" | "rule";
+  /** Optional X-Ray clause slices for toggling core-only vs full sentence */
+  segments?: GuideStructureSegment[];
+  /** Optional reusable writing pattern / imitation template */
+  imitation?: string;
+}
+
+export interface GuideNuancedWord {
+  word: string;
+  commonMeaning: string;
+  contextMeaning: string;
+  note?: string;
+}
+
+export interface GuideReferenceItem {
+  pronoun: string;
+  refersTo: string;
+}
+
+export interface GuideParagraphQuiz {
+  question: string;
+  options: string[];
+  answerIndex: number;
+  explanation: string;
+}
+
+export interface ParagraphGuideAnnotation {
+  phrases?: GuidePhraseAnnotation[];
+  structures?: GuideStructureAnnotation[];
+  /** Discourse function of this paragraph in the article, e.g. "立论" / "反例驳斥" */
+  discourseRole?: string;
+  /** Metaphor, cultural context, author tone/subtext, or writing craft note */
+  subtext?: string;
+  /** Pronoun/demonstrative reference resolution */
+  references?: GuideReferenceItem[];
+  /** Familiar words used with unusual contextual meanings (熟词僻义) */
+  nuancedWords?: GuideNuancedWord[];
+  /** Micro-quiz for active "guess before reveal" intensive reading */
+  quiz?: GuideParagraphQuiz;
+  /** Which AI guide lens produced this paragraph annotation */
+  guideStyle?: GuideStyle;
+}
+
 export interface ArticleStudyGuide {
   zhTitle?: string;
   intro?: string;
   questions?: { question: string; hint?: string }[];
   /** Paragraph index -> Chinese translation */
   paragraphTranslations?: Record<string, string>;
+  /** Paragraph index -> phrase & sentence structure annotations */
+  paragraphAnnotations?: Record<string, ParagraphGuideAnnotation>;
+  /** Active AI guide perspective used when generating */
+  guideStyle?: GuideStyle;
   furtherReading?: { title: string; note: string; docId?: string; url?: string }[];
 }
 

@@ -3,9 +3,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { ArrowUpRight, Search, Volume2, Trash2, Quote, Copy, Check, Pencil, Sparkles, Download, FileText, Loader2 } from "lucide-react";
+import { ArrowUpRight, Search, Square, Volume2, Trash2, Quote, Copy, Check, Pencil, Sparkles, Download, FileText, Loader2, Eye, EyeOff } from "lucide-react";
 import type { AISettings, DocumentItem, HighlightItem, VocabCard } from "@/lib/types";
-import { markColorLabel, markStyleLabel } from "@/lib/highlight-marks";
+import { MARK_COLORS, markColorLabel, markStyleLabel } from "@/lib/highlight-marks";
 import { downloadTextFile, exportSentencesToMarkdown, exportSingleSentenceCardMarkdown } from "@/lib/knowledge-export";
 import { findVocabInSentence } from "@/lib/knowledge-links";
 
@@ -28,13 +28,7 @@ interface SentencesViewProps {
   onGoToLibrary?: () => void;
 }
 
-function speak(text: string) {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-  window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = "en-US";
-  window.speechSynthesis.speak(u);
-}
+
 
 export function SentencesView({
   highlights,
@@ -51,6 +45,11 @@ export function SentencesView({
   const { confirm, confirmDialog } = useConfirm();
   const [query, setQuery] = useState("");
   const [filterMode, setFilterMode] = useState<"all" | "marks" | "saved">("all");
+  const [recallMode, setRecallMode] = useState<"off" | "hide-en" | "hide-zh">("off");
+  const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
+  const [colorFilter, setColorFilter] = useState<string | null>(null);
+  const [notesOnly, setNotesOnly] = useState(false);
+  const [playingId, setPlayingId] = useState<string | null>(null);
   const [docFilter, setDocFilter] = useState<string>("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
@@ -87,14 +86,41 @@ export function SentencesView({
     return documents.filter((d) => ids.has(d.id));
   }, [allSentenceItems, documents]);
 
+  const toggleSpeak = (s: HighlightItem, rate = 0.94) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const key = rate < 0.8 ? `${s.id}:slow` : s.id;
+    if (playingId === key) {
+      setPlayingId(null);
+      return;
+    }
+    const u = new SpeechSynthesisUtterance(s.selectedText);
+    u.lang = "en-US";
+    u.rate = rate;
+    u.onend = () => setPlayingId((cur) => (cur === key ? null : cur));
+    u.onerror = () => setPlayingId((cur) => (cur === key ? null : cur));
+    setPlayingId(key);
+    window.speechSynthesis.speak(u);
+  };
+
+  const notedCount = useMemo(
+    () => allSentenceItems.filter((h) => Boolean(h.userNote?.trim())).length,
+    [allSentenceItems]
+  );
+
   const sentences = useMemo(() => {
     const q = query.trim().toLowerCase();
     return allSentenceItems
       .filter((h) => {
         if (docFilter !== "all" && h.documentId !== docFilter) return false;
-        const isMark = Boolean(getDocMark(h));
+        const mark = getDocMark(h);
+        const isMark = Boolean(mark);
         if (filterMode === "marks" && !isMark) return false;
         if (filterMode === "saved" && isMark) return false;
+        if (notesOnly && !h.userNote?.trim()) return false;
+        if (colorFilter && (mark?.color || "").toLowerCase() !== colorFilter.toLowerCase()) {
+          return false;
+        }
         return true;
       })
       .filter((h) => {
@@ -110,7 +136,7 @@ export function SentencesView({
       })
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allSentenceItems, query, filterMode, docFilter, docMap]);
+  }, [allSentenceItems, query, filterMode, colorFilter, notesOnly, docFilter, docMap]);
 
   const handleCopy = async (s: HighlightItem) => {
     try {
@@ -223,11 +249,66 @@ export function SentencesView({
                 收藏句子
               </button>
             </div>
+            <div className="apple-segmented shrink-0" role="group" aria-label="长难句盲测复现模式">
+              <button
+                type="button"
+                data-active={recallMode === "off"}
+                onClick={() => {
+                  setRecallMode("off");
+                  setRevealedIds(new Set());
+                }}
+                title="正常浏览"
+              >
+                浏览
+              </button>
+              <button
+                type="button"
+                data-active={recallMode === "hide-en"}
+                onClick={() => {
+                  setRecallMode("hide-en");
+                  setRevealedIds(new Set());
+                }}
+                title="遮盖英文原句，看译文/批注回译复现"
+              >
+                遮英文
+              </button>
+              <button
+                type="button"
+                data-active={recallMode === "hide-zh"}
+                onClick={() => {
+                  setRecallMode("hide-zh");
+                  setRevealedIds(new Set());
+                }}
+                title="遮盖中文译文，盲读英文自测理解"
+              >
+                遮译文
+              </button>
+            </div>
+            {recallMode !== "off" && sentences.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (revealedIds.size >= sentences.length) {
+                    setRevealedIds(new Set());
+                  } else {
+                    setRevealedIds(new Set(sentences.map((s) => s.id)));
+                  }
+                }}
+                className="apple-btn !py-1.5 !px-3 !text-[12px] shrink-0"
+                title="一键揭示或重新遮盖当前筛选出的所有句子"
+              >
+                {revealedIds.size >= sentences.length ? (
+                  <><EyeOff className="w-3.5 h-3.5" /> 全部遮盖</>
+                ) : (
+                  <><Eye className="w-3.5 h-3.5" /> 全部揭示 ({revealedIds.size}/{sentences.length})</>
+                )}
+              </button>
+            )}
             {sentenceDocs.length > 1 && (
               <select
                 value={docFilter}
                 onChange={(e) => setDocFilter(e.target.value)}
-                className="apple-input !w-auto max-w-[180px] !rounded-full !bg-white !text-[12.5px]"
+                className="apple-input !w-auto max-w-[180px] !py-1.5 !rounded-full !bg-white !text-[12.5px]"
                 aria-label="按文章筛选"
               >
                 <option value="all">全部文章</option>
@@ -244,11 +325,63 @@ export function SentencesView({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="搜索句子、批注或文章…"
-                className="apple-input !pl-9 !rounded-full !bg-white"
+                className="apple-input !pl-9 !py-1.5 !rounded-full !bg-white"
               />
             </div>
           </div>
         </div>
+
+        {allSentenceItems.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 mb-4">
+            <button
+              type="button"
+              onClick={() => {
+                setColorFilter(null);
+                setNotesOnly(false);
+              }}
+              className={`px-2.5 py-1 rounded-full text-[12px] font-medium transition-colors cursor-pointer ${
+                colorFilter === null && !notesOnly
+                  ? "bg-[#1d1d1f] text-white"
+                  : "bg-white text-[#6e6e73] border border-black/[0.07] hover:bg-black/[0.03]"
+              }`}
+            >
+              全部颜色
+            </button>
+            {notedCount > 0 && (
+              <button
+                type="button"
+                aria-pressed={notesOnly}
+                onClick={() => setNotesOnly((v) => !v)}
+                className={`px-2.5 py-1 rounded-full text-[12px] font-medium transition-colors cursor-pointer ${
+                  notesOnly
+                    ? "bg-[#0071E3] text-white"
+                    : "bg-white text-[#6e6e73] border border-black/[0.07] hover:bg-black/[0.03]"
+                }`}
+              >
+                有批注 {notedCount}
+              </button>
+            )}
+            <div className="flex items-center gap-1.5 pl-1">
+              {MARK_COLORS.map((c) => {
+                const active = (colorFilter || "").toLowerCase() === c.color.toLowerCase();
+                return (
+                  <button
+                    key={c.key}
+                    type="button"
+                    onClick={() => setColorFilter(active ? null : c.color)}
+                    title={`按${c.label}划线筛选`}
+                    aria-label={`按${c.label}筛选`}
+                    aria-pressed={active}
+                    style={{ backgroundColor: c.color }}
+                    className={`w-4.5 h-4.5 rounded-full border border-black/15 transition-transform cursor-pointer ${
+                      active ? "ring-2 ring-[#0071E3] ring-offset-2 scale-110" : "hover:scale-110"
+                    }`}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="space-y-3">
           {sentences.map((s) => {
@@ -276,12 +409,31 @@ export function SentencesView({
                   </span>
                   <div className="flex items-center gap-0.5 shrink-0">
                     <button
-                      onClick={() => speak(s.selectedText)}
-                      className="apple-icon-btn !w-7 !h-7"
-                      title="朗读"
-                      aria-label="朗读句子"
+                      onClick={() => toggleSpeak(s, 0.94)}
+                      className={`apple-icon-btn !w-7 !h-7 ${
+                        playingId === s.id ? "!bg-[#0071E3]/12 !text-[#0071E3]" : ""
+                      }`}
+                      title={playingId === s.id ? "停止朗读" : "朗读句子"}
+                      aria-label={playingId === s.id ? "停止朗读" : "朗读句子"}
                     >
-                      <Volume2 className="w-4 h-4" />
+                      {playingId === s.id ? (
+                        <Square className="w-3.5 h-3.5 fill-current" />
+                      ) : (
+                        <Volume2 className="w-4 h-4" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleSpeak(s, 0.7)}
+                      className={`px-1.5 h-7 rounded-full text-[11px] font-medium tabular-nums transition-colors ${
+                        playingId === `${s.id}:slow`
+                          ? "bg-[#0071E3]/12 text-[#0071E3]"
+                          : "text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f]"
+                      }`}
+                      title={playingId === `${s.id}:slow` ? "停止慢速朗读" : "0.7× 慢速跟读"}
+                      aria-label="0.7倍速慢读句子"
+                    >
+                      0.7×
                     </button>
                     {onUpdateHighlight && settings && (
                       <button
@@ -375,12 +527,49 @@ export function SentencesView({
                   </div>
                 </div>
 
-                <p
-                  className="font-serif-reading text-[17px] sm:text-[18px] text-[#1d1d1f] leading-[1.65]"
-                  style={mark ? { borderLeft: `3px solid ${mark.color}`, paddingLeft: "12px" } : undefined}
-                >
-                  {s.selectedText}
-                </p>
+                {(() => {
+                  const maskEn = recallMode === "hide-en" && !revealedIds.has(s.id);
+                  return (
+                    <div
+                      onClick={maskEn ? () => setRevealedIds((prev) => new Set(prev).add(s.id)) : undefined}
+                      className={maskEn ? "relative cursor-pointer group/mask" : undefined}
+                      title={maskEn ? "点击揭示英文原句" : undefined}
+                    >
+                      <p
+                        className={`font-serif-reading text-[17px] sm:text-[18px] text-[#1d1d1f] leading-[1.65] transition-all ${
+                          maskEn ? "blur-[6px] select-none opacity-60" : ""
+                        }`}
+                        style={mark ? { borderLeft: `3px solid ${mark.color}`, paddingLeft: "12px" } : undefined}
+                      >
+                        {s.selectedText}
+                      </p>
+                      {maskEn && (
+                        <span className="absolute inset-0 flex items-center justify-center">
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/95 border border-black/10 px-3 py-1 text-[12px] font-medium text-[#1d1d1f] shadow-sm group-hover/mask:border-[#0071E3]/40">
+                            <Eye className="w-3.5 h-3.5 text-[#0071E3]" />
+                            点击揭示英文原句
+                          </span>
+                        </span>
+                      )}
+                      {recallMode === "hide-en" && !maskEn && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRevealedIds((prev) => {
+                              const next = new Set(prev);
+                              next.delete(s.id);
+                              return next;
+                            })
+                          }
+                          className="mt-1 inline-flex items-center gap-1 text-[11px] text-[#86868b] hover:text-[#1d1d1f]"
+                        >
+                          <EyeOff className="w-3 h-3" />
+                          重新遮盖
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {editingNoteId === s.id && onUpdateHighlight ? (
                   <div className="mt-2.5 space-y-2">
@@ -420,11 +609,32 @@ export function SentencesView({
                   )
                 )}
 
-                {s.translation && (
-                  <p className="text-[14px] text-[#424245] leading-relaxed mt-2.5">
-                    {s.translation}
-                  </p>
-                )}
+                {s.translation && (() => {
+                  const maskZh = recallMode === "hide-zh" && !revealedIds.has(s.id);
+                  return (
+                    <div
+                      onClick={maskZh ? () => setRevealedIds((prev) => new Set(prev).add(s.id)) : undefined}
+                      className={maskZh ? "relative mt-2.5 cursor-pointer group/mask" : "mt-2.5"}
+                      title={maskZh ? "点击揭示译文" : undefined}
+                    >
+                      <p
+                        className={`text-[14px] text-[#424245] leading-relaxed transition-all ${
+                          maskZh ? "blur-[5px] select-none opacity-60" : ""
+                        }`}
+                      >
+                        {s.translation}
+                      </p>
+                      {maskZh && (
+                        <span className="absolute inset-0 flex items-center justify-start">
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/95 border border-black/10 px-2.5 py-0.5 text-[11.5px] font-medium text-[#1d1d1f] shadow-sm group-hover/mask:border-[#0071E3]/40">
+                            <Eye className="w-3 h-3 text-[#0071E3]" />
+                            点击揭示译文
+                          </span>
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {s.grammarNote && (
                   <div className="mt-3 pt-3 border-t border-black/[0.05] text-[12.5px] text-[#6e6e73] leading-relaxed whitespace-pre-line">

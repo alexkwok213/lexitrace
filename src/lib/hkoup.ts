@@ -480,3 +480,90 @@ export function lookupHkoup(
   }
   return null;
 }
+
+export interface HkoupPhraseBrief {
+  headword: string;
+  meaning: string;
+  kind: "phrasal-verb" | "idiom" | "collocation" | "phrase";
+  edition: string;
+}
+
+const phraseBriefCache = new Map<string, HkoupPhraseBrief | null>();
+const PHRASE_CACHE_LIMIT = 5000;
+
+/**
+ * Lightweight cached lookup for multi-word phrases, phrasal verbs (OPVD), and idioms (OID)
+ * in HKOUP-TAB.mdx. Only matches genuine multi-word Oxford headwords.
+ */
+export function lookupHkoupPhraseBrief(candidates: string[]): HkoupPhraseBrief | null {
+  if (!process.env.HKOUP_DIR) return null;
+  dictionary ??= new MDX(stem() + ".mdx");
+
+  for (const raw of candidates) {
+    const key = raw.trim().toLowerCase().replace(/\s+/g, " ");
+    if (!key || !key.includes(" ") || key.length > 72) continue;
+
+    if (phraseBriefCache.has(key)) {
+      const cached = phraseBriefCache.get(key);
+      if (cached) return cached;
+      continue;
+    }
+
+    let hit: HkoupPhraseBrief | null = null;
+    try {
+      let rec = dictionary.lookup(key);
+      if (rec.definition?.trim().startsWith("@@@LINK=")) {
+        const target = rec.definition.trim().match(/^@@@LINK=([^\r\n]+)/i)?.[1]?.trim();
+        if (target && /[\s-]/.test(target)) {
+          rec = dictionary.lookup(target);
+        }
+      }
+      if (
+        rec.definition &&
+        !rec.definition.trim().startsWith("@@@LINK=") &&
+        /[\s-]/.test(rec.keyText)
+      ) {
+        const books = sections(rec.definition);
+        // Prefer OPVD (phrasal verbs) -> OID (idioms) -> OALD -> OAD -> OCD -> others
+        const priority = ["OPVD", "OID", "OALD10", "OALD9", "OALD8", "OAD", "OCD", "OBED"];
+        const orderedBooks = [...books.entries()].sort(([a], [b]) => {
+          const ia = priority.findIndex((p) => a.startsWith(p));
+          const ib = priority.findIndex((p) => b.startsWith(p));
+          return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+        });
+
+        for (const [edName, html] of orderedBooks) {
+          const parsed = parseEdition(html, edName, rec.keyText);
+          const firstSense = parsed.senses.find((s) => s.zh || s.en);
+          if (!firstSense) continue;
+          const meaning = (firstSense.zh || firstSense.en || "").replace(/\s+/g, " ").trim().slice(0, 90);
+          if (!meaning || meaning.startsWith("参见 ")) continue;
+          const kind: HkoupPhraseBrief["kind"] = edName.startsWith("OPVD")
+            ? "phrasal-verb"
+            : edName.startsWith("OID")
+            ? "idiom"
+            : edName.startsWith("OCD")
+            ? "collocation"
+            : "phrase";
+          hit = {
+            headword: rec.keyText,
+            meaning,
+            kind,
+            edition: edName,
+          };
+          break;
+        }
+      }
+    } catch {
+      hit = null;
+    }
+
+    if (phraseBriefCache.size >= PHRASE_CACHE_LIMIT) {
+      phraseBriefCache.clear();
+    }
+    phraseBriefCache.set(key, hit);
+    if (hit) return hit;
+  }
+
+  return null;
+}

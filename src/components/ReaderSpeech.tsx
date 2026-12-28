@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { AudioLines, SlidersHorizontal, Square, X } from "lucide-react";
+import { AudioLines, Repeat, SlidersHorizontal, Square, X } from "lucide-react";
 import { readableIndex, speechLanguage, speechParts, voiceFor } from "@/lib/reader-speech";
 
 const languages = ["zh-CN", "en-US"] as const;
+const QUICK_RATES = [0.7, 0.85, 1, 1.25, 1.5] as const;
 const defaults = { "zh-CN": "", "en-US": "", rate: 1 };
 const key = "lexitrace.readerVoice";
 
@@ -48,14 +49,17 @@ export function useReaderSpeech(
   const [prefs, setPrefs] = useState(defaults);
   const [status, setStatus] = useState<"idle" | "playing" | "paused">("idle");
   const [playingParaIdx, setIndex] = useState(0);
+  const [loopParagraph, setLoopParagraph] = useState(false);
   const [dialogError, setDialogError] = useState("");
   const statusRef = useRef<"idle" | "playing" | "paused">("idle");
+  const loopRef = useRef(false);
   const current = useRef<SpeechSynthesisUtterance | null>(null);
   const currentCheckpoint = useRef<{ paragraphIndex: number; offset: number } | null>(null);
   const resumeCheckpoint = useRef<{ paragraphIndex: number; offset: number } | null>(null);
   const settings = useRef<HTMLDialogElement>(null);
 
   statusRef.current = status;
+  loopRef.current = loopParagraph;
 
   useEffect(() => {
     try {
@@ -160,6 +164,7 @@ export function useReaderSpeech(
       const parts = speechParts(paragraphs[index].slice(cursor));
       function read(i: number) {
         if (i === parts.length) {
+          if (loopRef.current) return advance(index);
           if (single) return stopAudio();
           return advance(index + 1);
         }
@@ -223,6 +228,14 @@ export function useReaderSpeech(
   }
 
   const speakOnce = (text: string) => play(0, 0, text);
+  const cycleRate = () => {
+    const idx = QUICK_RATES.findIndex((r) => Math.abs(r - prefs.rate) < 0.04);
+    const nextRate = QUICK_RATES[(idx + 1) % QUICK_RATES.length];
+    const nextPrefs = { ...prefs, rate: nextRate };
+    setPrefs(nextPrefs);
+    try { localStorage.setItem(key, JSON.stringify(nextPrefs)); } catch {}
+    notice(`朗读语速：${nextRate}×`);
+  };
   const controls = (
     <>
       {status !== "idle" && (
@@ -231,7 +244,7 @@ export function useReaderSpeech(
           onClick={stopAudio}
           aria-label="停止朗读"
           title="停止朗读"
-          className="size-8 grid place-items-center rounded-full hover:bg-current/5"
+          className="size-8 grid place-items-center rounded-full hover:bg-current/[0.07]"
         >
           <Square size={12} fill="currentColor" />
         </button>
@@ -239,15 +252,43 @@ export function useReaderSpeech(
       <button
         type="button"
         onClick={() => {
+          setLoopParagraph((prev) => {
+            const next = !prev;
+            notice(next ? "已开启单段循环跟读" : "已关闭单段循环");
+            return next;
+          });
+        }}
+        aria-pressed={loopParagraph}
+        aria-label={loopParagraph ? "关闭单段循环" : "开启单段循环跟读"}
+        title={loopParagraph ? "单段循环跟读：开（点击关闭）" : "单段循环跟读（适合精听影子跟读）"}
+        className={`size-8 grid place-items-center rounded-full transition-colors ${
+          loopParagraph
+            ? "bg-[#0071E3]/15 text-[#0071E3]"
+            : "hover:bg-current/[0.07]"
+        }`}
+      >
+        <Repeat size={15} />
+      </button>
+      <button
+        type="button"
+        onClick={cycleRate}
+        title="一键切换语速（0.7× / 0.85× / 1× / 1.25× / 1.5×）"
+        aria-label={`当前语速 ${prefs.rate} 倍，点击切换`}
+        className="hidden @[360px]:inline-flex items-center justify-center rounded-full px-2 h-8 text-xs font-medium tabular-nums hover:bg-current/[0.07]"
+      >
+        {prefs.rate}×
+      </button>
+      <button
+        type="button"
+        onClick={() => {
           setDialogError("");
           settings.current?.showModal();
         }}
-        title="朗读设置"
+        title="朗读声音与高级设置"
         aria-label="朗读设置"
-        className="flex items-center justify-center gap-1.5 rounded-full min-w-8 px-2 h-8 text-xs tabular-nums hover:bg-current/5"
+        className="flex items-center justify-center gap-1.5 rounded-full min-w-8 px-2 h-8 text-xs tabular-nums hover:bg-current/[0.07]"
       >
         <SlidersHorizontal size={16} />
-        <span className="hidden @[360px]:inline">{prefs.rate}×</span>
       </button>
       <dialog
         ref={settings}
@@ -255,7 +296,7 @@ export function useReaderSpeech(
           setDialogError("");
           if (status === "idle") stopAudio();
         }}
-        className="m-auto w-[min(380px,92vw)] rounded-2xl bg-inherit text-inherit p-5 shadow-xl backdrop:bg-black/30"
+        className="m-auto w-[min(380px,92vw)] rounded-2xl bg-inherit text-inherit p-5 shadow-xl border border-current/10 backdrop:bg-black/30"
       >
         <div className="flex items-center justify-between mb-4 font-semibold">
           朗读设置
@@ -279,7 +320,7 @@ export function useReaderSpeech(
                 {label}声音
                 <button
                   type="button"
-                  className="flex items-center gap-1 text-blue-500 text-xs"
+                  className="flex items-center gap-1 text-[#0071E3] text-xs"
                   aria-label={"试听" + label}
                   onClick={() => {
                     setDialogError("");
@@ -293,7 +334,7 @@ export function useReaderSpeech(
                 </button>
               </div>
               <select
-                className="w-full rounded-lg border border-current/15 bg-transparent p-2"
+                className="apple-select w-full rounded-lg border border-current/15 bg-transparent py-2 !pl-3 !pr-8 text-sm"
                 aria-label={label + "声音"}
                 value={prefs[lang]}
                 onChange={(e) => update({ ...prefs, [lang]: e.target.value })}
@@ -315,7 +356,7 @@ export function useReaderSpeech(
           语速 · {prefs.rate}×
           <input
             type="range"
-            className="mt-2 w-full accent-blue-500"
+            className="mt-2 w-full accent-[#0071E3]"
             min="0.5"
             max="2"
             step="0.05"

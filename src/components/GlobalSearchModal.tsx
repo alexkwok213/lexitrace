@@ -283,7 +283,7 @@ export function GlobalSearchModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="apple-modal w-full max-w-2xl overflow-hidden flex flex-col max-h-[82vh]">
+      <div role="dialog" aria-modal="true" aria-label="全局搜索与问知识库" className="apple-modal w-full max-w-2xl overflow-hidden flex flex-col max-h-[82vh]">
         {/* Top bar: mode segmented toggle + input */}
         <div className="px-4 pt-3 pb-2.5 border-b border-black/[0.06] space-y-2.5">
           <div className="flex items-center justify-between gap-2">
@@ -327,7 +327,7 @@ export function GlobalSearchModal({
                   <span>新对话</span>
                 </button>
               )}
-              <kbd className="hidden sm:inline-block text-[11px] text-[#86868b] px-1.5 py-0.5 rounded bg-[#F2F2F5] border border-black/[0.06]">
+              <kbd className="hidden sm:inline-flex apple-kbd">
                 ESC
               </kbd>
             </div>

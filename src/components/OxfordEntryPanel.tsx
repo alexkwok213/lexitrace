@@ -19,6 +19,8 @@ export interface OxfordEntryPanelProps {
   onPlayAudio: (key: string) => void;
   onEntryChange: (next: OxfordEntry) => void;
   onOpenImage?: (url: string, alt: string) => void;
+  onPickSenseMeaning?: (meaning: string) => void;
+  onSpeakText?: (text: string) => void;
 }
 
 export function OxfordEntryPanel({
@@ -29,6 +31,8 @@ export function OxfordEntryPanel({
   onPlayAudio,
   onEntryChange,
   onOpenImage,
+  onPickSenseMeaning,
+  onSpeakText,
 }: OxfordEntryPanelProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -250,12 +254,26 @@ export function OxfordEntryPanel({
             )}
 
             <div className="space-y-2.5">
-              {group.items.map(({ index, sense }) => (
-                <div key={index} className="space-y-1">
-                  <p className="font-medium leading-snug">
-                    <span className="opacity-45 mr-1.5 tabular-nums text-[12px]">{index}.</span>
-                    <span>{sense.zh || sense.en}</span>
-                  </p>
+              {group.items.map(({ index, sense }) => {
+                const senseMeaning = (sense.zh || sense.en || "").trim();
+                return (
+                <div key={index} className="space-y-1 group/sense">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="font-medium leading-snug flex-1 min-w-0">
+                      <span className="opacity-45 mr-1.5 tabular-nums text-[12px]">{index}.</span>
+                      <span>{sense.zh || sense.en}</span>
+                    </p>
+                    {onPickSenseMeaning && senseMeaning && (
+                      <button
+                        type="button"
+                        onClick={() => onPickSenseMeaning(senseMeaning)}
+                        className="shrink-0 text-[11px] font-medium text-[#0071E3] hover:underline opacity-70 sm:opacity-0 sm:group-hover/sense:opacity-100 focus:opacity-100 transition-opacity cursor-pointer pt-0.5"
+                        title="将此义项设为我的释义"
+                      >
+                        设为释义
+                      </button>
+                    )}
+                  </div>
                   {sense.zh && sense.en && (
                     <p className="pl-4 text-[12.5px] opacity-75 leading-snug">{sense.en}</p>
                   )}
@@ -270,7 +288,7 @@ export function OxfordEntryPanel({
                         >
                           <div className="flex items-start justify-between gap-2">
                             <p className="flex-1 min-w-0">{ex.en}</p>
-                            {ex.audio.length > 0 && (
+                            {ex.audio.length > 0 ? (
                               <div className="flex items-center gap-1 shrink-0 pt-0.5">
                                 {ex.audio.map((key) => {
                                   const accent = oxfordAudioAccent(key);
@@ -299,7 +317,21 @@ export function OxfordEntryPanel({
                                   );
                                 })}
                               </div>
-                            )}
+                            ) : onSpeakText && ex.en ? (
+                              <button
+                                type="button"
+                                onClick={() => onSpeakText(ex.en)}
+                                aria-label="朗读例句"
+                                title="系统朗读例句"
+                                className={`shrink-0 mt-0.5 p-1 rounded transition-colors cursor-pointer ${
+                                  isDark
+                                    ? "text-zinc-400 hover:bg-white/10 hover:text-[#70baff]"
+                                    : "text-[#86868b] hover:bg-current/[0.07] hover:text-[#0071E3]"
+                                }`}
+                              >
+                                <Volume2 size={12} />
+                              </button>
+                            ) : null}
                           </div>
                           {ex.zh && <p className="opacity-65 text-[12px]">{ex.zh}</p>}
                         </div>
@@ -307,7 +339,8 @@ export function OxfordEntryPanel({
                     </div>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         ))}

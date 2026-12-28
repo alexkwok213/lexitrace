@@ -14,8 +14,10 @@ import type {
   ReadingProgress,
   VocabCard,
 } from "@/lib/types";
+import { deleteDocumentAssets } from "@/lib/asset-storage";
 import { sanitizeLocalStateForMigration } from "@/lib/local-data-summary";
 import { sanitizeDocumentMeta } from "@/lib/doc-meta";
+import { decryptSecret, encryptSecret } from "@/lib/secret-crypto";
 import {
   buildTombstoneIndex,
   filterRowsByTombstones,
@@ -745,13 +747,18 @@ function buildCloudTableMaps(
  * - Filters all incoming document/child upserts against tombstones so deleted items never resurrect.
  * - Skips overwriting a document row in DB if its updated_at is >1s newer than the incoming row.
  */
+export interface WriteCloudKnowledgeResult {
+  ignoredStaleDocIds: string[];
+  tombstonedDocIds: string[];
+}
+
 export async function writeCloudKnowledge(
   supabase: SupabaseClient,
   userId: string,
   state: CloudKnowledgeData,
   deletions?: SyncDeletionsInput,
   documentOrder?: Map<string, number>
-): Promise<void> {
+): Promise<WriteCloudKnowledgeResult> {
 
   const [tombRes, docMetaRes] = await Promise.all([
     supabase.from("sync_tombstones").select("entity_type, entity_id, deleted_at").eq("user_id", userId),
@@ -830,20 +837,27 @@ export async function writeCloudKnowledge(
     if (error) throw new Error("书籍信息未保存，请重新同步");
   }
 
-  // 4. Explicit document deletions (DB foreign keys cascade child rows / null concept links).
-  await deleteByIds(supabase, "documents", userId, "id", plan.docIdsToDelete);
-  await deleteByIds(supabase, "lookup_history", userId, "document_id", plan.docIdsToDelete);
+  // 4. Explicit document deletions (DB foreign keys cascade child rows / null concept links)
+  //    + best-effort cleanup of orphaned Supabase Storage assets.
+  await Promise.all([
+    deleteByIds(supabase, "documents", userId, "id", plan.docIdsToDelete),
+    deleteByIds(supabase, "lookup_history", userId, "document_id", plan.docIdsToDelete),
+    deleteDocumentAssets({ docIds: plan.docIdsToDelete, supabase, userId }),
+  ]);
 
-  // 5. Explicit child-row deletions (tombstones already persisted in step 1).
+  // 5. Explicit child-row deletions in parallel (tombstones already persisted in step 1).
   const del = deletions || {};
-  await deleteByIds(supabase, "highlights", userId, "id", cleanIdListForWrite(del.highlightIds));
-  await deleteByIds(supabase, "vocab_cards", userId, "id", cleanIdListForWrite(del.vocabCardIds));
-  await deleteByIds(supabase, "concepts", userId, "id", cleanIdListForWrite(del.conceptIds));
-  await deleteByIds(supabase, "lookup_history", userId, "id", cleanIdListForWrite(del.lookupIds));
-  await deleteByIds(supabase, "custom_skills", userId, "id", cleanIdListForWrite(del.customSkillIds));
-  await deleteByIds(supabase, "chat_messages", userId, "document_id", cleanIdListForWrite(del.clearedChatDocIds));
+  await Promise.all([
+    deleteByIds(supabase, "highlights", userId, "id", cleanIdListForWrite(del.highlightIds)),
+    deleteByIds(supabase, "vocab_cards", userId, "id", cleanIdListForWrite(del.vocabCardIds)),
+    deleteByIds(supabase, "concepts", userId, "id", cleanIdListForWrite(del.conceptIds)),
+    deleteByIds(supabase, "cornell_notes", userId, "id", cleanIdListForWrite(del.cornellNoteIds)),
+    deleteByIds(supabase, "lookup_history", userId, "id", cleanIdListForWrite(del.lookupIds)),
+    deleteByIds(supabase, "custom_skills", userId, "id", cleanIdListForWrite(del.customSkillIds)),
+    deleteByIds(supabase, "chat_messages", userId, "document_id", cleanIdListForWrite(del.clearedChatDocIds)),
+  ]);
 
-  // 6. Child tables: upsert only rows belonging to surviving documents and not tombstoned.
+  // 6. Child tables: upsert in parallel only rows belonging to surviving documents and not tombstoned.
   //    Missing rows in a stale snapshot are NEVER implicitly deleted.
   const tomb = plan.mergedTombstones;
   const docIdOf = (r: GenericRow) => (typeof r.document_id === "string" ? r.document_id : "");
@@ -854,44 +868,57 @@ export async function writeCloudKnowledge(
     "highlight",
     tomb
   );
-  await upsertRows(supabase, "highlights", hlRows, "user_id,id");
-
   const vocabRows = filterRowsByTombstones(
     Array.from(nextMaps.vocab_cards.values()),
     "vocab_card",
     tomb
   );
-  await upsertRows(supabase, "vocab_cards", vocabRows, "user_id,id");
-
   const conceptRows = filterRowsByTombstones(
     Array.from(nextMaps.concepts.values()),
     "concept",
     tomb
   );
-  await upsertRows(supabase, "concepts", conceptRows, "user_id,id");
-
-  const cornellRows = Array.from(nextMaps.cornell_notes.values()).filter(belongsToAliveDoc);
-  await upsertRows(supabase, "cornell_notes", cornellRows, "user_id,id");
-
-  const chatRows = Array.from(nextMaps.chat_messages.values()).filter(belongsToAliveDoc);
-  await upsertRows(supabase, "chat_messages", chatRows, "user_id,id");
-
+  const cornellRows = filterRowsByTombstones(
+    Array.from(nextMaps.cornell_notes.values()).filter(belongsToAliveDoc),
+    "cornell_note",
+    tomb
+  );
+  const chatRows = Array.from(nextMaps.chat_messages.values()).filter((r) => {
+    if (!belongsToAliveDoc(r)) return false;
+    const clearedAt = tomb.get(`cleared_chat:${docIdOf(r)}`);
+    if (clearedAt !== undefined) {
+      const createdMs = Date.parse(String(r.created_at || ""));
+      if (!Number.isFinite(createdMs) || createdMs <= clearedAt) return false;
+    }
+    return true;
+  });
   const lookupRows = filterRowsByTombstones(
     Array.from(nextMaps.lookup_history.values()).filter((r) => !docIdOf(r) || belongsToAliveDoc(r)),
     "lookup",
     tomb
   );
-  await upsertRows(supabase, "lookup_history", lookupRows, "user_id,id");
-
   const progressRows = Array.from(nextMaps.reading_progress.values()).filter(belongsToAliveDoc);
-  await upsertRows(supabase, "reading_progress", progressRows, "user_id,document_id");
-
   const skillRows = filterRowsByTombstones(
     Array.from(nextMaps.custom_skills.values()),
     "custom_skill",
     tomb
   );
-  await upsertRows(supabase, "custom_skills", skillRows, "user_id,id");
+
+  await Promise.all([
+    upsertRows(supabase, "highlights", hlRows, "user_id,id"),
+    upsertRows(supabase, "vocab_cards", vocabRows, "user_id,id"),
+    upsertRows(supabase, "concepts", conceptRows, "user_id,id"),
+    upsertRows(supabase, "cornell_notes", cornellRows, "user_id,id"),
+    upsertRows(supabase, "chat_messages", chatRows, "user_id,id"),
+    upsertRows(supabase, "lookup_history", lookupRows, "user_id,id"),
+    upsertRows(supabase, "reading_progress", progressRows, "user_id,document_id"),
+    upsertRows(supabase, "custom_skills", skillRows, "user_id,id"),
+  ]);
+
+  return {
+    ignoredStaleDocIds: plan.ignoredStaleDocIds,
+    tombstonedDocIds: plan.tombstonedDocIds,
+  };
 }
 
 function cleanIdListForWrite(list: string[] | undefined): string[] {
@@ -956,7 +983,25 @@ export async function mergeLocalIntoCloud(
     const pickLocal =
       lv.reviewCount > cv.reviewCount ||
       (lv.reviewCount === cv.reviewCount && toTs(lv.nextReviewAt) > toTs(cv.nextReviewAt));
-    return pickLocal ? { ...lv, id: cv.id } : cv;
+    const winner = pickLocal ? { ...lv, id: cv.id } : cv;
+    const other = pickLocal ? cv : lv;
+    const noteA = (winner.personalNote || "").trim();
+    const noteB = (other.personalNote || "").trim();
+    const mergedNote =
+      noteA && noteB && noteA !== noteB ? `${noteA}\n${noteB}` : noteA || noteB || undefined;
+    const mergedCollocations = Array.from(
+      new Set([...(winner.collocations || []), ...(other.collocations || [])])
+    );
+    return {
+      ...winner,
+      phonetic: winner.phonetic || other.phonetic,
+      pos: winner.pos || other.pos,
+      meaning: winner.meaning || other.meaning,
+      bookmarked: Boolean(winner.bookmarked || other.bookmarked),
+      collocations: mergedCollocations.length > 0 ? mergedCollocations : undefined,
+      personalNote: mergedNote,
+      reviewCount: Math.max(lv.reviewCount || 0, cv.reviewCount || 0),
+    };
   });
   const addedVocab = localData.vocabCards.filter(
     (v) => !cloudVocabIds.has(v.id) && !cloudLemmas.has((v.lemma || v.word).toLowerCase())
@@ -1085,7 +1130,7 @@ export async function readCloudAISettings(
   const row = data as UserSettingsRow;
   return {
     provider: row.provider === "gemini" ? "gemini" : "openai-compatible",
-    apiKey: row.api_key || "",
+    apiKey: row.api_key ? decryptSecret(row.api_key) : "",
     baseUrl: row.base_url || "https://api.openai.com/v1",
     model: row.model || "gpt-4o-mini",
   };
@@ -1099,7 +1144,7 @@ export async function writeCloudAISettings(
   const payload = {
     user_id: userId,
     provider: settings.provider === "gemini" ? "gemini" : "openai-compatible",
-    api_key: settings.apiKey || "",
+    api_key: settings.apiKey ? encryptSecret(settings.apiKey) : "",
     base_url: settings.baseUrl || "https://api.openai.com/v1",
     model: settings.model || "gpt-4o-mini",
     updated_at: new Date().toISOString(),

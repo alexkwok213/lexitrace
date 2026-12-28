@@ -4,6 +4,7 @@ import os from "os";
 import path from "path";
 import { resolveAIConfig } from "@/lib/ai-client";
 import { getExpandedPathEnv, resolveBinaryPath } from "@/lib/local-cli";
+import { checkRateLimit, clientIpFromRequest } from "@/lib/rate-limit";
 import { hasJsonContentType, isLocalCliAllowed, isSameOriginRequest } from "@/lib/security";
 import { assertSafeRemoteUrl } from "@/lib/url-safety";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
@@ -55,6 +56,29 @@ export async function POST(request: Request) {
   if (!hasJsonContentType(request)) {
     return Response.json({ error: "请使用 application/json" }, { status: 415 });
   }
+  const contentLength = Number(request.headers.get("content-length") || 0);
+  if (Number.isFinite(contentLength) && contentLength > 512 * 1024) {
+    return Response.json({ error: "请求体过大（上限 512KB）" }, { status: 413 });
+  }
+
+  const allowLocalCli = isLocalCliAllowed(request);
+  let userId: string | null = null;
+  if (isSupabaseConfigured()) {
+    const { user } = await getAuthenticatedUser(request).catch(() => ({ user: null }));
+    userId = user?.id ?? null;
+  }
+  const isSignedIn = Boolean(userId);
+
+  const rl = checkRateLimit(
+    userId ? `ai-stream:user:${userId}` : `ai-stream:ip:${clientIpFromRequest(request)}`,
+    { limit: 40, windowMs: 5 * 60 * 1000 }
+  );
+  if (!rl.allowed) {
+    return Response.json(
+      { error: `AI 对话请求过于频繁，请 ${rl.retryAfterSec} 秒后再试。` },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    );
+  }
 
   let body: {
     docTitle?: string;
@@ -73,12 +97,6 @@ export async function POST(request: Request) {
   const messages = Array.isArray(body.messages) ? body.messages.slice(-12) : [];
   const settings = body.settings;
 
-  const allowLocalCli = isLocalCliAllowed(request);
-  let isSignedIn = false;
-  if (isSupabaseConfigured()) {
-    const { user } = await getAuthenticatedUser(request).catch(() => ({ user: null }));
-    isSignedIn = Boolean(user);
-  }
   const cfg = resolveAIConfig(settings, { allowServerEnvKey: allowLocalCli || isSignedIn });
   const selectedEngine = cfg.chatEngine || "http-api";
 

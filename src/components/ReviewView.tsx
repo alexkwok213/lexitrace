@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   Check,
   RotateCcw,
+  Undo2,
   Volume2,
   Sparkles,
   BookOpen,
@@ -15,6 +16,7 @@ import {
   computeNextReview,
   describeNextReview,
   isDueForReview,
+  type ReviewQuality,
 } from "@/lib/srs";
 import { isPhraseEntry } from "@/lib/vocab-kind";
 import {
@@ -73,7 +75,7 @@ export function ReviewView({
   const [docFilter, setDocFilter] = useState<string>(
     () => initialDocFilter?.docId || "all"
   );
-  const [studyStyle, setStudyStyle] = useState<"flashcard" | "cloze">("flashcard");
+  const [studyStyle, setStudyStyle] = useState<"flashcard" | "cloze" | "dictation">("flashcard");
   // Lock the session deck by IDs so updating nextReviewAt never shrinks the active queue under the cursor.
   const [sessionIds, setSessionIds] = useState<string[]>(() => getDueIds(vocabCards));
   const [cursor, setCursor] = useState(0);
@@ -87,6 +89,23 @@ export function ReviewView({
   } | null>(null);
   const [rememberedCount, setRememberedCount] = useState(0);
   const [gradedCount, setGradedCount] = useState(0);
+  const [streak, setStreak] = useState(0);
+  const [bestStreak, setBestStreak] = useState(0);
+  const [gradeHistory, setGradeHistory] = useState<
+    Array<{
+      cardId: string;
+      quality: ReviewQuality;
+      prev: {
+        srsStage: number;
+        nextReviewAt: string;
+        status: VocabCard["status"];
+        reviewCount: number;
+      };
+      wasRemembered: boolean;
+      prevStreak: number;
+      prevBestStreak: number;
+    }>
+  >([]);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioCacheRef = useRef<Map<string, { uk?: string; us?: string }>>(new Map());
 
@@ -193,6 +212,9 @@ export function ReviewView({
     setClozeCheck(null);
     setRememberedCount(0);
     setGradedCount(0);
+    setStreak(0);
+    setBestStreak(0);
+    setGradeHistory([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialDocFilter?.nonce]);
 
@@ -263,7 +285,37 @@ export function ReviewView({
     setClozeCheck(null);
     setRememberedCount(0);
     setGradedCount(0);
+    setStreak(0);
+    setBestStreak(0);
+    setGradeHistory([]);
   };
+
+  const startCustomSession = (ids: string[]) => {
+    stopAudio();
+    if (ids.length === 0) return;
+    setSessionIds(ids);
+    setCursor(0);
+    setRevealed(false);
+    setShowHint(false);
+    setClozeInput("");
+    setClozeCheck(null);
+    setRememberedCount(0);
+    setGradedCount(0);
+    setStreak(0);
+    setBestStreak(0);
+    setGradeHistory([]);
+  };
+
+  const weakSessionCards = useMemo(() => {
+    const map = new Map<string, { card: VocabCard; quality: ReviewQuality }>();
+    for (const item of gradeHistory) {
+      if (item.quality === "again" || item.quality === "hard") {
+        const card = cardMap.get(item.cardId);
+        if (card) map.set(item.cardId, { card, quality: item.quality });
+      }
+    }
+    return Array.from(map.values());
+  }, [gradeHistory, cardMap]);
 
   const currentCard = cursor < cards.length ? cards[cursor] : null;
   const finished = sessionIds.length > 0 && cursor >= sessionIds.length;
@@ -297,16 +349,56 @@ export function ReviewView({
   }, [currentCard, contextHl, showHint]);
 
   const isActiveCloze = studyStyle === "cloze" && Boolean(cloze?.matched);
+  const isDictation = studyStyle === "dictation";
+
+  // Auto-play pronunciation when a new card appears in dictation mode
+  useEffect(() => {
+    if (!isDictation || revealed || !currentCard) return;
+    const timer = setTimeout(() => {
+      if (isPhraseEntry(currentCard)) {
+        speakText(currentCard.word, "en-US", 0.9);
+      } else {
+        void playWordAudio(currentCard.word, "us");
+      }
+    }, 120);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isDictation, revealed, currentCard?.id]);
 
   const handleGrade = useCallback(
-    (remembered: boolean) => {
+    (quality: ReviewQuality) => {
       if (!currentCard) return;
       stopAudio();
-      const next = computeNextReview(currentCard.srsStage, remembered);
+      const remembered = quality !== "again";
+      setGradeHistory((prev) => [
+        ...prev,
+        {
+          cardId: currentCard.id,
+          quality,
+          prev: {
+            srsStage: currentCard.srsStage,
+            nextReviewAt: currentCard.nextReviewAt,
+            status: currentCard.status,
+            reviewCount: currentCard.reviewCount,
+          },
+          wasRemembered: remembered,
+          prevStreak: streak,
+          prevBestStreak: bestStreak,
+        },
+      ]);
+      const next = computeNextReview(currentCard.srsStage, remembered, {
+        quality,
+        reviewCount: currentCard.reviewCount,
+      });
       onUpdateVocab(currentCard.id, {
-        ...next,
+        srsStage: next.srsStage,
+        nextReviewAt: next.nextReviewAt,
+        status: next.status,
         reviewCount: currentCard.reviewCount + 1,
       });
+      const nextStreak = remembered ? streak + 1 : 0;
+      setStreak(nextStreak);
+      setBestStreak((b) => Math.max(b, nextStreak));
       setRememberedCount((n) => n + (remembered ? 1 : 0));
       setGradedCount((n) => n + 1);
       setRevealed(false);
@@ -315,8 +407,25 @@ export function ReviewView({
       setClozeCheck(null);
       setCursor((c) => c + 1);
     },
-    [currentCard, onUpdateVocab, stopAudio]
+    [currentCard, onUpdateVocab, stopAudio, streak, bestStreak]
   );
+
+  const handleUndoGrade = useCallback(() => {
+    if (gradeHistory.length === 0) return;
+    const last = gradeHistory[gradeHistory.length - 1];
+    stopAudio();
+    onUpdateVocab(last.cardId, last.prev);
+    setGradeHistory((prev) => prev.slice(0, -1));
+    setCursor((c) => Math.max(0, c - 1));
+    setGradedCount((n) => Math.max(0, n - 1));
+    setRememberedCount((n) => Math.max(0, n - (last.wasRemembered ? 1 : 0)));
+    setStreak(last.prevStreak);
+    setBestStreak(last.prevBestStreak);
+    setRevealed(true);
+    setShowHint(false);
+    setClozeInput("");
+    setClozeCheck(null);
+  }, [gradeHistory, onUpdateVocab, stopAudio]);
 
   useEffect(() => {
     return () => {
@@ -332,13 +441,18 @@ export function ReviewView({
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
         return;
       }
+      if ((e.key === "z" || e.key === "Z") && gradeHistory.length > 0) {
+        e.preventDefault();
+        handleUndoGrade();
+        return;
+      }
       if (!currentCard) return;
       if (e.code === "Space") {
         e.preventDefault();
         if (!revealed) setRevealed(true);
         return;
       }
-      if (!revealed && isActiveCloze && (e.key === "h" || e.key === "H")) {
+      if (!revealed && (isActiveCloze || isDictation) && (e.key === "h" || e.key === "H")) {
         e.preventDefault();
         setShowHint((v) => !v);
         return;
@@ -354,14 +468,23 @@ export function ReviewView({
         }
         return;
       }
-      if (revealed && (e.key === "1" || e.key === "2")) {
-        e.preventDefault();
-        handleGrade(e.key === "2");
+      if (revealed) {
+        const qualityByKey: Record<string, ReviewQuality> = {
+          "1": "again",
+          "2": "hard",
+          "3": "good",
+          "4": "easy",
+        };
+        const quality = qualityByKey[e.key];
+        if (quality) {
+          e.preventDefault();
+          handleGrade(quality);
+        }
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [currentCard, revealed, isActiveCloze, contextHl, handleGrade, playWordAudio]);
+  }, [currentCard, revealed, isActiveCloze, contextHl, handleGrade, handleUndoGrade, gradeHistory.length, playWordAudio]);
 
   return (
     <div className="flex-1 overflow-y-auto bg-[#F5F5F7] px-4 sm:px-8 py-6 sm:py-10 h-full">
@@ -412,6 +535,17 @@ export function ReviewView({
               >
                 语境填空
               </button>
+              <button
+                data-active={studyStyle === "dictation"}
+                onClick={() => {
+                  setStudyStyle("dictation");
+                  setShowHint(false);
+                  setClozeInput("");
+                  setClozeCheck(null);
+                }}
+              >
+                听写
+              </button>
             </div>
             <div className="apple-segmented">
               <button data-active={mode === "due"} onClick={() => startSession("due")}>
@@ -426,14 +560,35 @@ export function ReviewView({
 
         {currentCard ? (
           <>
-            <div className="flex items-center justify-between text-[12px] text-[#6e6e73]">
-              <span>
-                {cursor + 1} / {cards.length}
-              </span>
-              <span>
-                已记对 {rememberedCount}
-                {gradedCount > 0 ? ` · 已练 ${gradedCount} 张` : ""}
-              </span>
+            <div className="flex items-center justify-between gap-2 text-[12px] text-[#6e6e73]">
+              <div className="flex items-center gap-2">
+                <span className="tabular-nums">
+                  {cursor + 1} / {cards.length}
+                </span>
+                {streak >= 2 && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 text-[11px] font-medium tabular-nums">
+                    连对 {streak}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2.5">
+                <span className="tabular-nums">
+                  已记对 {rememberedCount}
+                  {gradedCount > 0
+                    ? ` / ${gradedCount} (${Math.round((rememberedCount / gradedCount) * 100)}%)`
+                    : ""}
+                </span>
+                {gradeHistory.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleUndoGrade}
+                    className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 bg-white border border-black/[0.08] text-[#1d1d1f] hover:bg-black/[0.03] text-[11px] font-medium transition-colors cursor-pointer"
+                    title="撤回上一张评分 (Z)"
+                  >
+                    <Undo2 className="w-3 h-3" /> 撤回 (Z)
+                  </button>
+                )}
+              </div>
             </div>
             <div className="h-1 w-full rounded-full bg-black/[0.06] overflow-hidden -mt-4">
               <div
@@ -443,7 +598,102 @@ export function ReviewView({
             </div>
 
             <div className="apple-surface p-6 sm:p-9 shadow-[0_4px_24px_rgba(0,0,0,0.04)] space-y-6">
-              {!revealed && isActiveCloze && cloze ? (
+              {!revealed && isDictation ? (
+                <div className="flex flex-col items-center text-center space-y-4 pt-2">
+                  <div className="flex items-center gap-2 flex-wrap justify-center">
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#0071E3]/10 text-[#0071E3] text-[11px] font-medium">
+                      听音拼写
+                    </span>
+                    {!isPhraseEntry(currentCard) && currentCard.pos && (
+                      <span className="apple-pill-tag text-[11px]">{currentCard.pos}</span>
+                    )}
+                    <span className="apple-pill-tag text-[10px]">
+                      {currentCard.srsStage >= 5 ? "已掌握" : `第 ${currentCard.srsStage + 1} / 5 阶段`}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2.5 justify-center pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isPhraseEntry(currentCard)) speakText(currentCard.word, "en-US", 0.9);
+                        else void playWordAudio(currentCard.word, "us");
+                      }}
+                      className="inline-flex items-center gap-2 rounded-full px-5 py-2.5 bg-[#0071E3] text-white hover:bg-[#0077ED] text-[13.5px] font-medium shadow-xs transition-colors cursor-pointer"
+                    >
+                      <Volume2 className="w-4 h-4" /> 播放发音 (R)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => speakText(currentCard.word, "en-US", 0.72)}
+                      className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-2.5 bg-[#F2F2F5] hover:bg-[#0071E3]/12 hover:text-[#0071E3] text-[12.5px] font-medium text-[#1d1d1f] transition-colors cursor-pointer"
+                      title="慢速朗读 0.72x"
+                    >
+                      慢速 0.7x
+                    </button>
+                  </div>
+                  <p className="text-[14px] text-[#424245] leading-relaxed max-w-lg font-medium">
+                    {currentCard.meaning.split(/\r?\n/)[0]}
+                  </p>
+                  {showHint && (
+                    <p className="font-mono text-[15px] tracking-widest text-[#0071E3] bg-[#0071E3]/[0.06] px-3.5 py-1.5 rounded-xl">
+                      {currentCard.word
+                        .split(" ")
+                        .map((part) =>
+                          part.length <= 1 ? part : `${part[0]}${"_".repeat(part.length - 1)}`
+                        )
+                        .join("  ")}
+                      <span className="text-[11px] font-sans tracking-normal opacity-75 ml-2">
+                        ({currentCard.word.replace(/\s+/g, "").length} 字母)
+                      </span>
+                    </p>
+                  )}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const typed = clozeInput.trim();
+                      if (typed) {
+                        const status = checkClozeAnswer(
+                          typed,
+                          currentCard.word,
+                          currentCard.word,
+                          currentCard.lemma
+                        );
+                        setClozeCheck({ status, typed, expected: currentCard.word });
+                      } else {
+                        setClozeCheck(null);
+                      }
+                      setRevealed(true);
+                    }}
+                    className="w-full max-w-sm flex items-center gap-2 pt-1"
+                  >
+                    <input
+                      type="text"
+                      autoFocus
+                      value={clozeInput}
+                      onChange={(e) => setClozeInput(e.target.value)}
+                      placeholder="听音输入拼写，按 Enter 核对"
+                      autoComplete="off"
+                      autoCapitalize="off"
+                      spellCheck={false}
+                      className="apple-input flex-1 !py-2 !text-[14px] text-center"
+                    />
+                    <button
+                      type="submit"
+                      className="apple-btn !py-2 !px-3.5 !text-[12.5px] shrink-0"
+                    >
+                      核对
+                    </button>
+                  </form>
+                  <button
+                    type="button"
+                    onClick={() => setShowHint((v) => !v)}
+                    className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 bg-[#F2F2F5] hover:bg-[#0071E3]/12 hover:text-[#0071E3] text-[12px] font-medium text-[#1d1d1f] transition-colors cursor-pointer"
+                  >
+                    <Lightbulb className="w-3.5 h-3.5" />
+                    {showHint ? "隐藏首字母" : "首字母提示 (H)"}
+                  </button>
+                </div>
+              ) : !revealed && isActiveCloze && cloze ? (
                 <div className="flex flex-col items-center text-center space-y-4 pt-2">
                   <div className="flex items-center gap-2 flex-wrap justify-center">
                     <span className="px-2.5 py-0.5 rounded-full bg-[#0071E3]/10 text-[#0071E3] text-[11px] font-medium">
@@ -582,7 +832,7 @@ export function ReviewView({
 
               {!revealed ? (
                 <div className="pt-4 space-y-4">
-                  {!isActiveCloze && (
+                  {!isActiveCloze && !isDictation && (
                     <div className="rounded-xl bg-[#F5F5F7] px-4 py-3 text-center text-[13px] text-[#6e6e73]">
                       {contextHl?.contextSentence
                         ? `出处例句：${contextHl.contextSentence.slice(0, 150)}${
@@ -595,12 +845,14 @@ export function ReviewView({
                     onClick={() => setRevealed(true)}
                     className="apple-btn-primary w-full !py-3 !text-[14px]"
                   >
-                    {isActiveCloze ? "显示答案与释义" : "显示释义"}
+                    {isActiveCloze || isDictation ? "显示答案与释义" : "显示释义"}
                   </button>
                   <p className="text-center text-[11px] text-[#98989f]">
-                    {isActiveCloze
-                      ? "按空格翻面 · H 首字母提示 · R 听原句 · 翻开后 1/2 评分"
-                      : "按空格键翻面 · R 重听发音 · 翻开后按 1（没记住）或 2（记住了）"}
+                    {isDictation
+                      ? "听音拼写后按 Enter 核对 · R 重播 · H 首字母提示 · 翻开后 1-4 评分 · Z 撤回"
+                      : isActiveCloze
+                      ? "按空格翻面 · H 首字母提示 · R 听原句 · 翻开后 1-4 评分 · Z 撤回"
+                      : "按空格翻面 · R 重听发音 · 翻开后 1 重来 / 2 模糊 / 3 记得 / 4 秒懂 · Z 撤回"}
                   </p>
                 </div>
               ) : (
@@ -623,7 +875,7 @@ export function ReviewView({
                           : `你写了「${clozeCheck.typed}」，原句为「${clozeCheck.expected}」`}
                       </span>
                       <span className="text-[11px] opacity-80 shrink-0">
-                        {clozeCheck.status === "exact" ? "建议选「记住了」" : "对照原句巩固"}
+                        {clozeCheck.status === "exact" ? "建议选「记得」或「秒懂」" : "对照原句巩固"}
                       </span>
                     </div>
                   )}
@@ -694,25 +946,57 @@ export function ReviewView({
                     </div>
                   )}
 
-                  <div className="grid grid-cols-2 gap-3 pt-1">
-                    <button
-                      onClick={() => handleGrade(false)}
-                      className="flex flex-col items-center justify-center py-3 rounded-2xl border border-black/10 bg-white hover:bg-black/[0.02] transition-colors"
-                    >
-                      <span className="text-[14px] font-medium text-[#1d1d1f]">没记住</span>
-                      <span className="text-[11px] text-[#86868b] mt-0.5">
-                        {describeNextReview(currentCard.srsStage, false)}复习
-                      </span>
-                    </button>
-                    <button
-                      onClick={() => handleGrade(true)}
-                      className="flex flex-col items-center justify-center py-3 rounded-2xl bg-[#0071E3] text-white hover:bg-[#0077ED] transition-colors"
-                    >
-                      <span className="text-[14px] font-medium">记住了</span>
-                      <span className="text-[11px] text-white/80 mt-0.5">
-                        {describeNextReview(currentCard.srsStage, true)}复习
-                      </span>
-                    </button>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
+                    {(
+                      [
+                        {
+                          q: "again" as ReviewQuality,
+                          keyHint: "1",
+                          label: "重来",
+                          cls: "border border-rose-200/80 bg-white hover:bg-rose-50 text-rose-700",
+                          subCls: "text-rose-500/80",
+                        },
+                        {
+                          q: "hard" as ReviewQuality,
+                          keyHint: "2",
+                          label: "模糊",
+                          cls: "border border-amber-200/80 bg-white hover:bg-amber-50 text-amber-800",
+                          subCls: "text-amber-600/80",
+                        },
+                        {
+                          q: "good" as ReviewQuality,
+                          keyHint: "3",
+                          label: "记得",
+                          cls: "bg-[#0071E3] text-white hover:bg-[#0077ED]",
+                          subCls: "text-white/80",
+                        },
+                        {
+                          q: "easy" as ReviewQuality,
+                          keyHint: "4",
+                          label: "秒懂",
+                          cls: "border border-emerald-200/80 bg-white hover:bg-emerald-50 text-emerald-700",
+                          subCls: "text-emerald-600/80",
+                        },
+                      ]
+                    ).map(({ q, keyHint, label, cls, subCls }) => (
+                      <button
+                        key={q}
+                        type="button"
+                        onClick={() => handleGrade(q)}
+                        className={`flex flex-col items-center justify-center py-2.5 px-2 rounded-2xl transition-colors cursor-pointer ${cls}`}
+                      >
+                        <span className="text-[13.5px] font-medium inline-flex items-center gap-1">
+                          <span className="text-[11px] opacity-60 font-mono">{keyHint}</span>
+                          {label}
+                        </span>
+                        <span className={`text-[11px] mt-0.5 ${subCls}`}>
+                          {describeNextReview(currentCard.srsStage, q !== "again", {
+                            quality: q,
+                            reviewCount: currentCard.reviewCount,
+                          })}复习
+                        </span>
+                      </button>
+                    ))}
                   </div>
                 </div>
               )}
@@ -737,17 +1021,68 @@ export function ReviewView({
               </h2>
               <p className="text-[13px] text-[#6e6e73]">
                 {finished
-                  ? `共练习 ${gradedCount} 张，其中 ${rememberedCount} 张记住了。`
+                  ? `共练习 ${gradedCount} 张，记对 ${rememberedCount} 张（正确率 ${Math.round(
+                      (rememberedCount / Math.max(1, gradedCount)) * 100
+                    )}%）${bestStreak >= 2 ? ` · 最高连对 ${bestStreak} 张` : ""}。`
                   : vocabCards.length > 0
                   ? "可以到期的明天再来，或现在提前练习全部词卡。"
                   : "在「阅读」中点选英文单词并加入生词后，就会出现在这里。"}
               </p>
             </div>
+            {finished && weakSessionCards.length > 0 && (
+              <div className="max-w-lg mx-auto rounded-2xl border border-black/[0.06] bg-[#FAFAFC] p-3.5 text-left space-y-2">
+                <div className="text-[11.5px] font-medium text-[#6e6e73]">
+                  本轮生疏词回顾（{weakSessionCards.length}）
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {weakSessionCards.map(({ card, quality }) => (
+                    <span
+                      key={card.id}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.06] bg-white px-2.5 py-1 text-[12px]"
+                    >
+                      <span className="font-semibold text-[#1d1d1f]">{card.word}</span>
+                      <span
+                        className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${
+                          quality === "again"
+                            ? "bg-rose-500/10 text-rose-600"
+                            : "bg-amber-500/12 text-amber-700"
+                        }`}
+                      >
+                        {quality === "again" ? "重来" : "模糊"}
+                      </span>
+                      {card.meaning && (
+                        <span className="text-[#6e6e73] max-w-[140px] truncate">
+                          {card.meaning}
+                        </span>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+              {finished && weakSessionCards.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => startCustomSession(weakSessionCards.map((w) => w.card.id))}
+                  className="apple-btn-primary"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" /> 重练生疏词 ({weakSessionCards.length})
+                </button>
+              )}
+              {finished && gradeHistory.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleUndoGrade}
+                  className="apple-btn"
+                >
+                  <Undo2 className="w-3.5 h-3.5" /> 撤回上一张 (Z)
+                </button>
+              )}
               {vocabCards.length > 0 && (
                 <button
                   onClick={() => startSession("all")}
-                  className="apple-btn-primary"
+                  className={finished && weakSessionCards.length > 0 ? "apple-btn" : "apple-btn-primary"}
                 >
                   <RotateCcw className="w-3.5 h-3.5" /> 练习全部词卡
                 </button>

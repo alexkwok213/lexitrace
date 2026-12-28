@@ -1,4 +1,5 @@
 import type { AIProviderProfile, AIProfilesStore, AISettings } from "./types";
+import { safeStorageGet, safeStorageSet } from "./safe-storage";
 
 export const AI_PROFILES_STORAGE_KEY = "lexitrace.aiProfiles.v1";
 export const AI_PROFILES_CHANGED_EVENT = "lexitrace:ai-profiles-changed";
@@ -221,7 +222,7 @@ export function profileToAISettings(profile: AIProviderProfile, base: AISettings
 export function loadAIProfilesStore(fallbackSettings?: AISettings | null): AIProfilesStore {
   if (typeof window === "undefined") return { activeId: null, profiles: [] };
   try {
-    const raw = window.localStorage.getItem(AI_PROFILES_STORAGE_KEY);
+    const raw = safeStorageGet(AI_PROFILES_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<AIProfilesStore>;
       if (parsed && Array.isArray(parsed.profiles)) {
@@ -260,11 +261,7 @@ export function loadAIProfilesStore(fallbackSettings?: AISettings | null): AIPro
 
 export function saveAIProfilesStore(store: AIProfilesStore): void {
   if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(AI_PROFILES_STORAGE_KEY, JSON.stringify(store));
-  } catch {
-    // storage quota errors ignored
-  }
+  safeStorageSet(AI_PROFILES_STORAGE_KEY, JSON.stringify(store));
   try {
     window.dispatchEvent(new CustomEvent<AIProfilesStore>(AI_PROFILES_CHANGED_EVENT, { detail: store }));
   } catch {

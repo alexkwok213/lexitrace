@@ -203,6 +203,19 @@ export function LibraryView({
   const [fileDropDrag, setFileDropDrag] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  useEffect(() => {
+    if (!editingDoc && !showImport) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (editingDoc) {
+        setEditingDoc(null);
+      } else if (showImport && !uploadStatus) {
+        setShowImport(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [editingDoc, showImport, uploadStatus]);
 
   const [title, setTitle] = useState("");
   const [author, setAuthor] = useState("");
@@ -746,7 +759,16 @@ export function LibraryView({
         const pdfHash = await fingerprint(file);
         const previous = known.find(d => d.meta?.pdfHash === pdfHash);
         const legacy = known.find(d => !d.meta?.pdfHash && d.id.startsWith("doc-book-") && d.title === stem);
-        if (previous || (legacy && !window.confirm("文库已有同名旧书。若是不同版本，点确定另行导入。点取消打开已有书籍。"))) {
+        const skipLegacyDuplicate =
+          legacy &&
+          !(await confirm({
+            title: "文库已有同名旧书",
+            message: "若是不同版本，点击「另行导入」；否则将直接打开已有书籍。",
+            confirmLabel: "另行导入",
+            cancelLabel: "打开已有书籍",
+            destructive: false,
+          }));
+        if (previous || skipLegacyDuplicate) {
           firstOpenedId ||= (previous || legacy)!.id;
           continue;
         }
@@ -1173,10 +1195,10 @@ export function LibraryView({
             <div className="relative flex-1 min-w-[210px] mr-auto">
               <Search className="w-4 h-4 text-[#86868b] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input type="search" aria-label="搜索文库" value={query} onChange={e => setQuery(e.target.value)}
-                placeholder="搜索名称、作者、网址或标签…" className="apple-input !pl-9 !py-2" />
+                placeholder="搜索名称、作者、网址或标签…" className="apple-input !h-9 !py-0 !pl-9" />
             </div>
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 [&>select]:!rounded-[10px] [&>select]:!py-2 max-sm:[&>select]:!px-1.5">
-              <select aria-label="来源筛选" value={format} onChange={e => setFormat(e.target.value)} className="apple-input !w-auto !text-[12px] cursor-pointer">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 [&>select]:!h-9 [&>select]:!py-0 [&>select]:!rounded-[10px] max-sm:[&>select]:!pl-2.5">
+              <select aria-label="来源筛选" value={format} onChange={e => setFormat(e.target.value)} className="apple-input !w-auto !text-[12px]">
                 <option value="all">全部来源</option>
                 <option>网页</option><option>HTML</option>
               </select>
@@ -1184,7 +1206,7 @@ export function LibraryView({
                 aria-label="行业分类筛选"
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
-                className="apple-input !w-auto !py-1.5 !text-[12px] !rounded-full cursor-pointer"
+                className="apple-input !w-auto !text-[12px]"
               >
                 <option value="all">全部分类</option>
                 {categoryCounts.map(([cat, n]) => (
@@ -1198,7 +1220,7 @@ export function LibraryView({
                 aria-label="排序方式"
                 value={sortBy}
                 onChange={e => sortByField(e.target.value as LibrarySort)}
-                className="apple-input !w-auto !text-[12px] cursor-pointer"
+                className="apple-input !w-auto !text-[12px]"
               >
                 <option value="imported">导入时间</option>
                 <option value="published">发布日期</option>
@@ -1207,7 +1229,7 @@ export function LibraryView({
                 <option value="progress">阅读进度</option>
                 <option value="category">分类</option>
               </select>
-              <button className="apple-icon-btn bg-white border border-black/10 !rounded-[10px] !h-9" onClick={() => setAscending(!ascending)}
+              <button className="apple-icon-btn bg-white border border-black/[0.12] hover:!border-black/[0.22] !rounded-[10px] !w-9 !h-9 shrink-0" onClick={() => setAscending(!ascending)}
                 title={ascending ? "升序，点击降序排列" : "降序，点击升序排列"}>
                 {ascending ? <ArrowUp size={15} /> : <ArrowDown size={15} />}
               </button>
@@ -1839,7 +1861,7 @@ export function LibraryView({
                               onChange={(e) =>
                                 setPdfPagesPerChapter(Math.max(3, Number(e.target.value) || 15))
                               }
-                              className="w-14 rounded-lg border border-black/10 bg-white px-2 py-0.5 text-center text-[12px]"
+                              className="w-14 rounded-lg border border-black/10 bg-white px-2 py-0.5 text-center text-[12px] focus:outline-none focus:border-[#0071E3] focus:ring-2 focus:ring-[#0071E3]/20 transition-colors"
                             />
                             <span>页</span>
                           </div>
@@ -1852,7 +1874,7 @@ export function LibraryView({
                           value={pdfPageRange}
                           onChange={(e) => setPdfPageRange(e.target.value)}
                           placeholder={`全部 1-${pdfBook.totalPages} 页，如 12-45, 60-80`}
-                          className="flex-1 min-w-[160px] rounded-lg border border-black/10 bg-white px-2.5 py-1 text-[12px] text-[#1d1d1f] placeholder:text-[#a1a1a6] focus:outline-none focus:border-[#0071E3]"
+                          className="flex-1 min-w-[160px] rounded-lg border border-black/10 bg-white px-2.5 py-1 text-[12px] text-[#1d1d1f] placeholder:text-[#a1a1a6] focus:outline-none focus:border-[#0071E3] focus:ring-2 focus:ring-[#0071E3]/20 transition-colors"
                         />
                         {pdfPageRange.trim() && (
                           <span
@@ -2055,11 +2077,14 @@ export function LibraryView({
       )}
       {editingDoc && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center apple-modal-backdrop p-4"
           onClick={() => setEditingDoc(null)}
         >
           <div
-            className="bg-white rounded-2xl w-full max-w-md shadow-xl border border-black/[0.06] overflow-hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-label="编辑标签与分类"
+            className="apple-modal w-full max-w-md overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-6 pt-5 pb-4 border-b border-black/[0.06] flex items-center justify-between">

@@ -1,8 +1,19 @@
 import { NextResponse } from "next/server";
-import { ASSET_BUCKET, guessMimeType, readLocalAsset, sanitizeSegment } from "@/lib/asset-storage";
+import {
+  ASSET_BUCKET,
+  guessMimeType,
+  readLocalAsset,
+  sanitizeAssetFilename,
+  sanitizeSegment,
+} from "@/lib/asset-storage";
+import { isHostedDeployment } from "@/lib/deployment";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { getAuthenticatedUser } from "@/lib/supabase/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+
+function isSvgAsset(filename: string, mimeType: string): boolean {
+  return mimeType.toLowerCase().includes("svg") || filename.toLowerCase().endsWith(".svg");
+}
 
 export async function GET(
   _request: Request,
@@ -16,17 +27,27 @@ export async function GET(
   const mode = segments[0];
 
   if (mode === "local" && segments.length === 3) {
+    if (isHostedDeployment()) {
+      return NextResponse.json({ error: "Asset not found" }, { status: 404 });
+    }
     const [, docId, filename] = segments;
     const found = readLocalAsset(docId, filename);
     if (!found) {
       return NextResponse.json({ error: "Asset not found" }, { status: 404 });
     }
+    const svg = isSvgAsset(filename, found.mimeType);
     return new NextResponse(new Uint8Array(found.buffer), {
       status: 200,
       headers: {
         "Content-Type": found.mimeType,
         "Cache-Control": "public, max-age=31536000, immutable",
         "X-Content-Type-Options": "nosniff",
+        ...(svg
+          ? {
+              "Content-Security-Policy": "default-src 'none'; sandbox",
+              "Content-Disposition": "attachment",
+            }
+          : {}),
       },
     });
   }
@@ -44,6 +65,15 @@ export async function GET(
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
+    if (
+      !filename ||
+      filename.includes("..") ||
+      filename.includes("/") ||
+      filename.includes("\\") ||
+      sanitizeAssetFilename(filename) !== filename
+    ) {
+      return NextResponse.json({ error: "Invalid asset filename" }, { status: 400 });
+    }
     const objectPath = `${userId}/${sanitizeSegment(docId)}/${filename}`;
     const storageClient = getSupabaseAdminClient() || supabase;
     const { data, error } = await storageClient.storage.from(ASSET_BUCKET).download(objectPath);
@@ -53,12 +83,19 @@ export async function GET(
 
     const arrayBuffer = await data.arrayBuffer();
     const mimeType = data.type || guessMimeType(filename);
+    const svg = isSvgAsset(filename, mimeType);
     return new NextResponse(new Uint8Array(arrayBuffer), {
       status: 200,
       headers: {
         "Content-Type": mimeType,
         "Cache-Control": "private, max-age=3600",
         "X-Content-Type-Options": "nosniff",
+        ...(svg
+          ? {
+              "Content-Security-Policy": "default-src 'none'; sandbox",
+              "Content-Disposition": "attachment",
+            }
+          : {}),
       },
     });
   }

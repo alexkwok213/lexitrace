@@ -1,5 +1,12 @@
 import { resolveHighlightSpan } from "./anchors";
-import type { HighlightItem, HighlightMark, InlineStyleSpan } from "./types";
+import type {
+  GuideAdvancedWord,
+  GuideDiscourseMarker,
+  GuidePhraseAnnotation,
+  HighlightItem,
+  HighlightMark,
+  InlineStyleSpan,
+} from "./types";
 
 export interface ParagraphWordToken {
   text: string;
@@ -8,6 +15,9 @@ export interface ParagraphWordToken {
   isWord: boolean;
   cleanWord: string;
   wordHighlight?: HighlightItem;
+  guidePhrase?: GuidePhraseAnnotation;
+  discourseMarker?: GuideDiscourseMarker;
+  advancedWord?: GuideAdvancedWord;
   bold?: boolean;
   italic?: boolean;
 }
@@ -24,6 +34,9 @@ export interface ParagraphOuterSegment {
 export interface BuildParagraphSegmentsOptions {
   sentenceHighlights: HighlightItem[];
   wordHighlights: HighlightItem[];
+  guidePhrases?: GuidePhraseAnnotation[];
+  discourseMarkers?: GuideDiscourseMarker[];
+  advancedWords?: GuideAdvancedWord[];
   inlineStyles?: InlineStyleSpan[];
   highlightMarks?: Record<string, HighlightMark>;
   stripQuotePrefix?: boolean;
@@ -61,7 +74,7 @@ function getInlineFlags(
 /**
  * Slices a paragraph into two clean layers:
  * - Layer 1 (outer): sentence/colored highlight spans (never punctured by saved vocab words)
- * - Layer 2 (inner): intact English word tokens carrying optional vocab highlight + inline bold/italic
+ * - Layer 2 (inner): intact English word tokens carrying optional vocab highlight + guide annotations + inline bold/italic
  *
  * All start/end offsets strictly reference the original `paragraph` string even when `stripQuotePrefix`
  * hides a leading `"> "` visually.
@@ -80,6 +93,20 @@ export function buildParagraphSegments(
         .map((hl) => ({ hl, ...resolveHighlightSpan(paragraph, hl) }))
         .filter((r) => r.end > r.start && r.end > visibleStart)
     : [];
+
+  const resolvedGuidePhrases = (opts.guidePhrases || []).filter(
+    (p): p is GuidePhraseAnnotation & { start: number; end: number } =>
+      typeof p.start === "number" &&
+      typeof p.end === "number" &&
+      p.end > p.start &&
+      p.end > visibleStart
+  );
+  const resolvedDiscourse = (opts.discourseMarkers || []).filter(
+    (d) => d.end > d.start && d.end > visibleStart
+  );
+  const resolvedAdvanced = (opts.advancedWords || []).filter(
+    (a) => a.end > a.start && a.end > visibleStart
+  );
 
   const resolvedSentences = showMarks
     ? opts.sentenceHighlights
@@ -149,6 +176,8 @@ export function buildParagraphSegments(
         if (b <= a) continue;
         const flags = getInlineFlags(a, b, opts.inlineStyles);
         const coveringWord = resolvedWords.find((w) => w.start <= a && w.end >= b)?.hl;
+        const coveringPhrase = resolvedGuidePhrases.find((p) => p.start <= a && p.end >= b);
+        const coveringDiscourse = resolvedDiscourse.find((d) => d.start <= a && d.end >= b);
         tokens.push({
           text: paragraph.slice(a, b),
           start: a,
@@ -156,6 +185,8 @@ export function buildParagraphSegments(
           isWord: false,
           cleanWord: "",
           ...(coveringWord ? { wordHighlight: coveringWord } : {}),
+          ...(coveringPhrase ? { guidePhrase: coveringPhrase } : {}),
+          ...(coveringDiscourse ? { discourseMarker: coveringDiscourse } : {}),
           ...flags,
         });
       }
@@ -171,8 +202,20 @@ export function buildParagraphSegments(
       const cleaned = cleanWordToken(rawWord);
       const isWord = cleaned.length >= 2;
       const coveringWord = resolvedWords.find(
-        (w) => w.start < absEnd && w.end > absStart && Math.min(w.end, absEnd) - Math.max(w.start, absStart) >= Math.min(rawWord.length, 2)
+        (w) =>
+          w.start < absEnd &&
+          w.end > absStart &&
+          Math.min(w.end, absEnd) - Math.max(w.start, absStart) >= Math.min(rawWord.length, 2)
       )?.hl;
+      const coveringPhrase = resolvedGuidePhrases.find(
+        (p) => p.start <= absStart && p.end >= absEnd
+      );
+      const coveringDiscourse = resolvedDiscourse.find(
+        (d) => d.start <= absStart && d.end >= absEnd
+      );
+      const coveringAdvanced = resolvedAdvanced.find(
+        (a) => a.start <= absStart && a.end >= absEnd
+      );
       const flags = getInlineFlags(absStart, absEnd, opts.inlineStyles);
 
       tokens.push({
@@ -182,6 +225,9 @@ export function buildParagraphSegments(
         isWord,
         cleanWord: cleaned,
         ...(coveringWord ? { wordHighlight: coveringWord } : {}),
+        ...(coveringPhrase ? { guidePhrase: coveringPhrase } : {}),
+        ...(coveringDiscourse ? { discourseMarker: coveringDiscourse } : {}),
+        ...(coveringAdvanced ? { advancedWord: coveringAdvanced } : {}),
         ...flags,
       });
       cursor = match.index + rawWord.length;

@@ -473,7 +473,7 @@ export function HomeDashboardView({
                 >
                   <Search className="w-4 h-4 text-[#6e6e73]" />
                   <span>搜索</span>
-                  <kbd className="text-[10.5px] text-[#86868b] font-mono bg-black/[0.04] px-1.5 py-0.5 rounded">
+                  <kbd className="apple-kbd">
                     ⌘K
                   </kbd>
                 </button>
@@ -975,7 +975,7 @@ export function HomeDashboardView({
                           </span>
                           <ArrowUpRight className="w-3.5 h-3.5 text-[#86868b] group-hover:text-[#0071E3] transition-colors shrink-0" />
                         </div>
-                        <p className="text-[13.5px] leading-[1.6] text-[#1d1d1f] font-serif line-clamp-3">
+                        <p className="text-[13.5px] leading-[1.6] text-[#1d1d1f] font-serif-reading line-clamp-3">
                           “{hl.selectedText}”
                         </p>
                         {noteText && (

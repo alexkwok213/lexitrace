@@ -736,3 +736,81 @@ export function estimateReadingMetrics(
     difficultyLabel,
   };
 }
+
+export interface ArticleReadabilityReport {
+  wordCount: number;
+  uniqueWordCount: number;
+  sentenceCount: number;
+  avgSentenceWords: number;
+  longSentenceCount: number;
+  knownCoveragePct: number;
+  zone: "comfort" | "sweet-spot" | "challenge";
+  zoneLabel: string;
+}
+
+/**
+ * Zero-AI local readability & Krashen i+1 vocabulary coverage estimator for Guide mode.
+ */
+export function computeArticleReadability(
+  paragraphs: string[],
+  advancedWordCount = 0
+): ArticleReadabilityReport {
+  let wordCount = 0;
+  let sentenceCount = 0;
+  let longSentenceCount = 0;
+  const uniqueWords = new Set<string>();
+
+  for (const raw of paragraphs) {
+    if (!raw) continue;
+    const p = raw.trim();
+    if (!p || p.startsWith("[图片]") || p.startsWith("[代码块]") || /^#{1,3}\s+/.test(p)) {
+      continue;
+    }
+    const tokens = p.match(/[A-Za-z][A-Za-z'-]*/g);
+    if (!tokens || tokens.length === 0) continue;
+    wordCount += tokens.length;
+    for (const t of tokens) {
+      const low = t.toLowerCase();
+      if (low.length >= 2) uniqueWords.add(low);
+    }
+    const sentences = p
+      .split(/(?<=[.!?])\s+/)
+      .map((s) => s.trim())
+      .filter((s) => /[A-Za-z]/.test(s));
+    const count = Math.max(1, sentences.length);
+    sentenceCount += count;
+    for (const s of sentences) {
+      const sWords = s.match(/[A-Za-z][A-Za-z'-]*/g)?.length || 0;
+      if (sWords >= 26) longSentenceCount += 1;
+    }
+  }
+
+  const uniqueWordCount = uniqueWords.size;
+  const avgSentenceWords = sentenceCount > 0 ? Math.round((wordCount / sentenceCount) * 10) / 10 : 0;
+  const rawCoverage =
+    uniqueWordCount > 0
+      ? Math.round((1 - Math.min(advancedWordCount, uniqueWordCount) / uniqueWordCount) * 100)
+      : 100;
+  const knownCoveragePct = Math.max(50, Math.min(100, rawCoverage));
+
+  let zone: ArticleReadabilityReport["zone"] = "sweet-spot";
+  let zoneLabel = "黄金精读 i+1";
+  if (knownCoveragePct >= 98 && avgSentenceWords < 22) {
+    zone = "comfort";
+    zoneLabel = "舒适泛读";
+  } else if (knownCoveragePct < 90 || avgSentenceWords >= 28) {
+    zone = "challenge";
+    zoneLabel = "高难挑战";
+  }
+
+  return {
+    wordCount,
+    uniqueWordCount,
+    sentenceCount,
+    avgSentenceWords,
+    longSentenceCount,
+    knownCoveragePct,
+    zone,
+    zoneLabel,
+  };
+}

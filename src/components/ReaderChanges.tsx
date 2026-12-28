@@ -47,12 +47,12 @@ export function ReaderChanges({
       ref={ref}
       onCancel={close}
       aria-label={action.mode === "history" ? "版本历史" : "编辑原文"}
-      className={`m-auto rounded-2xl w-[min(480px,92vw)] max-h-[80dvh] shadow-2xl backdrop:bg-black/30 ${
+      className={`m-auto rounded-2xl w-[min(480px,92vw)] max-h-[80dvh] shadow-2xl border border-current/10 backdrop:bg-black/30 ${
         dark ? "bg-zinc-900 text-zinc-100" : "bg-white text-zinc-900"
       }`}
     >
       <div className="sticky top-0 flex items-center gap-2 border-b border-current/10 px-5 py-4 bg-inherit">
-        <Icon size={17} className="text-blue-500" />
+        <Icon size={17} className="text-[#0071E3]" />
         <strong className="flex-1 text-sm">
           {action.mode === "history" ? "版本历史" : "编辑原文"}
         </strong>
@@ -77,7 +77,7 @@ export function ReaderChanges({
                   </span>
                   <button
                     type="button"
-                    className="text-blue-500"
+                    className="text-[#0071E3]"
                     onClick={() => {
                       setTarget(target === index ? null : index);
                       setError("");
@@ -95,7 +95,7 @@ export function ReaderChanges({
                   </div>
                 ))}
                 {target === index && (
-                  <div className="mt-3 rounded-xl p-3 bg-blue-500/10 text-xs">
+                  <div className="mt-3 rounded-xl p-3 bg-[#0071E3]/10 text-xs">
                     撤回本次及之后共 {index + 1} 次正文修改。恢复会生成一条新记录。
                     <button
                       type="button"
@@ -116,7 +116,7 @@ export function ReaderChanges({
           </>
         ) : (
           <>
-            <blockquote className="border-l-2 border-blue-400 pl-3 mb-4 text-sm opacity-70 max-h-32 overflow-auto whitespace-pre-wrap">
+            <blockquote className="border-l-2 border-[#0071E3]/60 pl-3 mb-4 text-sm opacity-70 max-h-32 overflow-auto whitespace-pre-wrap">
               {action.selectedText}
             </blockquote>
             <textarea
@@ -124,7 +124,7 @@ export function ReaderChanges({
               rows={4}
               maxLength={10000}
               placeholder="输入替换文字"
-              className="w-full rounded-xl border border-current/20 p-3 bg-transparent focus:outline-blue-500 leading-relaxed"
+              className="w-full rounded-xl border border-current/20 p-3 bg-transparent focus:outline-none focus:border-[#0071E3] focus:ring-2 focus:ring-[#0071E3]/25 leading-relaxed"
               value={draft}
               onChange={(e) => {
                 setDraft(e.target.value);

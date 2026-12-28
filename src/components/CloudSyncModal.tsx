@@ -264,7 +264,7 @@ export function CloudSyncModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="apple-modal w-full max-w-md max-h-[90vh] overflow-y-auto">
+      <div role="dialog" aria-modal="true" aria-label="账号与同步" className="apple-modal w-full max-w-md max-h-[90vh] overflow-y-auto">
         <div className="px-6 pt-5 pb-4 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-[9px] bg-[#0071E3]/10 text-[#0071E3] flex items-center justify-center">

@@ -20,10 +20,39 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.14.0";
+export const APP_VERSION = "1.15.0";
 export const APP_RELEASE_DATE = "2026-12-28";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.15.0",
+    date: "2026-12-28",
+    dateLabel: "2026年12月28日",
+    summary: "讲解模式双轨升级、学习输出闭环与全栈安全/暗夜体验大版本：零 AI 词组与句法雷达、AI 单段精讲与仿写教练、听写与四档 SRS、全站 UI/暗夜精修及安全限流加密加固。",
+    sections: [
+      {
+        category: "讲解模式与学习闭环",
+        items: [
+          { title: "零 AI 精读轨道：支持词组与可分离短语动词高亮、本地句法雷达、个人词汇分级超纲词标出与内联释义、逻辑脉络地图、意群断句、0.7× 慢速与单段循环跟读。" },
+          { title: "AI 深度精读轨道：支持深度精读 / 速读 / 写作仿写视角、单段按需精讲、X-Ray 句子主干透视、熟词僻义、仿写评分润色教练、互动微测验与 i+1 可读性体检卡。" },
+          { title: "打通全站检索与复现：⌘K 可直接检索讲解词组/熟词僻义/句式；新增听写模式、SM-2/FSRS-lite 四档评分与撤回 (Z)、牛津义项一键设为释义与例句朗读、句子盲测复现与颜色批注筛选。" },
+        ],
+      },
+      {
+        category: "阅读体验与暗夜精修",
+        items: [
+          { title: "阅读器新增 3 档行距、J/K 逐段移动、剩约阅读时长、查词自动朗读与单词本记忆状态卡；空讲解段落 Hover 轻入口降噪。" },
+          { title: "统一全站 15 处下拉框箭头、kbd 键帽、毛玻璃弹窗与深浅色语义变量，根治暗夜阅读主题下弹窗与工具条串色问题。" },
+        ],
+      },
+      {
+        category: "安全与同步加固",
+        items: [
+          { title: "完成 25 项全栈审计修复：AES-256-GCM 静态加密云端 API Key、全线 API 限流与请求体上限、安全响应头、防 DNS Rebinding、BroadcastChannel 跨标签同步、并行 Supabase 写入与墓碑补全。" },
+        ],
+      },
+    ],
+  },
   {
     version: "1.14.0",
     date: "2026-12-28",

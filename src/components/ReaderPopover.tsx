@@ -4,6 +4,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
+  ArrowUpRight,
   AudioLines,
   BookA,
   Check,
@@ -24,13 +25,14 @@ import {
 import type { LocalDictResult } from "@/lib/local-dictionary";
 import type { OxfordEntry } from "@/lib/hkoup";
 import { oxfordAudioAccent, oxfordMediaUrl } from "@/lib/oxford-ui";
+import { describeReviewSchedule } from "@/lib/srs";
 import { isViewingPhraseInPopup, resolvePopupSaveTarget } from "@/lib/vocab-kind";
 import {
   MARK_COLORS,
   MARK_STYLE_OPTIONS,
   markStyleLabel,
 } from "@/lib/highlight-marks";
-import type { HighlightItem, HighlightMark, HighlightMarkStyle } from "@/lib/types";
+import type { HighlightItem, HighlightMark, HighlightMarkStyle, VocabCard } from "@/lib/types";
 import { OxfordEntryPanel } from "./OxfordEntryPanel";
 
 /** Compact line-style glyphs drawn inline (independent of icon library versions). */
@@ -185,6 +187,8 @@ export interface ReaderPopoverProps {
   activeOxford: OxfordEntry | null;
   onActiveOxfordChange: (entry: OxfordEntry | null) => void;
   popupAlreadyInVocab: boolean;
+  existingVocabCard?: VocabCard;
+  onOpenWordInVocab?: (lemma: string) => void;
   stopOxfordAudioRef: React.MutableRefObject<() => void>;
   onBeforePlayOxfordAudio: () => void;
   onDraggedChange: (dragged: boolean) => void;
@@ -234,6 +238,8 @@ export function ReaderPopover({
   activeOxford,
   onActiveOxfordChange,
   popupAlreadyInVocab,
+  existingVocabCard,
+  onOpenWordInVocab,
   stopOxfordAudioRef,
   onBeforePlayOxfordAudio,
   onDraggedChange,
@@ -663,7 +669,9 @@ export function ReaderPopover({
             <MarkStyleGlyph style={effectiveStyle} className="w-3.5 h-3.5" />
             {activeHighlightMark && (
               <span
-                className="absolute bottom-1 right-1 w-2 h-2 rounded-full ring-1 ring-white dark:ring-zinc-900"
+                className={`absolute bottom-1 right-1 w-2 h-2 rounded-full ring-1 ${
+                  isDark ? "ring-zinc-900" : "ring-white"
+                }`}
                 style={{ backgroundColor: activeHighlightMark.color }}
               />
             )}
@@ -1083,6 +1091,65 @@ export function ReaderPopover({
           </button>
         )}
 
+        {/* Existing vocab memory badge when word is already in the user's vocabulary */}
+        {popup.mode === "word" && existingVocabCard && (
+          <div
+            className={`rounded-xl px-2.5 py-2 border text-[11.5px] space-y-1 ${
+              isDark
+                ? "bg-amber-500/10 border-amber-400/20 text-zinc-200"
+                : "bg-amber-50/75 border-amber-200/80 text-[#3a3118]"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10.5px] font-medium shrink-0 ${
+                    existingVocabCard.status === "mastered" || existingVocabCard.srsStage >= 5
+                      ? isDark
+                        ? "bg-emerald-500/20 text-emerald-300"
+                        : "bg-emerald-500/12 text-emerald-700"
+                      : existingVocabCard.srsStage > 0
+                      ? isDark
+                        ? "bg-[#0071E3]/25 text-[#70baff]"
+                        : "bg-[#0071E3]/12 text-[#0066cc]"
+                      : isDark
+                      ? "bg-white/10 text-zinc-300"
+                      : "bg-black/[0.06] text-[#555]"
+                  }`}
+                >
+                  {existingVocabCard.status === "mastered" || existingVocabCard.srsStage >= 5
+                    ? "已掌握"
+                    : existingVocabCard.srsStage > 0
+                    ? `学习中 · 阶段 ${existingVocabCard.srsStage}/5`
+                    : "新词"}
+                </span>
+                <span className={`truncate ${ts.muted}`}>
+                  复习 {existingVocabCard.reviewCount} 次 ·{" "}
+                  {describeReviewSchedule(existingVocabCard.nextReviewAt, existingVocabCard.status)}
+                </span>
+              </div>
+              {onOpenWordInVocab && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    flushNoteIfDirty();
+                    stopOxfordAudio();
+                    onOpenWordInVocab(existingVocabCard.lemma);
+                  }}
+                  className="inline-flex items-center gap-0.5 text-[#0071E3] hover:underline font-medium shrink-0"
+                >
+                  打开词卡 <ArrowUpRight className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+            {existingVocabCard.personalNote && (
+              <p className={`text-[11.5px] leading-snug whitespace-pre-wrap break-words ${isDark ? "text-amber-200/90" : "text-[#5c4813]"}`}>
+                备注：{existingVocabCard.personalNote}
+              </p>
+            )}
+          </div>
+        )}
+
         {popup.sourceTab === "explain" ? (
           popup.explainLoading ? (
             <div
@@ -1145,6 +1212,10 @@ export function ReaderPopover({
                     onActiveOxfordChange(next);
                   }}
                   onOpenImage={onOpenImage}
+                  onSpeakText={(text) => {
+                    stopOxfordAudio();
+                    onSpeakOnce(text);
+                  }}
                 />
               ) : (
                 /* Built-in ECDICT fallback for guests or rare unindexed words */
@@ -1264,7 +1335,7 @@ export function ReaderPopover({
                           className={`px-1.5 py-0.5 rounded text-[10.5px] font-medium truncate max-w-[140px] transition-colors ${
                             activeMdxIdx === idx
                               ? "bg-[#0071E3] text-white"
-                              : `${ts.muted} hover:bg-black/5`
+                              : `${ts.muted} hover:bg-current/[0.07]`
                           }`}
                           title={entry.dictName}
                         >
@@ -1286,14 +1357,14 @@ export function ReaderPopover({
                         popup.dictResult.mdxEntries[activeMdxIdx] ||
                         popup.dictResult.mdxEntries[0];
                       if (!activeEntry) return null;
-                      const srcDoc = `<!doctype html><html><head><meta charset="utf-8"/><style>html,body{margin:0;padding:8px 10px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:12.5px;line-height:1.55;color:#1d1d1f;background:#fff;word-break:break-word;}img{max-width:100%;height:auto;}a{color:#0071e3;text-decoration:none;}${activeEntry.css || ""}</style></head><body>${activeEntry.html}</body></html>`;
+                      const srcDoc = `<!doctype html><html><head><meta charset="utf-8"/><style>html,body{margin:0;padding:8px 10px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:12.5px;line-height:1.55;color:${isDark ? "#e4e4e7" : "#1d1d1f"};background:${isDark ? "#1c1c1e" : "#fff"};color-scheme:${isDark ? "dark" : "light"};word-break:break-word;}img{max-width:100%;height:auto;}a{color:${isDark ? "#64d2ff" : "#0071e3"};text-decoration:none;}${activeEntry.css || ""}</style></head><body>${activeEntry.html}</body></html>`;
                       return (
                         <iframe
-                          key={`${activeEntry.dictId}-${activeEntry.matchedWord}`}
+                          key={`${activeEntry.dictId}-${activeEntry.matchedWord}-${isDark ? "dark" : "light"}`}
                           title={activeEntry.dictName}
                           sandbox=""
                           srcDoc={srcDoc}
-                          className="w-full h-44 border-0 bg-white block"
+                          className={`w-full h-44 border-0 block ${isDark ? "bg-[#1c1c1e]" : "bg-white"}`}
                         />
                       );
                     })()}

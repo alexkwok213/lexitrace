@@ -2,7 +2,17 @@ import { isHostedDeployment } from "@/lib/deployment";
 const CHROME_EXTENSION_ORIGIN_RE = /^chrome-extension:\/\/[a-p]{32}$/;
 
 export function isAllowedExtensionOrigin(origin: string | null | undefined): boolean {
-  return Boolean(origin && CHROME_EXTENSION_ORIGIN_RE.test(origin));
+  if (!origin || !CHROME_EXTENSION_ORIGIN_RE.test(origin)) return false;
+  const allowlistRaw = (process.env.LEXITRACE_EXTENSION_IDS || "").trim();
+  if (!allowlistRaw) return true;
+  const extId = origin.slice("chrome-extension://".length);
+  const allowed = new Set(
+    allowlistRaw
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  return allowed.has(extId);
 }
 
 function headerHost(request: Request): string {

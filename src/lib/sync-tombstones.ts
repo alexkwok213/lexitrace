@@ -9,6 +9,7 @@ export interface SyncDeletionsInput {
   highlightIds?: string[];
   vocabCardIds?: string[];
   conceptIds?: string[];
+  cornellNoteIds?: string[];
   lookupIds?: string[];
   customSkillIds?: string[];
   clearedChatDocIds?: string[];
@@ -95,8 +96,10 @@ export function planSafeDocumentMerge(opts: {
   for (const id of cleanIdList(deletions.highlightIds)) pushTombstone("highlight", id);
   for (const id of cleanIdList(deletions.vocabCardIds)) pushTombstone("vocab_card", id);
   for (const id of cleanIdList(deletions.conceptIds)) pushTombstone("concept", id);
+  for (const id of cleanIdList(deletions.cornellNoteIds)) pushTombstone("cornell_note", id);
   for (const id of cleanIdList(deletions.lookupIds)) pushTombstone("lookup", id);
   for (const id of cleanIdList(deletions.customSkillIds)) pushTombstone("custom_skill", id);
+  for (const id of cleanIdList(deletions.clearedChatDocIds)) pushTombstone("cleared_chat", id);
 
   const docRowsToUpsert: DocRowLike[] = [];
   const clearedDocTombstoneIds: string[] = [];
@@ -173,6 +176,7 @@ export interface PendingDeletionSets {
   highlightIds: Set<string>;
   vocabIds: Set<string>;
   conceptIds: Set<string>;
+  cornellNoteIds: Set<string>;
   lookupIds: Set<string>;
   customSkillIds: Set<string>;
   clearedChatDocIds: Set<string>;
@@ -184,6 +188,7 @@ export function createEmptyPendingDeletions(): PendingDeletionSets {
     highlightIds: new Set(),
     vocabIds: new Set(),
     conceptIds: new Set(),
+    cornellNoteIds: new Set(),
     lookupIds: new Set(),
     customSkillIds: new Set(),
     clearedChatDocIds: new Set(),
@@ -200,6 +205,7 @@ export function parsePendingDeletionRecord(raw: string | null): PendingDeletionS
       highlightIds: new Set(cleanIdList(obj.highlightIds)),
       vocabIds: new Set(cleanIdList(obj.vocabIds)),
       conceptIds: new Set(cleanIdList(obj.conceptIds)),
+      cornellNoteIds: new Set(cleanIdList(obj.cornellNoteIds)),
       lookupIds: new Set(cleanIdList(obj.lookupIds)),
       customSkillIds: new Set(cleanIdList(obj.customSkillIds)),
       clearedChatDocIds: new Set(cleanIdList(obj.clearedChatDocIds)),
@@ -216,6 +222,7 @@ export function serializePendingDeletionSets(sets: PendingDeletionSets): string 
     highlightIds: Array.from(sets.highlightIds),
     vocabIds: Array.from(sets.vocabIds),
     conceptIds: Array.from(sets.conceptIds),
+    cornellNoteIds: Array.from(sets.cornellNoteIds),
     lookupIds: Array.from(sets.lookupIds),
     customSkillIds: Array.from(sets.customSkillIds),
     clearedChatDocIds: Array.from(sets.clearedChatDocIds),
@@ -225,6 +232,7 @@ export function serializePendingDeletionSets(sets: PendingDeletionSets): string 
     payload.highlightIds.length === 0 &&
     payload.vocabIds.length === 0 &&
     payload.conceptIds.length === 0 &&
+    payload.cornellNoteIds.length === 0 &&
     payload.lookupIds.length === 0 &&
     payload.customSkillIds.length === 0 &&
     payload.clearedChatDocIds.length === 0
@@ -239,6 +247,7 @@ export function mergePendingDeletionSets(target: PendingDeletionSets, source: Pe
   for (const id of source.highlightIds) target.highlightIds.add(id);
   for (const id of source.vocabIds) target.vocabIds.add(id);
   for (const id of source.conceptIds) target.conceptIds.add(id);
+  for (const id of source.cornellNoteIds) target.cornellNoteIds.add(id);
   for (const id of source.lookupIds) target.lookupIds.add(id);
   for (const id of source.customSkillIds) target.customSkillIds.add(id);
   for (const id of source.clearedChatDocIds) target.clearedChatDocIds.add(id);
@@ -249,6 +258,7 @@ export interface SentDeletionPayload {
   highlightIds: string[];
   vocabCardIds: string[];
   conceptIds: string[];
+  cornellNoteIds: string[];
   lookupIds: string[];
   customSkillIds: string[];
   clearedChatDocIds: string[];
@@ -260,6 +270,7 @@ export function snapshotDeletionPayload(sets: PendingDeletionSets): SentDeletion
     highlightIds: Array.from(sets.highlightIds),
     vocabCardIds: Array.from(sets.vocabIds),
     conceptIds: Array.from(sets.conceptIds),
+    cornellNoteIds: Array.from(sets.cornellNoteIds),
     lookupIds: Array.from(sets.lookupIds),
     customSkillIds: Array.from(sets.customSkillIds),
     clearedChatDocIds: Array.from(sets.clearedChatDocIds),
@@ -271,6 +282,7 @@ export function removeSentDeletions(sets: PendingDeletionSets, sent: SentDeletio
   for (const id of sent.highlightIds) sets.highlightIds.delete(id);
   for (const id of sent.vocabCardIds) sets.vocabIds.delete(id);
   for (const id of sent.conceptIds) sets.conceptIds.delete(id);
+  for (const id of sent.cornellNoteIds) sets.cornellNoteIds.delete(id);
   for (const id of sent.lookupIds) sets.lookupIds.delete(id);
   for (const id of sent.customSkillIds) sets.customSkillIds.delete(id);
   for (const id of sent.clearedChatDocIds) sets.clearedChatDocIds.delete(id);
