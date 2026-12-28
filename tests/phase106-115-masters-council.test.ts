@@ -174,4 +174,16 @@ test("extractJsonObject handles <think> tags, markdown fences, trailing commas, 
   const parsedNl = extractJsonObject(withNewline);
   assert.ok(parsedNl);
   assert.equal(parsedNl.intro, "第一行\n第二行");
+
+  const withUnescapedQuotes = '{"zhTitle": "上下文工程", "subtext": "作者用"context engineering"替代"prompt engineering"来强调系统性"}';
+  const parsedQ = extractJsonObject(withUnescapedQuotes);
+  assert.ok(parsedQ);
+  assert.equal(parsedQ.zhTitle, "上下文工程");
+  assert.ok(String(parsedQ.subtext).includes("context engineering"));
+
+  const truncated = '```json\n{"zhTitle": "上下文工程现状", "intro": "简明导读", "paragraphTranslations": {"0": "第一段译文", "1": "未写完的半截';
+  const parsedTrunc = extractJsonObject(truncated);
+  assert.ok(parsedTrunc);
+  assert.equal(parsedTrunc.zhTitle, "上下文工程现状");
+  assert.deepEqual(parsedTrunc.paragraphTranslations, { "0": "第一段译文" });
 });

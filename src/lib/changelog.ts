@@ -20,10 +20,30 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.18.1";
+export const APP_VERSION = "1.18.2";
 export const APP_RELEASE_DATE = "2026-12-28";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.18.2",
+    date: "2026-12-28",
+    dateLabel: "2026年12月28日",
+    summary: "增强 AI 双语精讲 JSON 容错解析，首次解析失败自动轻量重试一次，并在报错中附带模型与返回预览便于诊断。",
+    sections: [
+      {
+        category: "稳定性修复",
+        items: [
+          {
+            title: "容错 JSON 提取与自动轻量重试",
+            details: [
+              "`json-extract.ts` 增强容错提取逻辑，Prompt 明确禁止 JSON 字符串内未转义双引号 `\"`。",
+              "首次解析失败时自动执行 1 次轻量重试（兼容 DeepSeek / 推理模型），仍失败时显示 `engineUsed`、字数与前 60 字预览。",
+            ],
+          },
+        ],
+      },
+    ],
+  },
   {
     version: "1.18.1",
     date: "2026-12-28",

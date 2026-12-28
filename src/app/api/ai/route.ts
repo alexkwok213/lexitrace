@@ -323,9 +323,10 @@ ${overviewSchema}  "paragraphTranslations": {"0": "对应编号段落的准确�
 规则：
 1. paragraphTranslations 和 paragraphAnnotations 的键必须与输入方括号中的段落编号一致。
 2. phrases 与 nuancedWords 的词必须原样摘自对应英文段落，严禁编造。
-3. structures 仅挑选结构复杂的长难句（每段 0-2 句），segments 切分必须忠实保留原句顺序；简单句不要强行拆解。`;
+3. structures 仅挑选结构复杂的长难句（每段 0-2 句），segments 切分必须忠实保留原句顺序；简单句不要强行拆解。
+4. 所有 JSON 字符串内部严禁出现未转义的英文双引号 "，引用英文或中文术语请一律用「」或转义为 \\"。`;
 
-      const { text } = await callLLM(
+      const { text, engineUsed } = await callLLM(
         [
           { role: "system", content: systemPrompt },
           { role: "user", content: `英文标题：${docTitle}\n\n段落：\n${numbered}` },
@@ -335,13 +336,41 @@ ${overviewSchema}  "paragraphTranslations": {"0": "对应编号段落的准确�
         { ...callOpts, jsonMode: true, maxTokens: 8192 }
       );
 
-      const parsed = extractJsonObject(text);
+      let parsed = extractJsonObject(text);
+      let finalText = text;
       if (!parsed) {
-        const reason = !text.trim()
-          ? "模型返回内容为空，请检查模型配置或额度"
-          : text.trim().startsWith("{") && !text.trim().endsWith("}")
-          ? "模型输出被截断，建议切换输出上限更高的模型或重试"
-          : "模型未返回合法 JSON，请重试或切换模型";
+        // One automatic lightweight retry so DeepSeek / reasoning models never leave the user stuck
+        const retryPrompt = `你是英文外刊精读教练。请严格输出单个合法 JSON 对象（不要任何解释、不要 Markdown 代码块、字符串内不要出现未转义的英文双引号 "）：
+{
+${overviewSchema}  "paragraphTranslations": {"0": "对应编号段落的准确中文译文"},
+  "paragraphAnnotations": {
+    "0": {
+      "discourseRole": "2-6字段落功能",
+      "phrases": [{"text": "原段2-5词搭配", "lemma": "原形小写", "meaning": "简明中文释义", "kind": "phrase"}]
+    }
+  }
+}`;
+        const retryRes = await callLLM(
+          [
+            { role: "system", content: retryPrompt },
+            { role: "user", content: `英文标题：${docTitle}\n\n段落：\n${numbered}` },
+          ],
+          settings,
+          "chat",
+          { ...callOpts, jsonMode: true, maxTokens: 8192 }
+        );
+        finalText = retryRes.text;
+        parsed = extractJsonObject(retryRes.text);
+      }
+
+      if (!parsed) {
+        const trimmed = finalText.trim();
+        const preview = trimmed.replace(/\s+/g, " ").slice(0, 60);
+        const reason = !trimmed
+          ? `模型(${engineUsed})返回内容为空，请检查模型配置或额度`
+          : trimmed.includes("{") && !trimmed.endsWith("}")
+          ? `模型(${engineUsed})输出被截断（${trimmed.length}字），请重试或切换模型`
+          : `模型(${engineUsed})未返回合法 JSON（${trimmed.length}字：${preview}…）`;
         return NextResponse.json({ error: `双语译文解析失败（${reason}）` }, { status: 502 });
       }
       const paragraphByIndex = new Map<number, string>(slices.map((s) => [s.index, s.text]));
