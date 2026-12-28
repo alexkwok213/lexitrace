@@ -20,10 +20,33 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.15.0";
+export const APP_VERSION = "1.15.1";
 export const APP_RELEASE_DATE = "2026-12-28";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.15.1",
+    date: "2026-12-28",
+    dateLabel: "2026年12月28日",
+    summary: "学习闭环加速与 3 项线上 P0 修复：消除同步抖动、修复牛津词组劫持与超纲词误标，新增读前词块热身、防剧透、挖空重读与下一难段直跳。",
+    sections: [
+      {
+        category: "线上 P0 修复",
+        items: [
+          { title: "云端同步提示条改为右下角悬浮胶囊（0px 布局抖动）；修复牛津多词词组被单词头词劫持并优先选用 OPVD / OID 词典。" },
+          { title: "超纲词扫描引入多候选原形回溯并排除柯林斯 4–5 星高频词，消除常见词与屈折词误标噪音。" },
+        ],
+      },
+      {
+        category: "精读与主动回忆闭环",
+        items: [
+          { title: "讲解模式新增 60 秒读前词块热身条 + 一键「已熟」降噪、防剧透中文模糊开关、原文 ↔ 讲解切换保锚点、「挖空重读」模式与「下一难段 (N)」直跳。" },
+          { title: "文末新增「本篇 2 分钟速通闭环卡」，康奈尔复述框上方新增待激活表达打卡条（用出对应词或屈折变体即打勾）。" },
+          { title: "新增跨视图词典 LRU 缓存与并发去重（二次查词 0ms）、大列表检索延迟优化及精读极速键盘流（T / N / H / C / X）。" },
+        ],
+      },
+    ],
+  },
   {
     version: "1.15.0",
     date: "2026-12-28",

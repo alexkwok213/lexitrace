@@ -17,7 +17,8 @@ import {
   Copy,
   Check,
 } from "lucide-react";
-import type { AISettings, ConceptCard, CornellNote, DocumentItem } from "@/lib/types";
+import type { AISettings, ConceptCard, CornellNote, DocumentItem, HighlightItem, VocabCard } from "@/lib/types";
+import { collectDocTargetExpressions, isExpressionUsedInText } from "@/lib/learner-flow";
 import {
   buildObsidianFilename,
   downloadTextFile,
@@ -359,6 +360,8 @@ export function ConceptsView({
 interface CornellNotesViewProps {
   documents: DocumentItem[];
   cornellNotes: CornellNote[];
+  vocabCards?: VocabCard[];
+  highlights?: HighlightItem[];
   settings: AISettings;
   initialDocId?: string | null;
   onSaveCornell: (note: CornellNote) => void;
@@ -369,6 +372,8 @@ interface CornellNotesViewProps {
 export function CornellNotesView({
   documents,
   cornellNotes,
+  vocabCards = [],
+  highlights = [],
   settings,
   initialDocId,
   onSaveCornell,
@@ -403,6 +408,15 @@ export function CornellNotesView({
 
   const [summaryDraft, setSummaryDraft] = useState(serverSummary);
   const [retellingDraft, setRetellingDraft] = useState(serverRetelling);
+
+  const targetExpressions = useMemo(
+    () => (doc ? collectDocTargetExpressions(doc.id, vocabCards, highlights, 8) : []),
+    [doc, vocabCards, highlights]
+  );
+  const activatedCount = useMemo(
+    () => targetExpressions.filter((e) => isExpressionUsedInText(retellingDraft, e.label)).length,
+    [targetExpressions, retellingDraft]
+  );
   const lastSavedRef = useRef({ docId: doc?.id, summary: serverSummary, retelling: serverRetelling });
   const pendingDraftRef = useRef<{ docId?: string; storedId?: string; cues: CornellNote["cues"]; summary: string; retelling: string }>({
     docId: doc?.id,
@@ -844,6 +858,42 @@ export function CornellNotesView({
               点评复述
             </button>
           </div>
+          {targetExpressions.length > 0 && (
+            <div className="rounded-xl border border-black/[0.05] bg-[#FAFAFC] px-3 py-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[11.5px] text-[#6e6e73]">
+                <span>本篇待激活表达（复述时用出即自动打卡，点击可插入）</span>
+                <span className="font-medium tabular-nums text-[#0071E3]">
+                  已激活 {activatedCount}/{targetExpressions.length}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {targetExpressions.map((expr) => {
+                  const used = isExpressionUsedInText(retellingDraft, expr.label);
+                  return (
+                    <button
+                      key={expr.key}
+                      type="button"
+                      onClick={() => {
+                        setRetellingDraft((prev) => {
+                          const sep = prev.trim().length > 0 && !/\s$/.test(prev) ? " " : "";
+                          return `${prev}${sep}${expr.label} `;
+                        });
+                      }}
+                      title={expr.meaning ? `${expr.label}：${expr.meaning}（点击插入）` : "点击插入到复述"}
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11.5px] border transition-colors cursor-pointer ${
+                        used
+                          ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 font-medium"
+                          : "border-black/[0.08] bg-white text-[#3a3a3e] hover:border-[#0071E3]/40 hover:text-[#0071E3]"
+                      }`}
+                    >
+                      {used && <Check className="w-3 h-3 shrink-0" />}
+                      <span>{expr.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <textarea
             rows={4}
             value={retellingDraft}

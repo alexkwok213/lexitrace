@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { fetchDictionaryCached, peekDictionaryCache } from "@/lib/dict-client-cache";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -130,6 +131,7 @@ export function VocabView({
 }: VocabViewProps) {
   const { confirm, confirmDialog } = useConfirm();
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [entryKindFilter, setEntryKindFilter] = useState<"all" | "word" | "phrase">("all");
   const [statusFilter, setStatusFilter] = useState<
     "all" | "new" | "learning" | "mastered" | "bookmarked"
@@ -311,7 +313,7 @@ export function VocabView({
   }, [highlights, documents]);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     const list = vocabCards.filter((v) => {
       if (entryKindFilter === "word" && isPhraseEntry(v)) return false;
       if (entryKindFilter === "phrase" && !isPhraseEntry(v)) return false;
@@ -434,14 +436,28 @@ export function VocabView({
       return;
     }
 
-    const controller = new AbortController();
+    const sharedCached = peekDictionaryCache(activeCard.word);
+    if (sharedCached) {
+      setDictCache((prev) => ({ ...prev, [key]: sharedCached }));
+      setDictLoading(false);
+      setActiveOxford(sharedCached.oxford || null);
+      if (detailTabManualRef.current !== activeCard.id) {
+        setDetailTab(
+          resolveDefaultVocabDetailTab(
+            isPhraseEntry(activeCard),
+            Boolean(sharedCached.found || sharedCached.oxford),
+            occurrences.length > 0
+          )
+        );
+      }
+      return;
+    }
+
+    let cancelled = false;
     setDictLoading(true);
-    fetch(`/api/dictionary?word=${encodeURIComponent(activeCard.word)}&full=1`, {
-      signal: controller.signal,
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: LocalDictResult | null) => {
-        if (controller.signal.aborted || !data) return;
+    fetchDictionaryCached(activeCard.word)
+      .then((data: LocalDictResult) => {
+        if (cancelled || !data) return;
         setDictCache((prev) => ({ ...prev, [key]: data }));
         setActiveOxford(data.oxford || null);
         if (detailTabManualRef.current !== activeCard.id) {
@@ -454,17 +470,17 @@ export function VocabView({
           );
         }
       })
-      .catch((err) => {
-        if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+      .catch(() => {
+        if (cancelled) {
           return;
         }
       })
       .finally(() => {
-        if (!controller.signal.aborted) setDictLoading(false);
+        if (!cancelled) setDictLoading(false);
       });
 
     return () => {
-      controller.abort();
+      cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeCard?.id, activeCard?.word]);

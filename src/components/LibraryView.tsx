@@ -1,7 +1,7 @@
 "use client";
 
 import { countEnglishWordsInParagraphs } from "@/lib/reader-stats";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   Plus,
   LayoutGrid,
@@ -141,6 +141,7 @@ export function LibraryView({
 }: LibraryViewProps) {
   const { confirm, confirmDialog } = useConfirm();
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [filter, setFilter] = useState<"all" | "book" | "article" | "ai_note" | "bookmarked">("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [tagFilter, setTagFilter] = useState<string | null>(null);
@@ -319,7 +320,7 @@ export function LibraryView({
   }, [documents]);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     return documents
       .filter((d) => {
         const ct = getDocContentType(d);

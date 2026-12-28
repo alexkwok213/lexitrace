@@ -68,6 +68,15 @@ import {
 import { computeArticleReadability, estimateReadingMetrics } from "@/lib/reader-stats";
 import { findRelatedDocuments } from "@/lib/knowledge-links";
 import {
+  buildPreReadWarmupItems,
+  computeArticleMasterySummary,
+  findHardParagraphIndices,
+  formatClozeMask,
+  loadKnownWords,
+  saveKnownWords,
+} from "@/lib/learner-flow";
+import { fetchDictionaryCached, peekDictionaryCache } from "@/lib/dict-client-cache";
+import {
   getPdfTotalPages,
   paragraphForPdfPage,
   searchDocumentParagraphs,
@@ -455,6 +464,12 @@ export function ReaderView({
   const [showChunking, setShowChunking] = useState(false);
   const [guideStyle, setGuideStyle] = useState<GuideStyle>("intensive");
   const [quizFirstMode, setQuizFirstMode] = useState(false);
+  const [blurChinese, setBlurChinese] = useState(false);
+  const [warmupCollapsed, setWarmupCollapsed] = useState(false);
+  const [knownWords, setKnownWords] = useState<Set<string>>(() => loadKnownWords());
+  const [lastKnownUndo, setLastKnownUndo] = useState<string | null>(null);
+  const [clozeRereadMode, setClozeRereadMode] = useState(false);
+  const [revealedClozeKeys, setRevealedClozeKeys] = useState<Set<string>>(() => new Set());
   const [revealedQuizParas, setRevealedQuizParas] = useState<Record<number, boolean>>({});
   const [generatingParaIdx, setGeneratingParaIdx] = useState<number | null>(null);
   const [footerPhraseFilter, setFooterPhraseFilter] = useState<"all" | "oxford" | "dict" | "ai">("all");
@@ -573,6 +588,8 @@ export function ReaderView({
         setGuideStyle(savedGuideStyle);
       }
       if (window.localStorage.getItem("lexitrace.quizFirstMode") === "1") setQuizFirstMode(true);
+      if (window.localStorage.getItem("lexitrace.blurChinese") === "1") setBlurChinese(true);
+      if (window.localStorage.getItem("lexitrace.warmupCollapsed") === "1") setWarmupCollapsed(true);
       if (savedTheme && THEME_STYLES[savedTheme]) setTheme(savedTheme);
       if (savedSize) setFontSize(savedSize);
       if (savedLineSpacing === "compact" || savedLineSpacing === "normal" || savedLineSpacing === "relaxed") {
@@ -847,6 +864,58 @@ export function ReaderView({
     } catch {}
   };
 
+  const updateBlurChinese = (enabled: boolean) => {
+    setBlurChinese(enabled);
+    try {
+      window.localStorage.setItem("lexitrace.blurChinese", enabled ? "1" : "0");
+    } catch {}
+  };
+
+  const updateWarmupCollapsed = (collapsed: boolean) => {
+    setWarmupCollapsed(collapsed);
+    try {
+      window.localStorage.setItem("lexitrace.warmupCollapsed", collapsed ? "1" : "0");
+    } catch {}
+  };
+
+  const markWordAsKnown = (rawWord: string) => {
+    const key = normalizeVocabLemma(rawWord);
+    if (!key) return;
+    setKnownWords((prev) => {
+      const next = new Set(prev);
+      next.add(key);
+      saveKnownWords(next);
+      return next;
+    });
+    setLastKnownUndo(key);
+    showToast(`已将「${rawWord}」标为已熟，不再标高亮`);
+  };
+
+  const undoMarkWordAsKnown = () => {
+    if (!lastKnownUndo) return;
+    const key = lastKnownUndo;
+    setKnownWords((prev) => {
+      const next = new Set(prev);
+      next.delete(key);
+      saveKnownWords(next);
+      return next;
+    });
+    setLastKnownUndo(null);
+    showToast(`已撤销「${key}」的已熟标记`);
+  };
+
+  const switchReaderMode = (nextMode: "original" | "guide") => {
+    if (nextMode === readerMode) return;
+    const anchorIdx = scrollParaIdx;
+    setReaderMode(nextMode);
+    if (anchorIdx > 0) {
+      requestAnimationFrame(() => {
+        const el = document.getElementById(`para-${anchorIdx}`);
+        if (el) el.scrollIntoView({ behavior: "auto", block: "start" });
+      });
+    }
+  };
+
   // Sync activeOxford whenever dictResult changes on the active lookup
   useEffect(() => {
     setActiveOxford(popup?.dictResult?.oxford || null);
@@ -986,8 +1055,11 @@ export function ReaderView({
         set.add(normalizeVocabLemma(c.word));
       }
     }
+    for (const k of knownWords) {
+      set.add(k);
+    }
     return set;
-  }, [vocabCards]);
+  }, [vocabCards, knownWords]);
 
   const savedWordSet = useMemo(() => {
     const set = new Set<string>();
@@ -997,6 +1069,45 @@ export function ReaderView({
     }
     return set;
   }, [vocabCards]);
+
+  const hardParagraphIndices = useMemo(() => {
+    if (!activeDoc || readerMode !== "guide") return [];
+    return findHardParagraphIndices({
+      paragraphs: activeDoc.paragraphs,
+      pageStart,
+      pageEnd,
+      dictAdvanced: currentDictAdvanced,
+      masteredWordSet,
+      guideAnnotations: activeDoc.studyGuide?.paragraphAnnotations,
+    });
+  }, [activeDoc, readerMode, pageStart, pageEnd, currentDictAdvanced, masteredWordSet]);
+
+  const preReadWarmupItems = useMemo(() => {
+    if (!activeDoc || readerMode !== "guide" || !showGuideAnnotations) return [];
+    return buildPreReadWarmupItems({
+      paragraphs: activeDoc.paragraphs,
+      pageStart,
+      pageEnd,
+      dictPhrases: currentDictPhrases,
+      dictAdvanced: currentDictAdvanced,
+      guideAnnotations: activeDoc.studyGuide?.paragraphAnnotations,
+      savedWordSet,
+      masteredWordSet,
+      includeAdvancedWords: guideVocabLevel !== "off",
+      maxItems: 10,
+    });
+  }, [
+    activeDoc,
+    readerMode,
+    showGuideAnnotations,
+    pageStart,
+    pageEnd,
+    currentDictPhrases,
+    currentDictAdvanced,
+    savedWordSet,
+    masteredWordSet,
+    guideVocabLevel,
+  ]);
 
   const savedSentenceSet = useMemo(() => {
     const set = new Set<string>();
@@ -1339,7 +1450,40 @@ export function ReaderView({
       }
       if (key === "t") {
         e.preventDefault();
-        setReaderMode((prev) => (prev === "original" ? "guide" : "original"));
+        switchReaderMode(readerMode === "original" ? "guide" : "original");
+        return;
+      }
+      if (key === "n" && readerMode === "guide" && hardParagraphIndices.length > 0) {
+        e.preventDefault();
+        const nextIdx = hardParagraphIndices.find((p) => p > scrollParaIdx) ?? hardParagraphIndices[0];
+        const el = document.getElementById(`para-${nextIdx}`);
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          setScrollParaIdx(nextIdx);
+          setFlashedPara(nextIdx);
+          setTimeout(() => setFlashedPara(null), 1500);
+        }
+        return;
+      }
+      if (key === "h" && readerMode === "guide") {
+        e.preventDefault();
+        const next = !blurChinese;
+        updateBlurChinese(next);
+        showToast(next ? "已开启防剧透（悬停看中文）" : "已关闭防剧透");
+        return;
+      }
+      if (key === "c" && readerMode === "guide" && docWordCards.length > 0) {
+        e.preventDefault();
+        const next = !clozeRereadMode;
+        setClozeRereadMode(next);
+        setRevealedClozeKeys(new Set());
+        showToast(next ? "已开启文内挖空重读 (C)" : "已退出挖空重读");
+        return;
+      }
+      if (key === "x" && popup && popup.mode === "word") {
+        e.preventDefault();
+        markWordAsKnown(popup.selectedText);
+        clearPopup({ stopAudio: true });
         return;
       }
       if (key === "b" && activeDoc) {
@@ -1755,13 +1899,12 @@ export function ReaderView({
     },
     recordDict: boolean
   ) => {
-    setPopup((prev) => (prev ? { ...prev, dictLoading: true } : null));
+    const cachedData = peekDictionaryCache(target.selectedText);
+    if (!cachedData) {
+      setPopup((prev) => (prev ? { ...prev, dictLoading: true } : null));
+    }
     try {
-      const res = await fetch(
-        `/api/dictionary?word=${encodeURIComponent(target.selectedText)}&full=1`
-      );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as LocalDictResult;
+      const data = cachedData ?? (await fetchDictionaryCached(target.selectedText));
 
       if (recordDict && data.found && activeDoc) {
         const extracted = extractOxfordVocabFields(data.oxford, data, target.selectedText);
@@ -2953,6 +3096,34 @@ export function ReaderView({
           ? `此前在其他语境查过 ${priorContextCount} 次`
           : undefined;
 
+        const isClozeTarget = Boolean(
+          clozeRereadMode && (hasVocab || (matchedCrossVocab && !isCrossVocabMastered))
+        );
+        if (isClozeTarget && !revealedClozeKeys.has(exactPosKey)) {
+          const hintMeaning = tok.wordHighlight?.translation || matchedCrossVocab?.meaning || "";
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setRevealedClozeKeys((prev) => {
+                  const next = new Set(prev);
+                  next.add(exactPosKey);
+                  return next;
+                });
+              }}
+              className="cloze-mask-word"
+              title={hintMeaning ? `提示：${hintMeaning}（点击揭示原词）` : "点击揭示原词（挖空重读）"}
+            >
+              {formatClozeMask(tok.text)}
+            </button>
+          );
+        }
+        if (isClozeTarget && revealedClozeKeys.has(exactPosKey)) {
+          classes.push("cloze-revealed-word");
+        }
+
         const showGloss = Boolean(
           guideOptions?.showInlineGloss && aw && aw.shortMeaning && !hasVocab && !matchedCrossVocab
         );
@@ -3954,13 +4125,13 @@ export function ReaderView({
           <div className="apple-segmented shrink-0 @max-[360px]:[&>button]:!px-2">
             <button
               data-active={readerMode === "original"}
-              onClick={() => setReaderMode("original")}
+              onClick={() => switchReaderMode("original")}
             >
               原文
             </button>
             <button
               data-active={readerMode === "guide"}
-              onClick={() => setReaderMode("guide")}
+              onClick={() => switchReaderMode("guide")}
             >
               讲解
             </button>
@@ -4493,6 +4664,7 @@ export function ReaderView({
         {/* Scrollable Editorial Article Content */}
         <div
           ref={scrollContainerRef}
+          data-blur-chinese={readerMode === "guide" && blurChinese ? "true" : undefined}
           onScroll={handleReaderScroll}
           onClick={() => {
             if (showAppearanceMenu) setShowAppearanceMenu(false);
@@ -4876,6 +5048,60 @@ export function ReaderView({
                       >
                         先猜后讲
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => updateBlurChinese(!blurChinese)}
+                        aria-pressed={blurChinese}
+                        className={`px-2.5 py-1 rounded-full border transition-colors ${
+                          blurChinese
+                            ? isDarkSurface
+                              ? "border-emerald-400/40 bg-emerald-400/15 text-emerald-300 font-medium"
+                              : "border-emerald-500/40 bg-emerald-500/12 text-emerald-700 font-medium"
+                            : `${ts.border} ${ts.muted} hover:bg-current/[0.07]`
+                        }`}
+                        title="模糊中文译文与内联释义，先读英文再悬停查看"
+                      >
+                        防剧透
+                      </button>
+                      {docWordCards.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setClozeRereadMode((prev) => !prev);
+                            setRevealedClozeKeys(new Set());
+                          }}
+                          aria-pressed={clozeRereadMode}
+                          className={`px-2.5 py-1 rounded-full border transition-colors ${
+                            clozeRereadMode
+                              ? isDarkSurface
+                                ? "border-cyan-400/40 bg-cyan-400/15 text-cyan-300 font-medium"
+                                : "border-cyan-600/40 bg-cyan-500/12 text-cyan-700 font-medium"
+                              : `${ts.border} ${ts.muted} hover:bg-current/[0.07]`
+                          }`}
+                          title="将本篇生词在原句中原地挖空，点击揭示进行第 2 遍语境提取"
+                        >
+                          {clozeRereadMode ? `挖空重读 · 已回忆 ${revealedClozeKeys.size}` : "挖空重读"}
+                        </button>
+                      )}
+                      {hardParagraphIndices.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextIdx = hardParagraphIndices.find((p) => p > scrollParaIdx) ?? hardParagraphIndices[0];
+                            const el = document.getElementById(`para-${nextIdx}`);
+                            if (el) {
+                              el.scrollIntoView({ behavior: "smooth", block: "center" });
+                              setScrollParaIdx(nextIdx);
+                              setFlashedPara(nextIdx);
+                              setTimeout(() => setFlashedPara(null), 1500);
+                            }
+                          }}
+                          className={`px-2.5 py-1 rounded-full border ${ts.border} ${ts.muted} hover:bg-current/[0.07] transition-colors`}
+                          title={`本页共 ${hardParagraphIndices.length} 个高密难段，点击或按 N 直跳下一难段`}
+                        >
+                          下一难段 ({hardParagraphIndices.length})
+                        </button>
+                      )}
                     </div>
                   )}
                   {!aiReady && !guide && (
@@ -4946,6 +5172,127 @@ export function ReaderView({
                     </div>
                   </section>
                 )}
+
+                {showGuideAnnotations && (() => {
+                  const warmupItems = preReadWarmupItems;
+                  if (warmupItems.length === 0 && !lastKnownUndo) return null;
+                  return (
+                    <section className={`rounded-2xl border ${ts.subtleCard} px-4 py-3 space-y-2.5`}>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`text-[12.5px] font-semibold ${ts.title}`}>
+                            60 秒读前词块热身
+                          </span>
+                          {warmupItems.length > 0 && (
+                            <span className={`text-[11.5px] ${ts.muted}`}>
+                              {warmupItems.length} 个高频词/短语 · 先扫一眼再读更顺
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {lastKnownUndo && (
+                            <button
+                              type="button"
+                              onClick={undoMarkWordAsKnown}
+                              className="text-[11.5px] text-[#0071E3] hover:underline"
+                            >
+                              撤销已熟「{lastKnownUndo}」
+                            </button>
+                          )}
+                          {warmupItems.length > 0 && !warmupCollapsed && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                for (const item of warmupItems) {
+                                  if (item.kind === "phrase" && item.phrase) {
+                                    saveGuidePhraseToVocab(item.paragraphIndex, item.paragraphText, item.phrase, true);
+                                  } else if (item.kind === "word" && item.word) {
+                                    saveGuideAdvancedWordToVocab(item.paragraphIndex, item.paragraphText, item.word, true);
+                                  }
+                                }
+                                showToast(`已将 ${warmupItems.length} 个热身词块全部加入单词本`);
+                              }}
+                              className={`text-[11.5px] px-2 py-0.5 rounded-full border ${ts.border} ${ts.muted} hover:bg-current/[0.07] transition-colors`}
+                            >
+                              全部加入词本
+                            </button>
+                          )}
+                          {warmupItems.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => updateWarmupCollapsed(!warmupCollapsed)}
+                              className={`inline-flex items-center gap-0.5 text-[11.5px] ${ts.muted} hover:underline`}
+                            >
+                              {warmupCollapsed ? "展开" : "收起"}
+                              {warmupCollapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {!warmupCollapsed && warmupItems.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {warmupItems.map((item) => (
+                            <div
+                              key={`${item.kind}-${item.key}`}
+                              className={`inline-flex items-center gap-1.5 rounded-xl border ${ts.border} px-2.5 py-1 text-[12px] ${
+                                isDarkSurface ? "bg-white/[0.03]" : "bg-white"
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const el = document.getElementById(`para-${item.paragraphIndex}`);
+                                  if (el) {
+                                    el.scrollIntoView({ behavior: "smooth", block: "center" });
+                                    setFlashedPara(item.paragraphIndex);
+                                    setTimeout(() => setFlashedPara(null), 1500);
+                                  }
+                                }}
+                                className={`font-semibold ${ts.title} hover:text-[#0071E3] transition-colors`}
+                                title="点击跳到首次出现段落"
+                              >
+                                {item.label}
+                              </button>
+                              {item.count > 1 && (
+                                <span className={`text-[10px] px-1 rounded bg-current/[0.07] tabular-nums ${ts.muted}`}>
+                                  ×{item.count}
+                                </span>
+                              )}
+                              {item.meaning && (
+                                <span className={`text-[11.5px] ${ts.muted} max-w-[140px] truncate`}>
+                                  {item.meaning}
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => markWordAsKnown(item.key)}
+                                className={`text-[10.5px] px-1.5 py-0.5 rounded-md border ${ts.border} ${ts.muted} hover:bg-current/[0.07] transition-colors`}
+                                title="已认识此词，不再高亮"
+                              >
+                                已熟
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (item.kind === "phrase" && item.phrase) {
+                                    saveGuidePhraseToVocab(item.paragraphIndex, item.paragraphText, item.phrase);
+                                  } else if (item.kind === "word" && item.word) {
+                                    saveGuideAdvancedWordToVocab(item.paragraphIndex, item.paragraphText, item.word);
+                                  }
+                                }}
+                                className={`p-0.5 rounded ${ts.muted} hover:bg-current/[0.07] hover:text-[#0071E3] transition-colors`}
+                                title="加入单词本"
+                                aria-label={`将 ${item.label} 加入单词本`}
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  );
+                })()}
 
                 <hr className={ts.border} />
               </div>
@@ -5225,11 +5572,15 @@ export function ReaderView({
                     {/* Paragraph Translation (in Guide mode or toggled per-paragraph in Original mode) */}
                     {showSingleParaTrans && (
                       <p
+                        tabIndex={readerMode === "guide" && blurChinese ? 0 : undefined}
                         className={`${
                           isBilingualSplit
                             ? "mt-3 md:mt-0 border-l-2 md:border-l border-current/15 md:border-current/10 pl-4 md:pl-5"
                             : "mt-3 border-l-2 border-current/15 pl-4"
-                        } text-[clamp(14.5px,1.05vw,16.5px)] leading-[1.85] ${ts.muted}`}
+                        } text-[clamp(14.5px,1.05vw,16.5px)] leading-[1.85] ${ts.muted} ${
+                          readerMode === "guide" && blurChinese ? "blur-spoiler" : ""
+                        }`}
+                        title={readerMode === "guide" && blurChinese ? "悬停或点击查看中文译文" : undefined}
                       >
                         {paraTranslation}
                       </p>
@@ -5725,27 +6076,109 @@ export function ReaderView({
                 </button>
               </div>
 
-              {activeDoc.status === "done" && (
-                <div className="flex items-center justify-center gap-4 pt-1 text-[12.5px]">
-                  <button
-                    onClick={() =>
-                      onOpenNotesForDoc ? onOpenNotesForDoc(activeDoc.id) : onNavigateTab("notes")
-                    }
-                    className="text-[#0071E3] hover:underline font-medium"
-                  >
-                    写本篇笔记
-                  </button>
-                  <span className={ts.muted}>·</span>
-                  <button
-                    onClick={() =>
-                      onOpenReviewForDoc ? onOpenReviewForDoc(activeDoc.id) : onNavigateTab("review")
-                    }
-                    className="text-[#0071E3] hover:underline font-medium"
-                  >
-                    复习本篇生词
-                  </button>
-                </div>
-              )}
+              {(() => {
+                const mastery = computeArticleMasterySummary({
+                  docWordCards,
+                  docSentencesCount: docSentences.length,
+                  hasRetelling: Boolean(cornellNote?.retelling?.trim()),
+                });
+                return (
+                  <div className={`max-w-xl mx-auto rounded-2xl border ${ts.subtleCard} p-4 text-left space-y-3`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className={`text-[13px] font-semibold ${ts.title}`}>本篇 2 分钟速通闭环</div>
+                      <span className={`text-[11.5px] tabular-nums ${ts.muted}`}>
+                        已完成 {mastery.completedSteps}/{mastery.totalSteps} 步
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2 text-[12px]">
+                      {mastery.totalWords > 0 && (
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border ${
+                            mastery.unreviewedWords === 0
+                              ? isDarkSurface
+                                ? "border-emerald-400/35 bg-emerald-400/15 text-emerald-300"
+                                : "border-emerald-500/35 bg-emerald-500/10 text-emerald-700"
+                              : `${ts.border} ${ts.muted}`
+                          }`}
+                        >
+                          {mastery.unreviewedWords === 0 && <Check className="w-3 h-3" />}
+                          生词核验 {mastery.reviewedWords}/{mastery.totalWords}
+                        </span>
+                      )}
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border ${
+                          mastery.sentencesCount > 0
+                            ? isDarkSurface
+                              ? "border-emerald-400/35 bg-emerald-400/15 text-emerald-300"
+                              : "border-emerald-500/35 bg-emerald-500/10 text-emerald-700"
+                            : `${ts.border} ${ts.muted}`
+                        }`}
+                      >
+                        {mastery.sentencesCount > 0 && <Check className="w-3 h-3" />}
+                        重点句沉淀 {mastery.sentencesCount} 句
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border ${
+                          mastery.hasRetelling
+                            ? isDarkSurface
+                              ? "border-emerald-400/35 bg-emerald-400/15 text-emerald-300"
+                              : "border-emerald-500/35 bg-emerald-500/10 text-emerald-700"
+                            : `${ts.border} ${ts.muted}`
+                        }`}
+                      >
+                        {mastery.hasRetelling && <Check className="w-3 h-3" />}
+                        核心复述 {mastery.hasRetelling ? "已完成" : "待写"}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      {mastery.nextAction === "review" && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenReviewForDoc ? onOpenReviewForDoc(activeDoc.id) : onNavigateTab("review")
+                          }
+                          className="apple-btn-primary !py-1.5 !px-3.5 !text-[12px]"
+                        >
+                          花 2 分钟复习本篇新词 ({mastery.unreviewedWords})
+                        </button>
+                      )}
+                      {mastery.nextAction === "retell" && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenNotesForDoc ? onOpenNotesForDoc(activeDoc.id) : onNavigateTab("notes")
+                          }
+                          className="apple-btn-primary !py-1.5 !px-3.5 !text-[12px]"
+                        >
+                          去写 3 句核心复述
+                        </button>
+                      )}
+                      {mastery.nextAction !== "review" && mastery.totalWords > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenReviewForDoc ? onOpenReviewForDoc(activeDoc.id) : onNavigateTab("review")
+                          }
+                          className={`text-[12px] px-2.5 py-1 rounded-full border ${ts.border} ${ts.muted} hover:bg-current/[0.07] transition-colors`}
+                        >
+                          复习本篇生词 ({mastery.totalWords})
+                        </button>
+                      )}
+                      {mastery.nextAction !== "retell" && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenNotesForDoc ? onOpenNotesForDoc(activeDoc.id) : onNavigateTab("notes")
+                          }
+                          className={`text-[12px] px-2.5 py-1 rounded-full border ${ts.border} ${ts.muted} hover:bg-current/[0.07] transition-colors`}
+                        >
+                          打开康奈尔笔记
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {readerMode === "original" && relatedDocs.length > 0 && (
                 <div className="pt-6 text-left max-w-2xl mx-auto space-y-3">
@@ -6202,7 +6635,11 @@ export function ReaderView({
                 { keys: "L", desc: "开始 / 暂停连续听读" },
                 { keys: "F", desc: "开启 / 关闭专注逐段模式" },
                 { keys: "M", desc: "显示 / 隐藏生词与划线标注" },
-                { keys: "T", desc: "切换原文 / 双语精读讲解" },
+                { keys: "T", desc: "切换原文 / 双语精读讲解（保持阅读位置）" },
+                { keys: "N", desc: "讲解模式直跳下一高密难段" },
+                { keys: "H", desc: "讲解模式开启 / 关闭防剧透（悬停看中文）" },
+                { keys: "C", desc: "讲解模式开启 / 关闭文内挖空重读" },
+                { keys: "X", desc: "查词时一键将当前词标为「已熟」消音" },
                 { keys: "B", desc: "收藏 / 取消收藏本文" },
                 { keys: "S", desc: "展开 / 收起右侧 AI 伴读栏" },
                 { keys: "⌘K", desc: "全局搜索文章、生词与金句" },

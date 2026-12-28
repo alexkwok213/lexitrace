@@ -2207,7 +2207,14 @@ export default function HomePage() {
         )}
 
         {hydratedOnce && pulling && (
-          <div role="status" className="text-xs text-center py-1 text-[#6e6e73]">正在同步云端文库…</div>
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-4 right-4 z-40 pointer-events-none inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/90 backdrop-blur-md border border-black/[0.08] shadow-sm text-[11.5px] text-[#6e6e73]"
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-[#0071E3] animate-pulse" />
+            <span>正在同步云端文库…</span>
+          </div>
         )}
         {syncStatus === "error" && (
           <div className="mx-4 mt-2 px-3.5 py-2 rounded-xl bg-white border border-black/[0.08] text-[12px] text-[#3a3a3e] flex items-center justify-between gap-3 shadow-xs z-10 shrink-0">
@@ -2503,6 +2510,8 @@ export default function HomePage() {
             <CornellNotesView
               documents={state.documents}
               cornellNotes={state.cornellNotes}
+              vocabCards={state.vocabCards}
+              highlights={state.highlights}
               settings={state.settings}
               initialDocId={notesDocId || activeDocId}
               onSaveCornell={handleSaveCornell}

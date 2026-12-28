@@ -635,6 +635,51 @@ input[type="range"] {
   background-color: rgba(167, 139, 250, 0.18);
 }
 
+/* Spoiler-free blur mode: keep English reading flow first, reveal Chinese on hover/focus */
+.blur-spoiler,
+[data-blur-chinese="true"] .guide-inline-gloss {
+  filter: blur(4px);
+  opacity: 0.62;
+  transition: filter 140ms ease, opacity 140ms ease;
+  cursor: pointer;
+}
+.blur-spoiler:hover,
+.blur-spoiler:focus-visible,
+[data-blur-chinese="true"] .guide-inline-gloss:hover {
+  filter: none;
+  opacity: 1;
+}
+
+/* In-article Active-Recall Cloze Re-read mode */
+.cloze-mask-word {
+  display: inline;
+  padding: 0 4px;
+  border-radius: 5px;
+  border-bottom: 1.5px dashed rgba(0, 113, 227, 0.55);
+  background-color: rgba(0, 113, 227, 0.08);
+  color: #0071e3;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.88em;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 120ms ease;
+}
+.cloze-mask-word:hover {
+  background-color: rgba(0, 113, 227, 0.16);
+}
+[data-dark="true"] .cloze-mask-word {
+  border-bottom-color: rgba(100, 210, 255, 0.6);
+  background-color: rgba(100, 210, 255, 0.14);
+  color: #64d2ff;
+}
+.cloze-revealed-word {
+  border-bottom: 1.5px solid rgba(16, 185, 129, 0.55);
+  background-color: rgba(16, 185, 129, 0.1);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
 .no-scrollbar {
   scrollbar-width: none;
   -ms-overflow-style: none;

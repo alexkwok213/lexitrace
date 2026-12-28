@@ -6,7 +6,7 @@ import {
   type PhraseLookupMatch,
 } from "@/lib/guide-annotations";
 import { canReadHkoup, lookupHkoupPhraseBrief } from "@/lib/hkoup";
-import { loadBuiltinECDICT, type ECDICTBundle } from "@/lib/local-dictionary";
+import { generateLookupCandidates, loadBuiltinECDICT, type ECDICTBundle } from "@/lib/local-dictionary";
 import { isNonTextParagraph } from "@/lib/media-blocks";
 import { checkRateLimit, clientIpFromRequest } from "@/lib/rate-limit";
 import { hasJsonContentType, isSameOriginRequest } from "@/lib/security";
@@ -79,12 +79,37 @@ function scanAdvancedWordsInParagraph(
     }
 
     const lower = rawWord.toLowerCase();
-    const lemma = bundle.forms[lower] || lower;
+    // Resolve base lemma via ECDICT forms table + morphological candidates (e.g. completed -> complete, operating -> operate, jobs -> job)
+    const baseCandidates = [bundle.forms[lower], ...generateLookupCandidates(lower), lower]
+      .filter((c): c is string => Boolean(c && c.trim().length >= 2))
+      .map((c) => c.toLowerCase());
+    const uniqueBases = Array.from(new Set(baseCandidates));
+
+    // If ANY resolved base lemma is within the user's known level, do not flag this inflected form as an advanced word.
+    let resolvedLemma = bundle.forms[lower] || lower;
+    let resolvedEntry = bundle.entries[resolvedLemma] || bundle.entries[lower];
+    let isKnownAtBase = false;
+    for (const cand of uniqueBases) {
+      const candEntry = bundle.entries[cand];
+      if (!candEntry) continue;
+      const candCollins = Number(candEntry[3]) || 0;
+      const candOxford = candEntry[4] === 1;
+      const candTags = candEntry[5] ? candEntry[5].split(/\s+/).filter(Boolean) : [];
+      if (!isWordAboveVocabLevel(candTags, candCollins, candOxford, level)) {
+        isKnownAtBase = true;
+        break;
+      }
+      if (!resolvedEntry || (cand !== lower && cand.length < resolvedLemma.length)) {
+        resolvedLemma = cand;
+        resolvedEntry = candEntry;
+      }
+    }
+    if (isKnownAtBase || !resolvedEntry) continue;
+
+    const lemma = resolvedLemma;
     if (seenLemmas.has(lemma)) continue;
 
-    const entry = bundle.entries[lemma] || bundle.entries[lower];
-    if (!entry) continue;
-
+    const entry = resolvedEntry;
     const phonetic = entry[0] || undefined;
     const rawTrans = entry[1] || "";
     const collinsStars = Number(entry[3]) || 0;

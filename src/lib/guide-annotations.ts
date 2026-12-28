@@ -814,14 +814,16 @@ export function isWordAboveVocabLevel(
   if (level === "off") return false;
   const tagSet = new Set(tags.map((t) => t.toLowerCase()));
   const isBasic = tagSet.has("zk") || tagSet.has("gk");
+  const isHighFreq = collinsStars >= 4;
   switch (level) {
     case "cet4":
-      return !isBasic && !tagSet.has("cet4") && !oxford3000;
+      return !isBasic && !isHighFreq && !tagSet.has("cet4") && !oxford3000;
     case "cet6":
-      return !isBasic && !tagSet.has("cet4") && !tagSet.has("cet6") && !oxford3000;
+      return !isBasic && !isHighFreq && !tagSet.has("cet4") && !tagSet.has("cet6") && !oxford3000;
     case "ielts":
       return (
         !isBasic &&
+        !isHighFreq &&
         !tagSet.has("cet4") &&
         !tagSet.has("cet6") &&
         !tagSet.has("ky") &&

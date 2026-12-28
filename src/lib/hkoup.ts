@@ -382,8 +382,17 @@ export function lookupHkoup(
     }
     if (definition.trim().startsWith("@@@LINK=")) continue;
     const books = sections(definition);
+    const isMultiWordKey = /[\s-]/.test(keyText.trim());
+    const orderedBookEntries = !edition && isMultiWordKey
+      ? [...books.entries()].sort(([a], [b]) => {
+          const priority = ["OPVD", "OID", "OALD10", "OALD9", "OALD8", "OAD", "OCD", "OBED"];
+          const ia = priority.findIndex((p) => a.startsWith(p));
+          const ib = priority.findIndex((p) => b.startsWith(p));
+          return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+        })
+      : [...books.entries()];
     let foundAnySense = false;
-    for (const [name, html] of books) {
+    for (const [name, html] of orderedBookEntries) {
       if (edition && name !== edition) continue;
       const { audio, images, senses, entryHeads, brPhonetic, amPhonetic, posSummary } = parseEdition(html, name, keyText);
       // A newer edition can omit a plate that is present in a companion volume.
@@ -409,7 +418,8 @@ export function lookupHkoup(
 
       // Pure inflection shell (e.g. "coding" -> only embeds "code", "start-ups" -> only embeds "start-up"):
       // if the real base headword has MORE Oxford books, jump directly to it so users get all volumes (OCD/OBED/OLT/OPVD).
-      if (!edition && entryHeads.length > 0) {
+      // NEVER redirect multi-word phrases (e.g. "up front" -> "front") away from their exact phrase/idiom entry.
+      if (!edition && !isMultiWordKey && entryHeads.length > 0) {
         const hasOwnHead = entryHeads.some(
           (h) => h.toLowerCase().replace(/[\s-]/g, "") === normMatched
         );
