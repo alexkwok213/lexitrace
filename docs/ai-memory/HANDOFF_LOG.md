@@ -3,15 +3,38 @@
 > 每次新会话开工先读顶部「当前状态」与「待推进事项」；每次发版或阶段收尾后更新顶部状态（只保留最近 ~10 条里程碑，防止噪音膨胀）。
 
 ## 当前生产基线
-- **线上版本**：`v1.16.0`（Phase 55–85 语境词库扩容、单张 Obsidian 词卡复制、复习页稍后再看 `S`、导出语境消歧全覆盖、`.apple-alert-error`、5 大列表一键清空搜索、全站无障碍与零残留杂色收官，阿里云 ECS 主站与 Vercel 海外站同步发布）
-- **本地最新验证基线**：277 tests（275 pass / 0 fail / 2 skipped），`tsc --noEmit` 0 错误，`LEXITRACE_STANDALONE=1 npm run build` 通过，`/app` 首屏 `271 kB`（First Load JS `392 kB`，0 新增依赖）。
+- **线上版本**：`v1.17.0`（Phase 86–105 牛津版本级 LRU 缓存、`0.7×` 慢速跟读、顽固词专项复习、长难句筛选、今日精读脉搏、概念卡/查词记录导出及全站无障碍收口，阿里云 ECS 主站与 Vercel 海外站同步发布）
+- **本地最新验证基线**：290 tests（288 pass / 0 fail / 2 skipped），`tsc --noEmit` 0 错误，`LEXITRACE_STANDALONE=1 npm run build` 通过，`/app` 首屏 `280 kB`（First Load JS `401 kB`，0 新增依赖）。
 
 ## 待推进事项
-- 暂无阻塞项，双站运行在 `v1.16.0`。
+- 暂无阻塞项，双站运行在 `v1.17.0`。
 
 ---
 
 ## 最近里程碑交接记录（Codex & Gemini）
+- **2026-12-28 | `v1.17.0`（Phase 86–105，双站已上线）| Gemini**：统一发布 Phase 86–105（牛津版本级 LRU 缓存、`0.7×` 慢速跟读与查词频次徽章、跟读循环持久化与无缝变速、顽固词专项复习/筛选、长难句筛选与今日精读脉搏、80+ 语境词库扩容与全站无障碍收口）。
+- **2026-12-28 | Phase 96–105（并入 v1.17.0）| Gemini**：覆盖精读节奏与脉搏引擎、查词浮窗与牛津词典深度增强、语境释义扩容、跟读朗读闭环、长难句精讲互动、顽固词专项复习/词本筛选、长难句筛选排序与今日精读脉搏（14 个源码文件 + 1 个回归测试文件，0 新增依赖）：
+  - **Phase 96（`learner-flow.ts`、`reader-stats.ts`）**：升级 `isExpressionUsedInText` 支持 `y -> ies/ied/ying` 与辅音双写词形匹配；新增 `countHardParagraphBreakdown`、`computeReadingRhythmSnapshot`、`computeVocabRetentionHint`、`computeDailyStudyPulse`（含 `readingProgress` 空值防御）与 `estimateRemainingMinutes`。
+  - **Phase 97（`ReaderPopover.tsx`、`ReaderView.tsx`）**：新增一键复制词条与释义、`0.7×` 慢速跟读发音、历史累计查词频次静默徽章（`已查 N 次`，从 `ReaderView` 透传）、`onUpdateVocabMeaning` 联动牛津义项直设、`Escape` 仅收起批注框不关闭查词浮窗，以及 `[词典 | 语境 | 讲解]` `role="tablist"`/`role="tab"`/`aria-selected` 无障碍补全。
+  - **Phase 98（`dict-client-cache.ts`、`OxfordEntryPanel.tsx`）**：新增牛津词典版本级 LRU 缓存与并发去重（`fetchOxfordEditionCached` / `peekOxfordEditionCache` / `primeOxfordEditionCache` / `getDictionaryCacheStats`）；`OxfordEntryPanel` 接入缓存切换、新增例句 `0.7×` 慢速跟读、例句一键复制、义项总数指示（`N 条义项`）与 `ArrowLeft`/`ArrowRight` 键盘切书。
+  - **Phase 99（`contextual-gloss.ts`）**：扩展科技/商科/学术领域识别信号并新增 35 条高频专业语境释义（`attention`、`kv cache`、`lora`、`rlhf`、`guidance`、`capex`、`ebitda`、`corroborate`、`caveat`、`parsimonious` 等）；升级 `cleanShortChineseGloss` 清除编号与全角空格；新增 `resolveContextualGlossWithMeta`。
+  - **Phase 100（`ReaderSpeech.tsx`）**：持久化「单段循环跟读」偏好（`lexitrace.readerVoiceLoop`）、播放中实时变速（从当前断点无缝续播）、新增「重播当前段」与实时段落指示（`P.N`），并在朗读设置弹窗内新增 `0.7×–1.5×` 快捷语速预设胶囊。
+  - **Phase 101（`GuideAnnotationBlock.tsx`）**：词组芯片新增一键朗读、熟词僻义词头可点击直开词典详情、句式拆解卡新增原句+主干一键复制、微测选项补齐 `role="radiogroup"`/`role="radio"`、「只看主干」与「意群 /」补齐 `aria-pressed`、仿写输入框支持 `Escape` 收起保留草稿并实时显示英文词数（`已写 N 词`）。
+  - **Phase 102（`srs.ts`、`ReviewView.tsx`）**：新增 `isLeechVocabCard`、`computeLeechCards` 与 `computeReviewSessionForecast`；复习页新增「顽固词专项 (N)」一键开练、剩余词卡随机打乱（`Shuffle`）、翻面后行内直接编辑/保存记忆备注（`⌘/Ctrl+Enter` / `Esc`）、原句 `0.7×` 慢速朗读、复习完成摘要用时与均速统计（秒/张）及 `role="progressbar"` 无障碍属性。
+  - **Phase 103（`VocabView.tsx`）**：新增「顽固词 N」筛选胶囊与「复习到期优先 (`due`)」排序；词头新增 `0.7×` 慢速发音胶囊并向 `OxfordEntryPanel` 透传 `onSpeakSlowText`；搜索框支持 `Escape` 清空、个人释义/记忆备注编辑器支持 `⌘/Ctrl+Enter` 保存与 `Escape` 取消，补全筛选按钮 `type="button"` 与 `aria-pressed`。
+  - **Phase 104（`SentencesView.tsx`、`HomeDashboardView.tsx`）**：句子库新增每句英文词数徽章（`N 词`）、「长难句 ≥20 词」筛选胶囊、排序切换（最新收藏 / 最长优先 / 按文章顺序）、搜索 `Escape` 清空与批注框 `⌘/Ctrl+Enter` / `Esc` 快捷键；首页看板接入 `computeDailyStudyPulse` 呈现静谧「今日精读脉搏」条（今日查词/摘录/精读/待复习 + 顽固词直达复习），并为经验条与考试词表进度条补齐 `role="progressbar"`。
+  - **Phase 105（`tests/phase96-105-reading-lookup-learning.test.ts`）**：新增 7 组回归与单色无杂色守卫测试；验收：290 tests（288 pass / 0 fail / 2 skipped）、`tsc --noEmit` 0 错误、`LEXITRACE_STANDALONE=1 npm run build` 通过（`/app` `280 kB / 401 kB`）。
+- **2026-12-28 | Phase 86–95（10 轮高密度迭代 · 55+ 项实质修复与升级，本地未提交）| Gemini**：覆盖语境词库扩容、概念卡/查词历史 Obsidian 导出、全站 15 个核心 UI 组件的键盘无障碍、`type="button"` 安全防误触、`tabular-nums` 等宽数字与单色红线守卫（18 个源码文件 + 1 个回归测试文件，0 新增依赖）：
+  - **Phase 86（`contextual-gloss.ts`、`guide-annotations.ts`）**：新增 48 条高频语境释义（18 条 AI/系统工程、10 条商科金融、10 条学术科研、10 条刊物习语）；升级 `cleanShortChineseGloss` 清除句中残留 `[...]`/`【...】`/`〈...〉` 标签；扩展 `isFalsePositivePhraseInContext` 拦截 `see it`/`call it`/`work it`/`play it` 使役误判；`BUILTIN_PHRASES` 新增 10 条高频学术/刊物短语。
+  - **Phase 87（`knowledge-export.ts`、`ConceptsNotesView.tsx`）**：新增 `exportSingleConceptCardMarkdown` 与 `exportLookupHistoryMarkdown`；升级 `exportWeeklyDigestMarkdown` 与 `exportSentencesToMarkdown` 接入语境消歧与 `domain/*` 标签；概念卡片新增「复制概念卡」、表单补齐 `Escape` 取消与 `⌘/Ctrl+Enter` 保存、筛选匹配数补 `tabular-nums` 并统一按钮 `type="button"` / `aria-label` / 焦点环与按压反馈。
+  - **Phase 88（`StudyHistoryView.tsx`）**：新增「导出记录」Markdown 下载、查词卡片一键复制词条、筛选条数 `X / Y 条` 与 `Escape` 清空搜索；阅读时长/频次/打开次数/标签计数全部补齐 `tabular-nums` 与 10 处 `type="button"`。
+  - **Phase 89（`LibraryList.tsx`、`WebImport.tsx`）**：列表行补齐 `tabIndex={0}`、`Enter`/`Space` 键盘打开与内嵌焦点环，全量按钮补 `type="button"`、`aria-label` 与 `tabular-nums`；网页导入 URL 框补 `autoComplete="url"`、`spellCheck={false}`、`×` 清空与 `Escape` 清空，明确区分 `type="submit"` 与 `type="button"`。
+  - **Phase 90（`GlobalSearchModal.tsx`）**：`Escape` 优先清空非空搜索词再关闭弹窗；补齐 ARIA Combobox/Listbox（`aria-controls`/`aria-activedescendant`/`role="listbox"`）、`找到 N 条匹配结果` 与库统计 `tabular-nums` 及按压/焦点环。
+  - **Phase 91（`AICompanionSidebar.tsx`）**：全量非提交按钮补 `type="button"`；为输入框及复制/重生成/朗读/发送/停止/技能菜单/宽屏按钮补 `aria-label`；耗时与思考计时补 `tabular-nums`，引导问题与技能卡补按压反馈与焦点环。
+  - **Phase 92（`ConfirmDialog.tsx`、`CloudSyncModal.tsx`、`AccountView.tsx`）**：`ConfirmDialog` 补 `aria-labelledby`/`aria-describedby`；`CloudSyncModal` 与 `AccountView` 补 `spellCheck={false}`、`type="button"` 与行内改名/改密 `Escape` 取消。
+  - **Phase 93（`ReaderSpeech.tsx`、`ReaderChanges.tsx`、`PdfOriginal.tsx`、`WhatsNewView.tsx`）**：朗读按钮补焦点环与按压反馈、弹窗补 `aria-label`；修订编辑框补 `⌘/Ctrl+Enter` 保存；原版 PDF 新增 `ArrowLeft`/`ArrowRight` 键盘翻页、`inputMode="numeric"` 与缩放重置 `aria-label`；更新日志导航补 `aria-current="page"` 与 `tabular-nums`。
+  - **Phase 94（`Sidebar.tsx`、`SettingsModal.tsx`）**：侧栏补 `aria-label="主导航"`、`aria-current="page"` 与 `type="button"`；设置页 3 栏补 `role="tablist"`/`role="tab"`/`aria-selected`，API/CLI 输入框补 `spellCheck={false}`/`autoComplete="off"`，各类计数补 `tabular-nums`。
+  - **Phase 95（`tests/phase86-95-fifty-upgrades.test.ts`）**：新增 6 组回归测试覆盖 Phase 86–94 全链路及 15 个改动组件零残留杂色守卫。验收：283 tests（281 pass / 0 fail / 2 skipped）、`tsc --noEmit` 0 错误、`LEXITRACE_STANDALONE=1 npm run build` 通过（`/app` `274 kB / 396 kB`）。
 - **2026-12-28 | `v1.16.0`（Phase 55–85，双站已上线）| Gemini**：统一发布 Phase 55–85（70+ 语境词库扩容、单张 Obsidian 词卡 `C`、复习页稍后再看 `S` 与 `Shift+R` 慢读、Anki/Obsidian/打印讲义全面消歧、5 大列表一键清空搜索、`.apple-alert-error`、全站 ARIA/键盘闭环与零残留杂色守卫）。
 - **2026-12-28 | Phase 85（并入 v1.16.0）| Gemini**：打通单张 Obsidian 词卡复制、导出语境释义消歧全覆盖、复习页「稍后再看」队尾推迟与键盘无障碍收口（5 个核心文件 + `tests/phase85-functional-upgrades.test.ts`，0 新增依赖）：① **`knowledge-export.ts`（3 项）**：新增 `exportSingleVocabCardMarkdown`（含 YAML frontmatter、`domain/*` 标签、语境消歧释义、记忆备注与原文双链）；Obsidian 文章导出「生词与地道表达」与可打印双语讲义「本篇生词表」全面接入 `resolveContextualGloss` + `detectArticleDomain`；打印讲义 `.meta` 与表格 `td` 升级 `overflow-wrap: anywhere` 防长链接/术语撑破版心。② **`VocabView.tsx`**：详情顶栏新增「复制 Obsidian 词卡 (.md)」按钮与 `C` 快捷键，一键复制到剪贴板。③ **`ReviewView.tsx`（2 项）**：新增 `handleDeferCard`（「稍后再看 (S)」按钮 + `S` 热键，不中断连对与 SRS 记录将当前词卡移至本轮队尾）；三模式底部快捷键提示同步补齐 `Shift+R 慢读` 与 `S 稍后再看`。④ **`SentencesView.tsx`**：`hide-zh` 遮译文模式补齐 `role="button"` / `tabIndex={0}` / `Enter`·`Space` 纯键盘揭示与揭示后「重新遮盖」按钮。⑤ **`HomeDashboardView.tsx`**：首页「最近在读」卡片补齐 `role="button"` / `tabIndex={0}` / `Enter`·`Space` 键盘打开、`active:scale-[0.99]` 按压反馈与焦点环。验收：277 tests（275 pass / 0 fail / 2 skipped）、`tsc --noEmit` 0 错误、`LEXITRACE_STANDALONE=1 npm run build` 通过（`/app` `271 kB / 392 kB`）。
 - **2026-12-28 | Phase 75–84（10 轮高密度迭代 · 50+ 项实质修复与升级，本地未提交）| Gemini**：全站残留杂色 100% 清零（单测强守卫）、语境消歧与词组引擎扩容、全站 5 大搜索列表一键清空、无障碍与键盘闭环、导出引擎贯通（19 个文件 + 1 个回归测试文件，0 新增依赖）：

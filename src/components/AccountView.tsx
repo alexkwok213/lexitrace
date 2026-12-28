@@ -76,6 +76,22 @@ export function AccountView({
   const [migrateNotice, setMigrateNotice] = useState<string | null>(null);
   const [migrateError, setMigrateError] = useState<string | null>(null);
 
+  // Escape closes inline username/password editors cleanly
+  useEffect(() => {
+    if (!editingUsername && !editingPassword) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setEditingUsername(false);
+        setEditingPassword(false);
+        setUsernameError(null);
+        setPasswordError(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [editingUsername, editingPassword]);
+
   // Debounced availability check when editing username
   useEffect(() => {
     if (!editingUsername) {
@@ -313,8 +329,9 @@ export function AccountView({
           <button
             type="button"
             onClick={() => setVisibleField(visible ? null : field)}
-            className="absolute right-2 top-1/2 -translate-y-1/2 apple-icon-btn !w-7 !h-7"
+            className="absolute right-2 top-1/2 -translate-y-1/2 apple-icon-btn !w-7 !h-7 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40"
             aria-label={visible ? `隐藏${label}` : `显示${label}`}
+            aria-pressed={visible}
           >
             {visible ? (
               <EyeOff className="w-3.5 h-3.5" />
@@ -359,6 +376,7 @@ export function AccountView({
                 </div>
                 <div className="flex flex-wrap items-center gap-2.5 pt-1">
                   <button
+                    type="button"
                     onClick={() => onOpenLogin("signin")}
                     className="apple-btn-primary flex-1 sm:flex-none sm:min-w-[120px]"
                     data-testid="account-login-btn"
@@ -366,6 +384,7 @@ export function AccountView({
                     登录
                   </button>
                   <button
+                    type="button"
                     onClick={() => onOpenLogin("signup")}
                     className="apple-btn flex-1 sm:flex-none sm:min-w-[120px]"
                   >
@@ -447,6 +466,7 @@ export function AccountView({
                         placeholder="新的用户名"
                         aria-label="新的用户名"
                         autoComplete="username"
+                        spellCheck={false}
                         maxLength={32}
                         className="apple-input"
                         autoFocus
@@ -670,13 +690,19 @@ export function AccountView({
               <div className="bg-white rounded-2xl border border-black/[0.06] divide-y divide-black/[0.06] overflow-hidden">
                 <div className="px-4 py-3.5 flex items-center justify-between gap-3">
                   <span className="text-[13.5px] text-[#1d1d1f]">同步状态</span>
-                  <span className="flex items-center gap-1.5 text-[12.5px] text-[#6e6e73]">
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    aria-busy={syncStatus === "saving"}
+                    className="flex items-center gap-1.5 text-[12.5px] text-[#6e6e73]"
+                  >
                     <span
+                      aria-hidden="true"
                       className={`w-2 h-2 rounded-full ${
                         syncStatus === "saved"
-                          ? "bg-[#34C759]"
+                          ? "bg-[#1d1d1f]"
                           : syncStatus === "saving"
-                          ? "bg-[#FF9F0A]"
+                          ? "bg-[#0071E3] animate-pulse"
                           : "bg-[#FF3B30]"
                       }`}
                     />
@@ -697,6 +723,7 @@ export function AccountView({
                       {formatLocalSummaryParts(localSummary).join("、")}。合并时会自动去重。
                     </p>
                     <button
+                      type="button"
                       onClick={handleMigrateLocal}
                       disabled={migrating}
                       className="apple-btn-primary w-full"
@@ -726,6 +753,7 @@ export function AccountView({
             {/* Sign out */}
             <div className="bg-white rounded-2xl border border-black/[0.06] overflow-hidden mb-8">
               <button
+                type="button"
                 onClick={handleSignOut}
                 disabled={signingOut}
                 className="w-full px-4 py-3.5 flex items-center justify-center gap-2 text-[13.5px] font-medium text-[#D70015] hover:bg-black/[0.02] active:scale-[0.99] transition-all disabled:opacity-50"

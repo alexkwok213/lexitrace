@@ -4,6 +4,7 @@ import type {
   DocumentItem,
   HighlightItem,
   KnowledgeState,
+  LookupHistoryItem,
   ParagraphGuideAnnotation,
   VocabCard,
 } from "./types";
@@ -406,6 +407,15 @@ export function exportSentencesToMarkdown(
     grouped.set(s.documentId, list);
   }
 
+  const domainTags = new Set<string>();
+  for (const docId of grouped.keys()) {
+    const doc = docMap.get(docId);
+    if (doc?.paragraphs?.length) {
+      const dom = detectArticleDomain(doc.paragraphs);
+      if (dom !== "general") domainTags.add(`domain/${dom}`);
+    }
+  }
+
   const lines: string[] = [
     "---",
     `title: "LexiTrace 金句与长难句库 (${exportedAt})"`,
@@ -415,6 +425,7 @@ export function exportSentencesToMarkdown(
     "tags:",
     "  - lexitrace",
     "  - english-sentences",
+    ...Array.from(domainTags).map((t) => `  - ${yamlEscape(t)}`),
     "---",
     "",
     `# LexiTrace 金句与长难句库（${exportedAt}）`,
@@ -552,11 +563,15 @@ export function exportWeeklyDigestMarkdown(opts: {
     lines.push("- 本周期暂无新增生词。");
   } else {
     for (const v of recentVocab) {
-      const def = (v.meaning || "").replace(/\s+/g, " ").trim();
+      const rawDef = (v.meaning || "").replace(/\s+/g, " ").trim();
       const sourceDocId =
         vocabDocMap.get(v.id) ??
         vocabDocMap.get(`lemma:${(v.lemma || v.word).trim().toLowerCase()}`);
       const sourceDoc = sourceDocId ? docMap.get(sourceDocId) : undefined;
+      const docDomain = sourceDoc?.paragraphs?.length ? detectArticleDomain(sourceDoc.paragraphs) : "general";
+      const def = rawDef
+        ? resolveContextualGloss(v.lemma || v.word, rawDef, docDomain) || rawDef
+        : "";
       const sourceLink = sourceDoc ? ` — [[${sourceDoc.title.replace(/[[\]]/g, "")}]]` : "";
       lines.push(`- **[[${v.word}]]**${v.phonetic ? ` /${v.phonetic}/` : ""}：${def || "（待补充释义）"}${sourceLink}`);
     }
@@ -791,6 +806,113 @@ export function exportConceptsToMarkdown(
       );
     }
     lines.push("");
+  }
+
+  return lines.join("\n").trimEnd() + "\n";
+}
+
+/**
+ * Exports a single concept card as a standalone Obsidian Markdown card
+ * with YAML frontmatter and wikilinks to source document and related words.
+ */
+export function exportSingleConceptCardMarkdown(
+  concept: ConceptCard,
+  doc?: DocumentItem,
+  exportedAt = new Date().toISOString().slice(0, 10)
+): string {
+  const safeDocTitle = doc ? doc.title.replace(/[[\]]/g, "") : "";
+  const docDomain = doc?.paragraphs?.length ? detectArticleDomain(doc.paragraphs) : "general";
+  const tags = ["lexitrace", "concept-card"];
+  if (docDomain !== "general") tags.push(`domain/${docDomain}`);
+  const lines: string[] = [
+    "---",
+    "type: concept-card",
+    `title: ${yamlEscape(concept.title)}`,
+  ];
+  if (concept.englishTerm?.trim()) {
+    lines.push(`english_term: ${yamlEscape(concept.englishTerm.trim())}`);
+  }
+  if (safeDocTitle) {
+    lines.push(`source: "[[${safeDocTitle}]]"`);
+  }
+  lines.push(
+    `created_at: ${(concept.createdAt || exportedAt).slice(0, 10)}`,
+    `exported_at: ${exportedAt}`,
+    "tags:",
+    ...tags.map((t) => `  - ${yamlEscape(t)}`),
+    "---",
+    "",
+    `# ${concept.title}${concept.englishTerm?.trim() ? `（${concept.englishTerm.trim()}）` : ""}`,
+    ""
+  );
+  if (concept.summary?.trim()) {
+    lines.push(`- **核心释义**：${concept.summary.trim()}`);
+  }
+  if (concept.example?.trim()) {
+    lines.push(`- **典型例证**：${concept.example.trim()}`);
+  }
+  if (safeDocTitle) {
+    lines.push(`- **出自文章**：[[${safeDocTitle}]]`);
+  }
+  if (concept.relatedWords?.length) {
+    lines.push(
+      `- **关联词汇**：${concept.relatedWords.map((w) => `[[${w.replace(/[[\]]/g, "")}]]`).join(" · ")}`
+    );
+  }
+  return lines.join("\n").trimEnd() + "\n";
+}
+
+/**
+ * Exports lookup history items into an Obsidian-friendly Markdown log
+ * with frequency counts and contextual gloss resolution.
+ */
+export function exportLookupHistoryMarkdown(
+  items: LookupHistoryItem[],
+  documents: DocumentItem[],
+  exportedAt = new Date().toISOString().slice(0, 10)
+): string {
+  const docMap = new Map<string, DocumentItem>(documents.map((d) => [d.id, d]));
+  const freqMap = new Map<string, number>();
+  for (const item of items) {
+    const key = (item.lemma || item.selectedText).trim().toLowerCase();
+    if (key) freqMap.set(key, (freqMap.get(key) || 0) + 1);
+  }
+
+  const lines: string[] = [
+    "---",
+    `title: "LexiTrace 查词记录 (${exportedAt})"`,
+    `exported_at: ${exportedAt}`,
+    `lookup_count: ${items.length}`,
+    "tags:",
+    "  - lexitrace",
+    "  - lookup-history",
+    "---",
+    "",
+    `# LexiTrace 查词记录（${exportedAt}）`,
+    "",
+    `> 共导出 **${items.length}** 条查词与查句记录。`,
+    "",
+  ];
+
+  for (const item of items) {
+    const doc = docMap.get(item.documentId);
+    const docDomain = doc?.paragraphs?.length ? detectArticleDomain(doc.paragraphs) : "general";
+    const key = (item.lemma || item.selectedText).trim().toLowerCase();
+    const freq = freqMap.get(key) || 1;
+    const rawMeaning = (item.translation || "").replace(/\r?\n+/g, "；").trim();
+    const resolved =
+      item.mode === "word" && rawMeaning
+        ? resolveContextualGloss(item.lemma || item.selectedText, rawMeaning, docDomain, item.contextSentence) || rawMeaning
+        : rawMeaning;
+    const phon = item.phonetic ? ` \`/${item.phonetic.replace(/^\/|\/$/g, "")}/\`` : "";
+    const freqTag = freq >= 2 ? `（查过 ${freq} 次）` : "";
+    lines.push(`- **[[${item.selectedText}]]**${phon}${freqTag}${resolved ? `：${resolved}` : ""}`);
+    if (item.contextSentence?.trim()) {
+      lines.push(`  - 原句：${item.contextSentence.trim()}`);
+    }
+    if (doc) {
+      lines.push(`  - 出处：[[${doc.title.replace(/[[\]]/g, "")}]]（第 ${item.paragraphIndex + 1} 段）`);
+    }
   }
 
   return lines.join("\n").trimEnd() + "\n";

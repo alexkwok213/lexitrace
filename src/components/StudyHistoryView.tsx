@@ -11,8 +11,11 @@ import {
   Sparkles,
   Plus,
   X,
+  Download,
+  Copy,
 } from "lucide-react";
 import { findFrequentUnsavedLookups } from "@/lib/knowledge-links";
+import { downloadTextFile, exportLookupHistoryMarkdown } from "@/lib/knowledge-export";
 import type {
   DocumentItem,
   HighlightItem,
@@ -82,6 +85,7 @@ export function StudyHistoryView({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "word" | "sentence" | "frequent">("all");
   const [toast, setToast] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const docMap = useMemo(() => new Map(documents.map((d) => [d.id, d])), [documents]);
   const vocabLemmas = useMemo(
@@ -175,13 +179,31 @@ export function StudyHistoryView({
             <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-[#1d1d1f]">记录</h1>
             <p className="text-[13px] text-[#6e6e73] mt-1">查词历史与阅读进度</p>
           </div>
-          <div className="apple-segmented">
-            <button data-active={subTab === "lookups"} onClick={() => setSubTab("lookups")}>
-              查词（{lookupHistory.length}）
-            </button>
-            <button data-active={subTab === "reading"} onClick={() => setSubTab("reading")}>
-              阅读（{readingList.length}）
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {subTab === "lookups" && filteredLookups.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  downloadTextFile(
+                    `lexitrace-lookups-${new Date().toISOString().slice(0, 10)}.md`,
+                    exportLookupHistoryMarkdown(filteredLookups, documents)
+                  );
+                  showToast(`已导出 ${filteredLookups.length} 条查词记录`);
+                }}
+                className="apple-btn"
+                title="导出当前查词记录为 Obsidian Markdown"
+              >
+                <Download className="w-3.5 h-3.5" /> 导出记录
+              </button>
+            )}
+            <div className="apple-segmented">
+              <button type="button" data-active={subTab === "lookups"} onClick={() => setSubTab("lookups")} className="tabular-nums">
+                查词（{lookupHistory.length}）
+              </button>
+              <button type="button" data-active={subTab === "reading"} onClick={() => setSubTab("reading")} className="tabular-nums">
+                阅读（{readingList.length}）
+              </button>
+            </div>
           </div>
         </div>
 
@@ -200,7 +222,7 @@ export function StudyHistoryView({
           </div>
           <div className="apple-surface p-4">
             <div className="text-[12px] text-[#86868b]">阅读时长</div>
-            <div className="text-[20px] font-semibold tracking-tight text-[#1d1d1f] mt-1.5">
+            <div className="text-[20px] font-semibold tracking-tight text-[#1d1d1f] mt-1.5 tabular-nums">
               {formatDuration(totalReadingSeconds)}
             </div>
           </div>
@@ -262,23 +284,52 @@ export function StudyHistoryView({
               </div>
             )}
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="relative flex-1 min-w-[200px] max-w-md">
-                <Search className="w-3.5 h-3.5 text-[#86868b] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="搜索查过的词、释义或原句…"
-                  className="apple-input !pl-9 !pr-8 !py-1.5 !rounded-full !bg-white"
-                />
-                {query && (
-                  <button
-                    type="button"
-                    onClick={() => setQuery("")}
-                    aria-label="清空搜索"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full flex items-center justify-center text-[#86868b] hover:text-[#1d1d1f] hover:bg-black/[0.06] transition-colors"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
+              <div className="flex items-center gap-2.5 flex-1 min-w-[200px] max-w-lg">
+                <div className="relative flex-1 max-w-md">
+                  <Search className="w-3.5 h-3.5 text-[#86868b] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape" && query) {
+                        e.preventDefault();
+                        setQuery("");
+                      }
+                    }}
+                    placeholder="搜索查过的词、释义或原句…"
+                    aria-label="搜索查词记录"
+                    className="apple-input !pl-9 !pr-8 !py-1.5 !rounded-full !bg-white"
+                  />
+                  {query && (
+                    <button
+                      type="button"
+                      onClick={() => setQuery("")}
+                      aria-label="清空搜索"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full flex items-center justify-center text-[#86868b] hover:text-[#1d1d1f] hover:bg-black/[0.06] transition-colors"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+                {(query.trim() || filter !== "all") && (
+                  <span role="status" aria-live="polite" className="inline-flex items-center gap-2 text-[11.5px] text-[#86868b] tabular-nums shrink-0">
+                    <span
+                      aria-hidden="true"
+                      className="inline-block w-10 h-1 rounded-full bg-black/[0.08] overflow-hidden align-middle"
+                    >
+                      <span
+                        className="block h-full w-full bg-[#1d1d1f]/60 origin-left transition-transform duration-200"
+                        style={{
+                          transform: `scaleX(${
+                            lookupHistory.length > 0
+                              ? Math.max(0.04, Math.min(1, filteredLookups.length / lookupHistory.length))
+                              : 0
+                          })`,
+                        }}
+                      />
+                    </span>
+                    {filteredLookups.length} / {lookupHistory.length} 条
+                  </span>
                 )}
               </div>
               <div className="apple-segmented">
@@ -292,6 +343,7 @@ export function StudyHistoryView({
                 ).map(([k, label]) => (
                   <button
                     key={k}
+                    type="button"
                     data-active={filter === k}
                     onClick={() => setFilter(k)}
                   >
@@ -327,6 +379,7 @@ export function StudyHistoryView({
                           <span className="text-[12px] text-[#86868b]">{item.phonetic}</span>
                         )}
                         <button
+                          type="button"
                           onClick={() => speak(item.selectedText)}
                           className="apple-icon-btn !w-7 !h-7"
                           title="朗读"
@@ -334,7 +387,26 @@ export function StudyHistoryView({
                         >
                           <Volume2 className="w-3.5 h-3.5" />
                         </button>
-                        <span className="text-[11px] text-[#98989f]">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(item.selectedText);
+                              setCopiedId(item.id);
+                              setTimeout(() => setCopiedId((prev) => (prev === item.id ? null : prev)), 1400);
+                            } catch {}
+                          }}
+                          className="apple-icon-btn !w-7 !h-7"
+                          title="复制词条"
+                          aria-label="复制词条"
+                        >
+                          {copiedId === item.id ? (
+                            <Check className="w-3.5 h-3.5 text-[#0071E3]" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                        <span className="text-[11px] text-[#98989f] tabular-nums">
                           {item.mode === "sentence"
                             ? "句子"
                             : item.source === "dict"
@@ -351,6 +423,7 @@ export function StudyHistoryView({
                         {item.mode === "word" ? (
                           alreadyInVocab ? (
                             <button
+                              type="button"
                               onClick={() => onOpenVocab?.(item.lemma || item.selectedText)}
                               className="apple-pill-tag !py-1 hover:bg-[#0071E3]/10 hover:text-[#0071E3] transition-colors"
                               title={onOpenVocab ? "已在单词本，点击直达词卡" : "已在单词本"}
@@ -359,6 +432,7 @@ export function StudyHistoryView({
                             </button>
                           ) : (
                             <button
+                              type="button"
                               onClick={() => {
                                 onPromoteWord(item);
                                 showToast("已加入单词本");
@@ -374,6 +448,7 @@ export function StudyHistoryView({
                           </span>
                         ) : (
                           <button
+                            type="button"
                             onClick={() => {
                               onPromoteSentence(item);
                               showToast("已收藏句子");
@@ -385,6 +460,7 @@ export function StudyHistoryView({
                         )}
                         {doc && (
                           <button
+                            type="button"
                             onClick={() =>
                               onJumpToSource(
                                 item.documentId,
@@ -399,6 +475,7 @@ export function StudyHistoryView({
                           </button>
                         )}
                         <button
+                          type="button"
                           onClick={() => onDeleteLookup(item.id)}
                           className="apple-icon-btn !w-7 !h-7 hover:!text-[#D70015] active:scale-[0.95]"
                           title="删除记录"
@@ -458,7 +535,7 @@ export function StudyHistoryView({
                   className="apple-surface p-5 flex flex-wrap items-center justify-between gap-4"
                 >
                   <div className="flex-1 min-w-[220px] space-y-2.5">
-                    <div className="flex flex-wrap items-center gap-x-2.5 text-[11.5px] text-[#86868b]">
+                    <div className="flex flex-wrap items-center gap-x-2.5 text-[11.5px] text-[#86868b] tabular-nums">
                       <span>最近 {formatTime(prog.lastReadAt)}</span>
                       <span>·</span>
                       <span>{formatDuration(prog.totalReadingSeconds)}</span>
@@ -480,6 +557,7 @@ export function StudyHistoryView({
                   </div>
 
                   <button
+                    type="button"
                     onClick={() =>
                       onJumpToSource(
                         doc.id,

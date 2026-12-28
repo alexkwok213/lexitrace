@@ -814,3 +814,62 @@ export function computeArticleReadability(
     zoneLabel,
   };
 }
+
+export interface DailyStudyPulse {
+  todayLookups: number;
+  todayHighlights: number;
+  todayReadDocs: number;
+  dueReviews: number;
+  leechCount: number;
+}
+
+/**
+ * Computes today's lightweight learning pulse for dashboard & reader nudges.
+ */
+export function computeDailyStudyPulse(state: KnowledgeState, now = new Date()): DailyStudyPulse {
+  const todayKey = toLocalDateKey(now) || "";
+  let todayLookups = 0;
+  let todayHighlights = 0;
+  let todayReadDocs = 0;
+  let dueReviews = 0;
+  let leechCount = 0;
+
+  for (const l of state.lookupHistory) {
+    if (toLocalDateKey(l.createdAt) === todayKey) todayLookups += 1;
+  }
+  for (const h of state.highlights) {
+    if (toLocalDateKey(h.createdAt) === todayKey) todayHighlights += 1;
+  }
+  for (const doc of state.documents) {
+    const prog = state.readingProgress?.[doc.id];
+    const readAt = prog?.lastReadAt || doc.updatedAt;
+    if (readAt && toLocalDateKey(readAt) === todayKey) {
+      todayReadDocs += 1;
+    }
+  }
+  for (const card of state.vocabCards) {
+    if (isDueForReview(card.nextReviewAt)) dueReviews += 1;
+    if (card.status !== "mastered" && (card.reviewCount || 0) >= 3 && (card.srsStage || 0) <= 1) {
+      leechCount += 1;
+    }
+  }
+
+  return {
+    todayLookups,
+    todayHighlights,
+    todayReadDocs,
+    dueReviews,
+    leechCount,
+  };
+}
+
+export function estimateRemainingMinutes(
+  wordCount: number,
+  progressPercent: number,
+  wpm = 160
+): number {
+  const clampedPct = Math.max(0, Math.min(100, progressPercent));
+  if (wordCount <= 0 || clampedPct >= 99) return 0;
+  const remainingWords = Math.round(wordCount * ((100 - clampedPct) / 100));
+  return Math.max(1, Math.round(remainingWords / Math.max(60, wpm)));
+}

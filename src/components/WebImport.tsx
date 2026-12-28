@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { FileCode2, Globe, Loader2 } from "lucide-react";
+import { FileCode2, Globe, Loader2, X } from "lucide-react";
 import { cleanTags, INDUSTRY_CATEGORIES, inferAutoTags, inferDocumentCategory } from "@/lib/doc-meta";
 import type { WebArticle } from "@/lib/html-import";
 import { parseImageParagraph, sanitizeImageCaption } from "@/lib/media-blocks";
@@ -109,15 +109,27 @@ export function WebImport({ mode, initialFile, onResetFile, onSave }: Props) {
         <label htmlFor="article-url" className="font-medium">网页链接</label>
         <div className="flex items-center gap-2 mt-2">
           <div className="relative flex-1 min-w-0">
-            <Globe className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-[#86868b]" />
-            <input id="article-url" autoFocus value={url} disabled={busy} inputMode="url" autoComplete="off"
+            <Globe className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-[#86868b] pointer-events-none" />
+            <input id="article-url" autoFocus value={url} disabled={busy} inputMode="url" autoComplete="url" spellCheck={false}
               onChange={e => { setUrl(e.target.value); setArticle(undefined); setError(""); }}
-              placeholder="https://example.com/article" className="apple-input !pl-9" />
+              onKeyDown={e => { if (e.key === "Escape" && url) { e.preventDefault(); setUrl(""); setArticle(undefined); setError(""); } }}
+              placeholder="https://example.com/article" className="apple-input !pl-9 !pr-8" />
+            {url && !busy && (
+              <button type="button" onClick={() => { setUrl(""); setArticle(undefined); setError(""); }} aria-label="清空链接"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full flex items-center justify-center text-[#86868b] hover:text-[#1d1d1f] hover:bg-black/[0.06] transition-colors">
+                <X className="w-3 h-3" />
+              </button>
+            )}
           </div>
-          <button disabled={busy || !url.trim()} className="apple-btn-primary">
-            {busy && <Loader2 className="size-4 animate-spin" />}提取正文
+          <button type="submit" aria-busy={busy} disabled={busy || !url.trim()} className="apple-btn-primary">
+            {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}提取正文
           </button>
         </div>
+        {!article && url.trim() && !/^https?:\/\//i.test(url.trim()) && (
+          <p className="text-[11.5px] text-[#86868b] mt-1.5" aria-live="polite">
+            将自动补全协议：<span className="font-mono text-[#1d1d1f]">https://{url.trim()}</span>
+          </p>
+        )}
         {!article && <p className="text-xs text-[#6e6e73] mt-2">仅导入公开文章，部分网址会发送到海外节点提取。请勿粘贴含私人凭证的链接。</p>}
       </form>
     ) : (
@@ -161,8 +173,8 @@ export function WebImport({ mode, initialFile, onResetFile, onSave }: Props) {
       </div>
       <div>
         <div className="flex justify-between mb-2 items-center">
-          <span>正文预览 · {article.paragraphs.length} 段{via && ` · ${via}`}</span>
-          <button className="text-xs text-[#0071e3]" onClick={() => setPlain(plain === null ? article.paragraphs.map(p => {
+          <span className="tabular-nums">正文预览 · {article.paragraphs.length} 段{via && ` · ${via}`}</span>
+          <button type="button" className="text-xs text-[#0071e3] hover:underline" onClick={() => setPlain(plain === null ? article.paragraphs.map(p => {
             const image = parseImageParagraph(p);
             return image ? sanitizeImageCaption(image.alt, image.url) : p.replace(/^\[(代码块|表格)\]\n/, "");
           }).join("\n\n") : null)}>{plain === null ? "转为纯文本编辑" : "恢复原格式"}</button>
@@ -174,14 +186,14 @@ export function WebImport({ mode, initialFile, onResetFile, onSave }: Props) {
             const caption = image ? sanitizeImageCaption(image.alt, image.url) : "";
             return <p key={idx} className={heading ? "font-semibold" : "whitespace-pre-wrap"}>{image ? "插图 · " + (caption || "图片") : p.replace(/^#{1,2} /, "")}</p>;
           })}
-          {article.paragraphs.length > 60 && <p className="text-[#6e6e73]">仅预览前 60 段，保存后可阅读全文。</p>}
+          {article.paragraphs.length > 60 && <p className="text-[#6e6e73] tabular-nums">仅预览前 60 段，保存后可阅读全文。</p>}
         </div> : <>
           <textarea aria-label="纯文本正文" className="apple-input" rows={6} value={plain} onChange={e => setPlain(e.target.value)} />
           <p className="text-xs text-[#6e6e73]">纯文本模式会移除插图及富文本格式。</p>
         </>}
       </div>
       <div className="flex justify-end">
-        <button onClick={save} disabled={!article.title.trim() || (plain !== null && !plain.trim())} className="apple-btn-primary">保存并阅读</button>
+        <button type="button" onClick={save} disabled={!article.title.trim() || (plain !== null && !plain.trim())} className="apple-btn-primary">保存并阅读</button>
       </div>
     </>}
   </div>;

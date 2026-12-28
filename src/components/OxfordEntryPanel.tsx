@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Loader2, Square, Volume2 } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Copy, Loader2, Square, Volume2 } from "lucide-react";
 import type { OxfordEntry } from "@/lib/hkoup";
+import { fetchOxfordEditionCached } from "@/lib/dict-client-cache";
 import {
   OXFORD_EDITION_LABELS,
   getVisibleOxfordEditions,
@@ -21,6 +22,7 @@ export interface OxfordEntryPanelProps {
   onOpenImage?: (url: string, alt: string) => void;
   onPickSenseMeaning?: (meaning: string) => void;
   onSpeakText?: (text: string) => void;
+  onSpeakSlowText?: (text: string) => void;
 }
 
 export function OxfordEntryPanel({
@@ -33,11 +35,29 @@ export function OxfordEntryPanel({
   onOpenImage,
   onPickSenseMeaning,
   onSpeakText,
+  onSpeakSlowText,
 }: OxfordEntryPanelProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [expandedImage, setExpandedImage] = useState("");
+  const [copiedExampleKey, setCopiedExampleKey] = useState("");
   const abortRef = useRef<AbortController | null>(null);
+
+  function speakSlowExample(text: string) {
+    if (onSpeakSlowText) {
+      onSpeakSlowText(text);
+      return;
+    }
+    if (typeof window !== "undefined" && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = "en-US";
+      u.rate = 0.7;
+      window.speechSynthesis.speak(u);
+    } else {
+      onSpeakText?.(text);
+    }
+  }
 
   useEffect(() => {
     return () => {
@@ -54,10 +74,10 @@ export function OxfordEntryPanel({
     setError("");
     setExpandedImage("");
     try {
-      const query = new URLSearchParams({ word: entry.word, edition });
-      const res = await fetch("/api/dictionary?" + query, { signal: controller.signal });
-      if (!res.ok) throw new Error();
-      const next: OxfordEntry = await res.json();
+      const next = await fetchOxfordEditionCached(entry.word, edition, {
+        signal: controller.signal,
+      });
+      if (!next) throw new Error();
       if (controller.signal.aborted) return;
       onEntryChange({
         ...next,
@@ -121,6 +141,27 @@ export function OxfordEntryPanel({
       <div
         role="tablist"
         aria-label="选择牛津词典"
+        onKeyDown={(e) => {
+          if (visibleEditions.length < 2 || busy) return;
+          if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+          e.preventDefault();
+          const curIdx = Math.max(0, visibleEditions.indexOf(entry.edition));
+          const nextIdx =
+            (curIdx + (e.key === "ArrowRight" ? 1 : -1) + visibleEditions.length) %
+            visibleEditions.length;
+          const targetEd = visibleEditions[nextIdx];
+          if (
+            !isSwitchedHeadword &&
+            targetEd === initialEntry.edition &&
+            isExpanded &&
+            entry.edition !== targetEd
+          ) {
+            setError("");
+            onEntryChange(initialEntry);
+          } else if (targetEd !== entry.edition) {
+            loadEdition(targetEd);
+          }
+        }}
         className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 -mx-0.5 px-0.5"
       >
         {visibleEditions.map((ed) => {
@@ -147,7 +188,7 @@ export function OxfordEntryPanel({
                     loadEdition(ed);
                   }
                 }}
-                className={`shrink-0 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-colors cursor-pointer ${
+                className={`shrink-0 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 cursor-pointer ${
                   active
                     ? isDark
                       ? "bg-white text-[#1d1d1f]"
@@ -161,9 +202,14 @@ export function OxfordEntryPanel({
               </button>
             );
           })}
-        {visibleEditions.length === 1 && (
+        {visibleEditions.length === 1 ? (
           <span className={`text-[11px] ml-1 shrink-0 ${isDark ? "text-zinc-500" : "text-[#86868b]"}`}>
             仅此词典收录
+          </span>
+        ) : null}
+        {entry.senses.length > 0 && (
+          <span className={`ml-auto pl-1.5 text-[11px] tabular-nums shrink-0 ${isDark ? "text-zinc-500" : "text-[#86868b]"}`}>
+            {entry.senses.length} 条义项
           </span>
         )}
       </div>
@@ -190,7 +236,7 @@ export function OxfordEntryPanel({
             type="button"
             disabled={busy}
             onClick={() => loadRelatedHeadword(related.word)}
-            className="shrink-0 font-medium text-[#0071E3] hover:underline disabled:opacity-50 cursor-pointer"
+            className="shrink-0 font-medium text-[#0071E3] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 rounded px-1 disabled:opacity-50 cursor-pointer"
           >
             切换 →
           </button>
@@ -206,7 +252,7 @@ export function OxfordEntryPanel({
           }`}
         >
           <span className="truncate">
-            正在查看原形词条 <strong>{entry.word}</strong>
+            正在查看原形词条 <strong className="tracking-[-0.015em]">{entry.word}</strong>
           </span>
           <button
             type="button"
@@ -216,7 +262,7 @@ export function OxfordEntryPanel({
               setExpandedImage("");
               onEntryChange(initialEntry);
             }}
-            className="shrink-0 font-medium text-[#0071E3] hover:underline disabled:opacity-50 cursor-pointer"
+            className="shrink-0 font-medium text-[#0071E3] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 rounded px-1 disabled:opacity-50 cursor-pointer"
           >
             ← 返回 {initialEntry.word}
           </button>
@@ -281,18 +327,21 @@ export function OxfordEntryPanel({
                   )}
                   {sense.examples.length > 0 && (
                     <div className="pl-4 space-y-1.5 pt-0.5">
-                      {sense.examples.map((ex, j) => (
+                      {sense.examples.map((ex, j) => {
+                        const exKey = `${index}-${j}`;
+                        const isCopied = copiedExampleKey === exKey;
+                        return (
                         <div
                           key={j}
-                          className={`border-l pl-2.5 text-[12.5px] leading-snug space-y-0.5 ${
+                          className={`border-l pl-2.5 text-[12.5px] leading-snug space-y-0.5 group/ex ${
                             isDark ? "border-white/15" : "border-black/[0.12]"
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
                             <p className="flex-1 min-w-0 font-serif-reading text-[13px]">{ex.en}</p>
-                            {ex.audio.length > 0 ? (
-                              <div className="flex items-center gap-0.5 shrink-0 pt-0.5">
-                                {ex.audio.map((key) => {
+                            <div className="flex items-center gap-0.5 shrink-0 pt-0.5">
+                              {ex.audio.length > 0 ? (
+                                ex.audio.map((key) => {
                                   const accent = oxfordAudioAccent(key);
                                   const active = playingKey === key;
                                   const Icon = active ? Square : Volume2;
@@ -305,7 +354,7 @@ export function OxfordEntryPanel({
                                       aria-label={name}
                                       title={name}
                                       aria-pressed={active}
-                                      className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-medium transition-all active:scale-[0.96] cursor-pointer ${
+                                      className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-medium transition-all active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 cursor-pointer ${
                                         active
                                           ? "bg-[#0071E3] text-white"
                                           : isDark
@@ -317,27 +366,69 @@ export function OxfordEntryPanel({
                                       {accent}
                                     </button>
                                   );
-                                })}
-                              </div>
-                            ) : onSpeakText && ex.en ? (
-                              <button
-                                type="button"
-                                onClick={() => onSpeakText(ex.en)}
-                                aria-label="朗读例句"
-                                title="系统朗读例句"
-                                className={`shrink-0 mt-0.5 p-1 rounded transition-all active:scale-[0.96] cursor-pointer ${
-                                  isDark
-                                    ? "text-zinc-400 hover:bg-white/10 hover:text-[#64D2FF]"
-                                    : "text-[#86868b] hover:bg-current/[0.07] hover:text-[#0071E3]"
-                                }`}
-                              >
-                                <Volume2 size={12} />
-                              </button>
-                            ) : null}
+                                })
+                              ) : onSpeakText && ex.en ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onSpeakText(ex.en)}
+                                  aria-label="朗读例句"
+                                  title="系统朗读例句"
+                                  className={`p-1 rounded transition-all active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 cursor-pointer ${
+                                    isDark
+                                      ? "text-zinc-400 hover:bg-white/10 hover:text-[#64D2FF]"
+                                      : "text-[#86868b] hover:bg-current/[0.07] hover:text-[#0071E3]"
+                                  }`}
+                                >
+                                  <Volume2 size={12} />
+                                </button>
+                              ) : null}
+                              {ex.en && (
+                                <button
+                                  type="button"
+                                  onClick={() => speakSlowExample(ex.en)}
+                                  aria-label="0.7倍慢速朗读例句"
+                                  title="0.7× 慢速跟读例句"
+                                  className={`rounded px-1 py-0.5 text-[10px] font-medium tabular-nums transition-all active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 cursor-pointer opacity-75 sm:opacity-0 sm:group-hover/ex:opacity-100 focus:opacity-100 ${
+                                    isDark
+                                      ? "text-zinc-400 hover:bg-white/10 hover:text-[#64D2FF]"
+                                      : "text-[#86868b] hover:bg-current/[0.07] hover:text-[#0071E3]"
+                                  }`}
+                                >
+                                  0.7×
+                                </button>
+                              )}
+                              {ex.en && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const payload = ex.zh ? `${ex.en}\n${ex.zh}` : ex.en;
+                                    navigator.clipboard?.writeText(payload).catch(() => {});
+                                    setCopiedExampleKey(exKey);
+                                    setTimeout(() => {
+                                      setCopiedExampleKey((cur) => (cur === exKey ? "" : cur));
+                                    }, 1400);
+                                  }}
+                                  aria-label={isCopied ? "已复制例句" : "复制例句"}
+                                  title="复制例句"
+                                  className={`p-1 rounded transition-all active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 cursor-pointer ${
+                                    isCopied
+                                      ? isDark
+                                        ? "text-[#64D2FF]"
+                                        : "text-[#0071E3]"
+                                      : isDark
+                                      ? "text-zinc-400 hover:bg-white/10 hover:text-zinc-200 opacity-75 sm:opacity-0 sm:group-hover/ex:opacity-100 focus:opacity-100"
+                                      : "text-[#86868b] hover:bg-current/[0.07] hover:text-[#1d1d1f] opacity-75 sm:opacity-0 sm:group-hover/ex:opacity-100 focus:opacity-100"
+                                  }`}
+                                >
+                                  {isCopied ? <Check size={11} /> : <Copy size={11} />}
+                                </button>
+                              )}
+                            </div>
                           </div>
                           {ex.zh && <p className="opacity-65 text-[12px]">{ex.zh}</p>}
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>

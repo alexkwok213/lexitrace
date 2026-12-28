@@ -5,7 +5,9 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Check,
+  Pencil,
   RotateCcw,
+  Shuffle,
   Undo2,
   Volume2,
   Sparkles,
@@ -13,7 +15,9 @@ import {
   Lightbulb,
 } from "lucide-react";
 import {
+  computeLeechCards,
   computeNextReview,
+  computeReviewSessionForecast,
   describeNextReview,
   isDueForReview,
   type ReviewQuality,
@@ -91,6 +95,10 @@ export function ReviewView({
   const [gradedCount, setGradedCount] = useState(0);
   const [streak, setStreak] = useState(0);
   const [bestStreak, setBestStreak] = useState(0);
+  const [sessionStartedAt, setSessionStartedAt] = useState<number>(() => Date.now());
+  const [sessionFinishedAt, setSessionFinishedAt] = useState<number | null>(null);
+  const [editingNote, setEditingNote] = useState(false);
+  const [noteDraft, setNoteDraft] = useState("");
   const [gradeHistory, setGradeHistory] = useState<
     Array<{
       cardId: string;
@@ -257,19 +265,8 @@ export function ReviewView({
     [scopedPool]
   );
 
-  const forecast = useMemo(() => {
-    const nowMs = Date.now();
-    const dayMs = 86_400_000;
-    let tomorrow = 0;
-    let next7Days = 0;
-    for (const c of scopedPool) {
-      const t = Date.parse(c.nextReviewAt);
-      if (!Number.isFinite(t) || t <= nowMs) continue;
-      if (t <= nowMs + dayMs) tomorrow += 1;
-      if (t <= nowMs + 7 * dayMs) next7Days += 1;
-    }
-    return { tomorrow, next7Days };
-  }, [scopedPool]);
+  const forecast = useMemo(() => computeReviewSessionForecast(scopedPool), [scopedPool]);
+  const leechCards = useMemo(() => computeLeechCards(scopedPool), [scopedPool]);
 
   const startSession = (nextMode: "due" | "all", nextDocId: string = docFilter) => {
     stopAudio();
@@ -288,6 +285,9 @@ export function ReviewView({
     setStreak(0);
     setBestStreak(0);
     setGradeHistory([]);
+    setSessionStartedAt(Date.now());
+    setSessionFinishedAt(null);
+    setEditingNote(false);
   };
 
   const startCustomSession = (ids: string[]) => {
@@ -304,7 +304,29 @@ export function ReviewView({
     setStreak(0);
     setBestStreak(0);
     setGradeHistory([]);
+    setSessionStartedAt(Date.now());
+    setSessionFinishedAt(null);
+    setEditingNote(false);
   };
+
+  const handleShuffleRemaining = useCallback(() => {
+    if (sessionIds.length - cursor <= 1) return;
+    stopAudio();
+    setSessionIds((prev) => {
+      const head = prev.slice(0, cursor);
+      const tail = prev.slice(cursor);
+      for (let i = tail.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [tail[i], tail[j]] = [tail[j], tail[i]];
+      }
+      return [...head, ...tail];
+    });
+    setRevealed(false);
+    setShowHint(false);
+    setClozeInput("");
+    setClozeCheck(null);
+    setEditingNote(false);
+  }, [sessionIds.length, cursor, stopAudio]);
 
   const weakSessionCards = useMemo(() => {
     const map = new Map<string, { card: VocabCard; quality: ReviewQuality }>();
@@ -319,6 +341,17 @@ export function ReviewView({
 
   const currentCard = cursor < cards.length ? cards[cursor] : null;
   const finished = sessionIds.length > 0 && cursor >= sessionIds.length;
+
+  useEffect(() => {
+    if (finished && sessionFinishedAt === null) {
+      setSessionFinishedAt(Date.now());
+    }
+  }, [finished, sessionFinishedAt]);
+
+  useEffect(() => {
+    setEditingNote(false);
+    setNoteDraft(currentCard?.personalNote || "");
+  }, [currentCard?.id, currentCard?.personalNote]);
 
   const contextHl = useMemo(() => {
     if (!currentCard) return undefined;
@@ -540,6 +573,7 @@ export function ReviewView({
             )}
             <div className="apple-segmented">
               <button
+                type="button"
                 data-active={studyStyle === "flashcard"}
                 onClick={() => {
                   setStudyStyle("flashcard");
@@ -551,6 +585,7 @@ export function ReviewView({
                 闪卡
               </button>
               <button
+                type="button"
                 data-active={studyStyle === "cloze"}
                 onClick={() => {
                   setStudyStyle("cloze");
@@ -562,6 +597,7 @@ export function ReviewView({
                 语境填空
               </button>
               <button
+                type="button"
                 data-active={studyStyle === "dictation"}
                 onClick={() => {
                   setStudyStyle("dictation");
@@ -574,13 +610,23 @@ export function ReviewView({
               </button>
             </div>
             <div className="apple-segmented">
-              <button data-active={mode === "due"} onClick={() => startSession("due")}>
+              <button type="button" data-active={mode === "due"} onClick={() => startSession("due")}>
                 到期复习
               </button>
-              <button data-active={mode === "all"} onClick={() => startSession("all")}>
+              <button type="button" data-active={mode === "all"} onClick={() => startSession("all")}>
                 全部词卡
               </button>
             </div>
+            {leechCards.length > 0 && (
+              <button
+                type="button"
+                onClick={() => startCustomSession(leechCards.map((c) => c.id))}
+                title="专项攻克多次复习仍易忘的顽固词"
+                className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 bg-white border border-black/[0.08] text-[12px] font-medium text-[#1d1d1f] hover:border-[#0071E3]/40 hover:text-[#0071E3] transition-all active:scale-[0.98] tabular-nums cursor-pointer"
+              >
+                顽固词专项 ({leechCards.length})
+              </button>
+            )}
           </div>
         </div>
 
@@ -605,14 +651,24 @@ export function ReviewView({
                     : ""}
                 </span>
                 {canDefer && (
-                  <button
-                    type="button"
-                    onClick={handleDeferCard}
-                    className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 bg-white border border-black/[0.08] text-[#1d1d1f] hover:bg-black/[0.03] text-[11px] font-medium transition-colors cursor-pointer"
-                    title="将当前词卡移到本轮队尾稍后再看 (S)"
-                  >
-                    稍后再看 (S)
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleShuffleRemaining}
+                      className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 bg-white border border-black/[0.08] text-[#1d1d1f] hover:bg-black/[0.03] text-[11px] font-medium transition-colors cursor-pointer"
+                      title="随机打乱剩余词卡顺序"
+                    >
+                      <Shuffle className="w-3 h-3" /> 打乱
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDeferCard}
+                      className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 bg-white border border-black/[0.08] text-[#1d1d1f] hover:bg-black/[0.03] text-[11px] font-medium transition-colors cursor-pointer"
+                      title="将当前词卡移到本轮队尾稍后再看 (S)"
+                    >
+                      稍后再看 (S)
+                    </button>
+                  </>
                 )}
                 {gradeHistory.length > 0 && (
                   <button
@@ -626,7 +682,14 @@ export function ReviewView({
                 )}
               </div>
             </div>
-            <div className="h-1 w-full rounded-full bg-black/[0.06] overflow-hidden -mt-4">
+            <div
+              role="progressbar"
+              aria-label="本轮复习进度"
+              aria-valuenow={Math.round((cursor / Math.max(1, cards.length)) * 100)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              className="h-1 w-full rounded-full bg-black/[0.06] overflow-hidden -mt-4"
+            >
               <div
                 className="h-full bg-[#0071E3] transition-all duration-300"
                 style={{ width: `${(cursor / Math.max(1, cards.length)) * 100}%` }}
@@ -883,6 +946,7 @@ export function ReviewView({
                     </div>
                   )}
                   <button
+                    type="button"
                     onClick={() => setRevealed(true)}
                     className="apple-btn-primary w-full !py-3 !text-[14px]"
                   >
@@ -927,10 +991,89 @@ export function ReviewView({
                     <p className="text-[15px] text-[#1d1d1f] leading-relaxed font-medium whitespace-pre-line">
                       {currentCard.meaning}
                     </p>
-                    {currentCard.personalNote && (
-                      <div className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] border-l-2 border-l-[#1d1d1f]/30 px-3.5 py-2.5 text-[13px] text-[#3a3a3e] leading-relaxed whitespace-pre-line">
-                        <span className="font-semibold text-[#1d1d1f] mr-1.5">记忆备注</span>
-                        {currentCard.personalNote}
+                    {editingNote ? (
+                      <div className="rounded-xl bg-[#F8F9FB] border border-black/[0.08] p-3 space-y-2">
+                        <textarea
+                          rows={2}
+                          value={noteDraft}
+                          onChange={(e) => setNoteDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                              e.preventDefault();
+                              onUpdateVocab(currentCard.id, { personalNote: noteDraft.trim() || undefined });
+                              setEditingNote(false);
+                            } else if (e.key === "Escape") {
+                              e.preventDefault();
+                              setNoteDraft(currentCard.personalNote || "");
+                              setEditingNote(false);
+                            }
+                          }}
+                          placeholder="记下联想口诀、易混词或例句提示… (⌘+Enter 保存 · Esc 取消)"
+                          className="w-full rounded-lg border border-black/[0.1] bg-white px-2.5 py-1.5 text-[12.5px] text-[#1d1d1f] resize-none focus:outline-none focus:ring-2 focus:ring-[#0071E3]/30"
+                        />
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNoteDraft(currentCard.personalNote || "");
+                              setEditingNote(false);
+                            }}
+                            className="text-[11.5px] text-[#6e6e73] hover:text-[#1d1d1f] px-2 py-0.5"
+                          >
+                            取消
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onUpdateVocab(currentCard.id, { personalNote: noteDraft.trim() || undefined });
+                              setEditingNote(false);
+                            }}
+                            className="rounded-full bg-[#0071E3] text-white px-3 py-0.5 text-[11.5px] font-medium"
+                          >
+                            保存备注
+                          </button>
+                        </div>
+                      </div>
+                    ) : currentCard.personalNote ? (
+                      <div className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] border-l-2 border-l-[#1d1d1f]/30 px-3.5 py-2.5 text-[13px] text-[#3a3a3e] leading-relaxed whitespace-pre-line flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="font-semibold text-[#1d1d1f] mr-1.5">记忆备注</span>
+                          {currentCard.personalNote}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNoteDraft(currentCard.personalNote || "");
+                            setEditingNote(true);
+                          }}
+                          aria-label="编辑记忆备注"
+                          title="编辑记忆备注"
+                          className="shrink-0 p-1 rounded-md text-[#86868b] hover:text-[#0071E3] hover:bg-black/[0.04] transition-colors"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {(currentCard.reviewCount || 0) >= 3 && (currentCard.srsStage || 0) <= 1 && (
+                          <p
+                            role="status"
+                            aria-live="polite"
+                            className="text-[11.5px] text-[#6e6e73] bg-[#F5F5F7] border border-black/[0.06] rounded-lg px-2.5 py-1.5 leading-snug"
+                          >
+                            这个词已反复复习多次，建议写一句个人联想或场景备注来打破遗忘循环。
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNoteDraft("");
+                            setEditingNote(true);
+                          }}
+                          className="inline-flex items-center gap-1 text-[11.5px] text-[#86868b] hover:text-[#0071E3] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 rounded px-1"
+                        >
+                          <Pencil className="w-3 h-3" /> 添加记忆备注
+                        </button>
                       </div>
                     )}
                     {currentCard.collocations && currentCard.collocations.length > 0 && (
@@ -958,6 +1101,14 @@ export function ReviewView({
                             title="朗读原句"
                           >
                             <Volume2 className="w-3 h-3" /> 听原句
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => speakText(contextHl.contextSentence, "en-US", 0.7)}
+                            className="text-[#6e6e73] hover:text-[#0071E3] tabular-nums cursor-pointer"
+                            title="0.7× 慢速朗读原句"
+                          >
+                            0.7×
                           </button>
                           {docMap.get(contextHl.documentId) && (
                             <button
@@ -1060,11 +1211,21 @@ export function ReviewView({
                   ? "今天没有到期的词卡"
                   : "还没有可复习的词卡"}
               </h2>
-              <p className="text-[13px] text-[#6e6e73]">
+              <p className="text-[13px] text-[#6e6e73] tabular-nums">
                 {finished
-                  ? `共练习 ${gradedCount} 张，记对 ${rememberedCount} 张（正确率 ${Math.round(
-                      (rememberedCount / Math.max(1, gradedCount)) * 100
-                    )}%）${bestStreak >= 2 ? ` · 最高连对 ${bestStreak} 张` : ""}。`
+                  ? (() => {
+                      const elapsedSec = Math.max(
+                        1,
+                        Math.round(((sessionFinishedAt ?? Date.now()) - sessionStartedAt) / 1000)
+                      );
+                      const avgSec = (elapsedSec / Math.max(1, gradedCount)).toFixed(1);
+                      const mins = Math.floor(elapsedSec / 60);
+                      const secs = elapsedSec % 60;
+                      const durLabel = mins > 0 ? `${mins}分${secs}秒` : `${secs}秒`;
+                      return `共练习 ${gradedCount} 张，记对 ${rememberedCount} 张（正确率 ${Math.round(
+                        (rememberedCount / Math.max(1, gradedCount)) * 100
+                      )}%）· 用时 ${durLabel}（均 ${avgSec} 秒/张）${bestStreak >= 2 ? ` · 最高连对 ${bestStreak} 张` : ""}。`;
+                    })()
                   : vocabCards.length > 0
                   ? "可以到期的明天再来，或现在提前练习全部词卡。"
                   : "在「阅读」中点选英文单词并加入生词后，就会出现在这里。"}

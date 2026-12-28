@@ -219,6 +219,10 @@ export function GlobalSearchModal({
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
+        if (query.trim()) {
+          setQuery("");
+          return;
+        }
         onClose();
         return;
       }
@@ -343,6 +347,11 @@ export function GlobalSearchModal({
               ref={inputRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              aria-label={mode === "search" ? "搜索知识库" : "向知识库 AI 提问"}
+              aria-controls={mode === "search" && results.length > 0 ? "global-search-results" : undefined}
+              aria-activedescendant={
+                mode === "search" && results[activeIndex] ? `global-search-opt-${activeIndex}` : undefined
+              }
               placeholder={
                 mode === "search"
                   ? "搜索文章、生词、划线批注、概念、笔记与伴读记录…"
@@ -382,7 +391,7 @@ export function GlobalSearchModal({
                 <p className="text-[13.5px] font-medium text-[#1d1d1f]">
                   全库秒搜你的英语阅读知识库
                 </p>
-                <p className="text-[12px] text-[#86868b]">
+                <p className="text-[12px] text-[#86868b] tabular-nums">
                   支持关键词与多词自然语言检索 · 共索引 {state.documents.length} 篇文库、
                   {state.vocabCards.length} 张词卡、{sentenceCount} 条金句、{state.concepts.length} 个概念
                 </p>
@@ -393,7 +402,7 @@ export function GlobalSearchModal({
                       setMode("ask");
                       setTimeout(() => inputRef.current?.focus(), 10);
                     }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium text-[#0071E3] bg-[#0071E3]/[0.08] hover:bg-[#0071E3]/[0.14] transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium text-[#0071E3] bg-[#0071E3]/[0.08] hover:bg-[#0071E3]/[0.14] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 transition-all"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
                     <span>切换「问知识库 AI」跨文章综合问答</span>
@@ -408,20 +417,24 @@ export function GlobalSearchModal({
                 <button
                   type="button"
                   onClick={() => void submitLibraryQuestion(query)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[12.5px] font-medium text-[#0071E3] bg-[#0071E3]/[0.08] hover:bg-[#0071E3]/[0.14] transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[12.5px] font-medium text-[#0071E3] bg-[#0071E3]/[0.08] hover:bg-[#0071E3]/[0.14] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 transition-all"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>直接用 AI 问全库：「{query.trim().slice(0, 32)}」</span>
                 </button>
               </div>
             ) : (
-              <div className="space-y-1">
+              <div id="global-search-results" role="listbox" aria-label="搜索结果" className="space-y-1">
+                <div role="status" aria-live="polite" className="px-3 pb-1 text-[11px] text-[#86868b] tabular-nums">
+                  找到 {results.length} 条匹配结果
+                </div>
                 {results.map((item, idx) => {
                   const meta = TYPE_META[item.type];
                   const active = idx === activeIndex;
                   return (
                     <button
                       key={item.id}
+                      id={`global-search-opt-${idx}`}
                       type="button"
                       role="option"
                       aria-selected={active}
@@ -430,7 +443,7 @@ export function GlobalSearchModal({
                         onSelectResult(item);
                         onClose();
                       }}
-                      className={`w-full text-left px-3 py-2.5 rounded-xl flex items-start gap-3 transition-colors ${
+                      className={`w-full text-left px-3 py-2.5 rounded-xl flex items-start gap-3 transition-all active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${
                         active ? "bg-[#0071E3]/[0.08]" : "hover:bg-black/[0.03]"
                       }`}
                     >
@@ -486,7 +499,7 @@ export function GlobalSearchModal({
                     <p className="text-[13.5px] font-medium text-[#1d1d1f]">
                       跨文章综合问答 · 每一条结论可一键溯源
                     </p>
-                    <p className="text-[12px] text-[#86868b]">
+                    <p className="text-[12px] text-[#86868b] tabular-nums">
                       自动检索你的 {state.documents.length} 篇文章、{state.vocabCards.length} 张词卡、
                       {sentenceCount} 条金句、{state.concepts.length} 个概念与 {state.cornellNotes.length} 份笔记
                     </p>
@@ -497,7 +510,7 @@ export function GlobalSearchModal({
                         key={prompt}
                         type="button"
                         onClick={() => void submitLibraryQuestion(prompt)}
-                        className="text-left px-3.5 py-2.5 rounded-xl bg-[#F5F5F7] hover:bg-[#0071E3]/[0.08] border border-black/[0.05] text-[12.5px] text-[#1d1d1f] flex items-center justify-between gap-2 transition-colors"
+                        className="text-left px-3.5 py-2.5 rounded-xl bg-[#F5F5F7] hover:bg-[#0071E3]/[0.08] border border-black/[0.05] text-[12.5px] text-[#1d1d1f] flex items-center justify-between gap-2 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 transition-all"
                       >
                         <span>{prompt}</span>
                         <Sparkles className="w-3.5 h-3.5 text-[#0071E3] shrink-0" />
@@ -635,7 +648,12 @@ export function GlobalSearchModal({
               ? "↑↓ 选择 · Enter 跳转 · Tab 切换问知识库 AI"
               : "Enter 发送 · 点击 [编号] 卡片直达原文 · Tab 切回搜全库"}
           </span>
-          <span>⌘K / Ctrl+K</span>
+          <span className="inline-flex items-center gap-1.5 shrink-0">
+            <kbd className="px-1.5 py-0.5 rounded bg-black/[0.05] text-[#6e6e73] font-sans text-[10px]">
+              {query.trim() ? "Esc 清空" : "Esc 关闭"}
+            </kbd>
+            <span className="text-[#aeaeb2]">⌘K</span>
+          </span>
         </div>
       </div>
     </div>

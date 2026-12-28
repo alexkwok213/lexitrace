@@ -47,7 +47,7 @@ export function LibraryList({ docs, categories, progress, marks, learningVocab, 
   const sorted = (field: LibrarySort) => sort === field ? ascending ? "ascending" : "descending" : "none";
   const header = (field: LibrarySort, label: string) => {
     const Arrow = ascending ? ArrowUp : ArrowDown;
-    return <button onClick={() => onSort(field)} className="inline-flex items-center gap-1 hover:text-[#0071e3]">
+    return <button type="button" onClick={() => onSort(field)} className="inline-flex items-center gap-1 hover:text-[#0071e3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 rounded">
       {label}{sort === field && <Arrow size={13} />}
     </button>;
   };
@@ -57,11 +57,11 @@ export function LibraryList({ docs, categories, progress, marks, learningVocab, 
   return <div className={styles.frame}>
     {selected.length > 0 && <div className={styles.batch}>
       <span className="font-medium tabular-nums">已选 {selected.length} 项</span>
-      <button onClick={() => { onBookmarkMany(selected.map(d => d.id), !allSaved); clear(); }}>
+      <button type="button" onClick={() => { onBookmarkMany(selected.map(d => d.id), !allSaved); clear(); }}>
         <Bookmark size={14} />{allSaved ? "取消收藏" : "收藏"}
       </button>
-      <button className="text-[#D70015] active:scale-[0.97]" onClick={async () => { if (await onRemove(selected)) clear(); }}><Trash2 size={14} />删除</button>
-      <button aria-label="取消选择" className="ml-auto" onClick={clear}><X size={16} /></button>
+      <button type="button" className="text-[#D70015] active:scale-[0.97]" onClick={async () => { if (await onRemove(selected)) clear(); }}><Trash2 size={14} />删除</button>
+      <button type="button" aria-label="取消选择" className="ml-auto" onClick={clear}><X size={16} /></button>
     </div>}
     <table className={styles.table} aria-label="文库文件">
       <thead>
@@ -87,7 +87,20 @@ export function LibraryList({ docs, categories, progress, marks, learningVocab, 
         const countText = (count?.words || 0) + (count?.sentences || 0);
         const lv = learningVocab?.get(doc.id);
         const checkedRow = checked.has(doc.id);
-        return <tr key={doc.id} data-selected={checkedRow} onClick={() => onRead(doc.id)}>
+        return <tr
+          key={doc.id}
+          data-selected={checkedRow}
+          tabIndex={0}
+          onClick={() => onRead(doc.id)}
+          onKeyDown={e => {
+            if (e.target !== e.currentTarget) return;
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onRead(doc.id);
+            }
+          }}
+          className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0071E3]/40"
+        >
           <td onClick={e => e.stopPropagation()} className={styles.selection}>
             <input type="checkbox" checked={checkedRow} aria-label={`选择 ${doc.title}`} onChange={() => {
               const next = new Set(checked);
@@ -99,8 +112,8 @@ export function LibraryList({ docs, categories, progress, marks, learningVocab, 
             <div className="flex items-center gap-3 min-w-0">
               <span className={styles.icon} style={{ background: bg, color }}><Icon size={19} strokeWidth={1.8} /></span>
               <div className="min-w-0">
-                <button title={doc.title} className={styles.title}>{doc.title}</button>
-                <div className={styles.sub}>
+                <button type="button" title={doc.title} className={`${styles.title} focus-visible:outline-none focus-visible:underline`}>{doc.title}</button>
+                <div className={`${styles.sub} tabular-nums`}>
                   <span>{label}</span>
                   {source && <span className="truncate" title={source}>{source}</span>}
                   {publishedLabel && dateField !== "published" && (
@@ -110,7 +123,7 @@ export function LibraryList({ docs, categories, progress, marks, learningVocab, 
                   {lv && lv.total > 0 && (
                     <span
                       title={`以读代背 · 含在学生词：${lv.words.join(", ")}`}
-                      className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-[#0071E3]/[0.08] text-[#0071E3] font-medium text-[11px]"
+                      className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-[#0071E3]/[0.08] text-[#0071E3] font-medium text-[11px] tabular-nums"
                     >
                       含 {lv.total} 个在学生词
                     </span>
@@ -129,7 +142,7 @@ export function LibraryList({ docs, categories, progress, marks, learningVocab, 
               {status}
             </div>
           </td>
-          <td className={styles.date}>
+          <td className={`${styles.date} tabular-nums`}>
             {dateField === "published" ? (
               <span title={`导入时间：${new Date(doc.createdAt).toLocaleString("zh-CN")}`}>
                 {publishedLabel || "—"}
@@ -140,11 +153,11 @@ export function LibraryList({ docs, categories, progress, marks, learningVocab, 
           </td>
           <td className={styles.actions} onClick={e => e.stopPropagation()}>
             <div className="flex justify-end">
-              <button className="apple-icon-btn" title={doc.bookmarked ? "取消收藏" : "收藏"} aria-pressed={doc.bookmarked} onClick={() => onBookmark(doc.id)}>
+              <button type="button" className="apple-icon-btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40" title={doc.bookmarked ? "取消收藏" : "收藏"} aria-label={doc.bookmarked ? "取消收藏" : "收藏"} aria-pressed={doc.bookmarked} onClick={() => onBookmark(doc.id)}>
                 <Bookmark size={16} className={doc.bookmarked ? "text-[#0071e3]" : ""} fill={doc.bookmarked ? "currentColor" : "none"} />
               </button>
-              <button className="apple-icon-btn" title="编辑标签与分类" aria-label="编辑标签与分类" onClick={() => onEdit(doc)}><Pencil size={15} /></button>
-              <button className="apple-icon-btn hover:!text-[#D70015] active:scale-[0.95]" title="删除" aria-label="删除文章" onClick={() => void onRemove([doc])}><Trash2 size={15} /></button>
+              <button type="button" className="apple-icon-btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40" title="编辑标签与分类" aria-label="编辑标签与分类" onClick={() => onEdit(doc)}><Pencil size={15} /></button>
+              <button type="button" className="apple-icon-btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF3B30]/40 hover:!text-[#D70015] active:scale-[0.95]" title="删除" aria-label="删除文章" onClick={() => void onRemove([doc])}><Trash2 size={15} /></button>
             </div>
           </td>
         </tr>;

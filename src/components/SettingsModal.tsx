@@ -562,28 +562,30 @@ export function SettingsModal({
           if (e.target === e.currentTarget) onClose();
         }}
       >
-        <div role="dialog" aria-modal="true" aria-label="设置" className="apple-modal w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+        <div role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" className="apple-modal w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
           <div className="px-6 pt-5 pb-4 flex items-center justify-between shrink-0">
-            <h2 className="text-[17px] font-semibold text-[#1d1d1f]">设置</h2>
-            <button onClick={onClose} className="apple-icon-btn" aria-label="关闭设置">
+            <h2 id="settings-modal-title" className="text-[17px] font-semibold text-[#1d1d1f]">设置</h2>
+            <button type="button" onClick={onClose} className="apple-icon-btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40" aria-label="关闭设置">
               <X className="w-4 h-4" />
             </button>
           </div>
 
           <div className="px-6 pb-3 shrink-0">
             <div
+              role="tablist"
+              aria-label="设置分类"
               className="apple-segmented w-full grid"
               style={{ gridTemplateColumns: cliAvailable === false ? "1fr 1fr" : "1fr 1fr 1fr" }}
             >
-              <button data-active={activeSection === "api"} onClick={() => setActiveSection("api")}>
+              <button type="button" role="tab" aria-selected={activeSection === "api"} data-active={activeSection === "api"} onClick={() => setActiveSection("api")}>
                 AI 服务
               </button>
               {cliAvailable !== false && (
-                <button data-active={activeSection === "cli"} onClick={() => setActiveSection("cli")}>
+                <button type="button" role="tab" aria-selected={activeSection === "cli"} data-active={activeSection === "cli"} onClick={() => setActiveSection("cli")}>
                   本地 CLI
                 </button>
               )}
-              <button data-active={activeSection === "backup"} onClick={() => setActiveSection("backup")}>
+              <button type="button" role="tab" aria-selected={activeSection === "backup"} data-active={activeSection === "backup"} onClick={() => setActiveSection("backup")}>
                 导出备份
               </button>
             </div>
@@ -595,7 +597,7 @@ export function SettingsModal({
                 {/* Saved profiles */}
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-[12px] font-medium text-[#6e6e73]">
+                    <span className="text-[12px] font-medium text-[#6e6e73] tabular-nums">
                       我的接口{profiles.length > 0 ? `（${profiles.length}）` : ""}
                     </span>
                     <button
@@ -759,6 +761,7 @@ export function SettingsModal({
                         onChange={(e) => setDraft({ ...draft, apiKey: e.target.value })}
                         placeholder="粘贴此接口对应的 API Key"
                         autoComplete="off"
+                        spellCheck={false}
                         className="apple-input !pr-10"
                       />
                       <button
@@ -784,6 +787,8 @@ export function SettingsModal({
                         value={draft.baseUrl}
                         onChange={(e) => setDraft({ ...draft, baseUrl: e.target.value })}
                         placeholder="https://..."
+                        autoComplete="off"
+                        spellCheck={false}
                         className="apple-input"
                       />
                     </div>
@@ -793,6 +798,8 @@ export function SettingsModal({
                         value={draft.model}
                         onChange={(e) => setDraft({ ...draft, model: e.target.value })}
                         placeholder="模型名称"
+                        autoComplete="off"
+                        spellCheck={false}
                         className="apple-input"
                       />
                     </div>
@@ -902,7 +909,7 @@ export function SettingsModal({
                   <p className="text-[12px] text-[#6e6e73]">
                     调用这台电脑上已登录的 AI 命令行工具，仅在本地运行版可用。
                   </p>
-                  <button onClick={scanLocalCLIs} disabled={scanningCLIs} className="apple-btn !py-1 !px-3 !text-[11.5px] shrink-0">
+                  <button type="button" onClick={scanLocalCLIs} disabled={scanningCLIs} className="apple-btn !py-1 !px-3 !text-[11.5px] shrink-0">
                     <RefreshCw className={`w-3 h-3 ${scanningCLIs ? "animate-spin" : ""}`} />
                     扫描
                   </button>
@@ -913,6 +920,7 @@ export function SettingsModal({
                     <p>当前是网页部署环境，无法调用你电脑上的本地 CLI。</p>
                     {(draft.chatEngine === "local-cli" || draft.lookupEngine === "local-cli") && (
                       <button
+                        type="button"
                         onClick={() =>
                           setDraft((d) => ({ ...d, chatEngine: "http-api", lookupEngine: "http-api" }))
                         }
@@ -932,6 +940,7 @@ export function SettingsModal({
                         return (
                           <button
                             key={cli.tool}
+                            type="button"
                             onClick={() => setDraft((d) => ({ ...d, cliTool: cli.tool }))}
                             className={`text-left p-3 rounded-xl border transition-all ${
                               selected
@@ -960,6 +969,7 @@ export function SettingsModal({
                           value={draft.cliModel || ""}
                           onChange={(e) => setDraft({ ...draft, cliModel: e.target.value })}
                           placeholder="留空使用默认模型"
+                          spellCheck={false}
                           className="apple-input mt-1.5"
                         />
                       </div>
@@ -975,6 +985,7 @@ export function SettingsModal({
                             })
                           }
                           placeholder="留空自动检测"
+                          spellCheck={false}
                           className="apple-input mt-1.5"
                         />
                       </div>
@@ -1000,6 +1011,7 @@ export function SettingsModal({
                             onChange={(e) =>
                               setDraft({ ...draft, cliWorkspaceDir: e.target.value })
                             }
+                            spellCheck={false}
                             className="apple-input !py-1.5"
                           />
                         </div>
@@ -1007,7 +1019,7 @@ export function SettingsModal({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-3">
-                      <button onClick={handleTestCLI} disabled={testingCLI} className="apple-btn">
+                      <button type="button" onClick={handleTestCLI} disabled={testingCLI} className="apple-btn">
                         {testingCLI ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         ) : (
@@ -1035,28 +1047,29 @@ export function SettingsModal({
                   导出学习笔记为 Markdown、Anki TSV 词卡，或备份/恢复完整 JSON 数据。备份文件不会包含你的 API Key。
                 </p>
                 {fullState.documents.some((d) => d.bodyDeferred) && (
-                  <div className="rounded-xl bg-[#F5F5F7] border border-black/[0.07] px-3.5 py-2.5 text-[12px] text-[#3a3a3e] leading-relaxed">
+                  <div className="rounded-xl bg-[#F5F5F7] border border-black/[0.07] px-3.5 py-2.5 text-[12px] text-[#3a3a3e] leading-relaxed tabular-nums">
                     提示：当前有 {fullState.documents.filter((d) => d.bodyDeferred).length} 本云端书籍正文尚未在本次会话打开，JSON 备份将保留其目录、进度、生词与划线，如需导出完整正文请先在阅读器中打开该书。
                   </div>
                 )}
                 <div className="flex flex-wrap gap-2.5">
-                  <button onClick={exportObsidianVault} className="apple-btn-primary !text-[12.5px]">
+                  <button type="button" onClick={exportObsidianVault} className="apple-btn-primary !text-[12.5px]">
                     <Download className="w-3.5 h-3.5" /> 导出 Obsidian 整库 (.zip)
                   </button>
-                  <button onClick={exportWeeklyDigest} className="apple-btn">
+                  <button type="button" onClick={exportWeeklyDigest} className="apple-btn">
                     <Download className="w-3.5 h-3.5" /> 导出本周精读复盘 (.md)
                   </button>
-                  <button onClick={exportMarkdown} className="apple-btn">
+                  <button type="button" onClick={exportMarkdown} className="apple-btn">
                     <Download className="w-3.5 h-3.5" /> 导出 Markdown
                   </button>
                   <button
+                    type="button"
                     onClick={exportAnkiTsv}
                     disabled={fullState.vocabCards.length === 0}
-                    className="apple-btn"
+                    className="apple-btn tabular-nums"
                   >
                     <Download className="w-3.5 h-3.5" /> 导出 Anki TSV（{fullState.vocabCards.length} 词）
                   </button>
-                  <button onClick={exportJson} className="apple-btn">
+                  <button type="button" onClick={exportJson} className="apple-btn">
                     <Download className="w-3.5 h-3.5" /> 导出 JSON 备份
                   </button>
                   {onImportBackup && (
@@ -1103,10 +1116,10 @@ export function SettingsModal({
                 : "未配置 API Key · 离线词典可用"}
             </span>
             <div className="flex items-center gap-2 shrink-0">
-              <button onClick={onClose} className="apple-btn">
+              <button type="button" onClick={onClose} className="apple-btn">
                 取消
               </button>
-              <button onClick={handleBottomSave} className="apple-btn-primary">
+              <button type="button" onClick={handleBottomSave} className="apple-btn-primary">
                 {saved && <Check className="w-3.5 h-3.5" />}
                 {saved ? "已保存" : activeSection === "api" ? "保存并使用" : "保存"}
               </button>

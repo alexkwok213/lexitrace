@@ -77,7 +77,7 @@ export function ReaderChanges({
                   </span>
                   <button
                     type="button"
-                    className={dark ? "text-[#64D2FF]" : "text-[#0071E3]"}
+                    className={`${dark ? "text-[#64D2FF]" : "text-[#0071E3]"} hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 rounded`}
                     onClick={() => {
                       setTarget(target === index ? null : index);
                       setError("");
@@ -130,6 +130,22 @@ export function ReaderChanges({
                 setDraft(e.target.value);
                 setError("");
               }}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && draft.trim() && draft !== action.selectedText) {
+                  e.preventDefault();
+                  apply(
+                    [
+                      {
+                        index: action.paragraphIndex,
+                        start: action.startOffset,
+                        before: action.selectedText,
+                        after: draft,
+                      },
+                    ],
+                    false
+                  );
+                }
+              }}
             />
             {error && (
               <p role="alert" className={`text-xs mt-2 ${dark ? "text-[#FF453A]" : "text-[#D70015]"}`}>
@@ -137,7 +153,7 @@ export function ReaderChanges({
               </p>
             )}
             <div className="flex items-center justify-between gap-3 mt-4">
-              <span className="text-xs opacity-60">修改阅读副本，保留版本历史</span>
+              <span className="text-xs opacity-60">⌘/Ctrl+Enter 保存 · 保留版本历史</span>
               <button
                 type="button"
                 className="apple-btn-primary shrink-0 disabled:opacity-40"

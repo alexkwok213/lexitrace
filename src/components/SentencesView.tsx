@@ -49,6 +49,8 @@ export function SentencesView({
   const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
   const [colorFilter, setColorFilter] = useState<string | null>(null);
   const [notesOnly, setNotesOnly] = useState(false);
+  const [longOnly, setLongOnly] = useState(false);
+  const [sortBy, setSortBy] = useState<"recent" | "longest" | "doc">("recent");
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [docFilter, setDocFilter] = useState<string>("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -103,8 +105,16 @@ export function SentencesView({
     window.speechSynthesis.speak(u);
   };
 
+  const countSentenceWords = (text: string) =>
+    (text.match(/[A-Za-z]+(?:'[A-Za-z]+)?/g) || []).length;
+
   const notedCount = useMemo(
     () => allSentenceItems.filter((h) => Boolean(h.userNote?.trim())).length,
+    [allSentenceItems]
+  );
+
+  const longSentenceCount = useMemo(
+    () => allSentenceItems.filter((h) => countSentenceWords(h.selectedText) >= 20).length,
     [allSentenceItems]
   );
 
@@ -119,6 +129,7 @@ export function SentencesView({
         if (filterMode === "marks" && !isMark) return false;
         if (filterMode === "saved" && isMark) return false;
         if (notesOnly && !h.userNote?.trim()) return false;
+        if (longOnly && countSentenceWords(h.selectedText) < 20) return false;
         if (colorFilter && (mark?.color || "").toLowerCase() !== colorFilter.toLowerCase()) {
           return false;
         }
@@ -135,9 +146,21 @@ export function SentencesView({
           (docMap.get(h.documentId)?.title || "").toLowerCase().includes(q)
         );
       })
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      .sort((a, b) => {
+        if (sortBy === "longest") {
+          const diff = countSentenceWords(b.selectedText) - countSentenceWords(a.selectedText);
+          if (diff !== 0) return diff;
+        } else if (sortBy === "doc") {
+          const da = docMap.get(a.documentId)?.title || "";
+          const db = docMap.get(b.documentId)?.title || "";
+          const cmp = da.localeCompare(db);
+          if (cmp !== 0) return cmp;
+          if (a.paragraphIndex !== b.paragraphIndex) return a.paragraphIndex - b.paragraphIndex;
+        }
+        return b.createdAt.localeCompare(a.createdAt);
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allSentenceItems, deferredQuery, filterMode, colorFilter, notesOnly, docFilter, docMap]);
+  }, [allSentenceItems, deferredQuery, filterMode, colorFilter, notesOnly, longOnly, sortBy, docFilter, docMap]);
 
   const handleCopy = async (s: HighlightItem) => {
     try {
@@ -320,11 +343,27 @@ export function SentencesView({
                 ))}
               </select>
             )}
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as "recent" | "longest" | "doc")}
+              className="apple-input !w-auto !py-1.5 !rounded-full !bg-white !text-[12.5px]"
+              aria-label="句子排序方式"
+            >
+              <option value="recent">最新收藏</option>
+              <option value="longest">最长优先</option>
+              <option value="doc">按文章顺序</option>
+            </select>
             <div className="relative w-full sm:w-60">
               <Search className="w-4 h-4 text-[#86868b] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape" && query) {
+                    e.preventDefault();
+                    setQuery("");
+                  }
+                }}
                 placeholder="搜索句子、批注或文章…"
                 className="apple-input !pl-9 !pr-8 !py-1.5 !rounded-full !bg-white"
               />
@@ -349,9 +388,10 @@ export function SentencesView({
               onClick={() => {
                 setColorFilter(null);
                 setNotesOnly(false);
+                setLongOnly(false);
               }}
               className={`px-2.5 py-1 rounded-full text-[12px] font-medium transition-colors cursor-pointer ${
-                colorFilter === null && !notesOnly
+                colorFilter === null && !notesOnly && !longOnly
                   ? "bg-[#1d1d1f] text-white"
                   : "bg-white text-[#6e6e73] border border-black/[0.07] hover:bg-black/[0.03]"
               }`}
@@ -363,13 +403,28 @@ export function SentencesView({
                 type="button"
                 aria-pressed={notesOnly}
                 onClick={() => setNotesOnly((v) => !v)}
-                className={`px-2.5 py-1 rounded-full text-[12px] font-medium transition-colors cursor-pointer ${
+                className={`px-2.5 py-1 rounded-full text-[12px] font-medium tabular-nums transition-colors cursor-pointer ${
                   notesOnly
                     ? "bg-[#1d1d1f] text-white"
                     : "bg-white text-[#6e6e73] border border-black/[0.07] hover:bg-black/[0.03]"
                 }`}
               >
                 有批注 {notedCount}
+              </button>
+            )}
+            {longSentenceCount > 0 && (
+              <button
+                type="button"
+                aria-pressed={longOnly}
+                onClick={() => setLongOnly((v) => !v)}
+                title="仅看 20 词以上的英文长难句"
+                className={`px-2.5 py-1 rounded-full text-[12px] font-medium tabular-nums transition-colors cursor-pointer ${
+                  longOnly
+                    ? "bg-[#1d1d1f] text-white"
+                    : "bg-white text-[#6e6e73] border border-black/[0.07] hover:bg-black/[0.03]"
+                }`}
+              >
+                长难句 ≥20词 ({longSentenceCount})
               </button>
             )}
             <div className="flex items-center gap-1.5 pl-1">
@@ -414,12 +469,14 @@ export function SentencesView({
                         {markStyleLabel(mark.style)} · {markColorLabel(mark.color)}
                       </span>
                     )}
-                    <span className="truncate">
+                    <span className="truncate tabular-nums">
                       {doc ? doc.title : "已删除的文章"} · 第 {s.paragraphIndex + 1} 段
+                      {countSentenceWords(s.selectedText) > 0 && ` · ${countSentenceWords(s.selectedText)} 词`}
                     </span>
                   </span>
                   <div className="flex items-center gap-0.5 shrink-0">
                     <button
+                      type="button"
                       onClick={() => toggleSpeak(s, 0.94)}
                       className={`apple-icon-btn !w-7 !h-7 ${
                         playingId === s.id ? "!bg-[#0071E3]/12 !text-[#0071E3]" : ""
@@ -492,6 +549,7 @@ export function SentencesView({
                       )}
                     </button>
                     <button
+                      type="button"
                       onClick={() => handleCopyMarkdownCard(s, doc)}
                       className="apple-icon-btn !w-7 !h-7"
                       title="复制 Obsidian 长难句卡片 (.md)"
@@ -505,6 +563,7 @@ export function SentencesView({
                     </button>
                     {doc && (
                       <button
+                        type="button"
                         onClick={() =>
                           onJumpToSource(
                             s.documentId,
@@ -521,6 +580,7 @@ export function SentencesView({
                       </button>
                     )}
                     <button
+                      type="button"
                       onClick={async () => {
                         const ok = await confirm({
                           title: mark ? "删除这条划线标记？" : "删除这条划线句子？",
@@ -591,7 +651,17 @@ export function SentencesView({
                       rows={2}
                       value={noteDraft}
                       onChange={(e) => setNoteDraft(e.target.value)}
-                      placeholder="写下你的理解、联想或使用场景…"
+                      onKeyDown={(e) => {
+                        if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                          e.preventDefault();
+                          onUpdateHighlight(s.id, { userNote: noteDraft.trim() || undefined });
+                          setEditingNoteId(null);
+                        } else if (e.key === "Escape") {
+                          e.preventDefault();
+                          setEditingNoteId(null);
+                        }
+                      }}
+                      placeholder="写下你的理解、联想或使用场景… (⌘+Enter 保存 · Esc 取消)"
                       className="apple-input !text-[13px]"
                     />
                     <div className="flex justify-end gap-2">

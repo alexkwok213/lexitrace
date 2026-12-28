@@ -5,6 +5,7 @@ import {
   Bookmark,
   Check,
   CheckCircle2,
+  Copy,
   Eye,
   HelpCircle,
   Loader2,
@@ -17,6 +18,7 @@ import {
   formatChunkedSentence,
   phraseKindLabel,
 } from "@/lib/guide-annotations";
+import { matchSkeletonAnchors } from "@/lib/learner-flow";
 import type {
   GuideDiscourseKind,
   GuideDiscourseMarker,
@@ -131,6 +133,7 @@ export function GuideAnnotationBlock({
   const [imitationResults, setImitationResults] = useState<
     Record<number, { score: number; isNatural: boolean; feedback: string; polished: string; error?: string }>
   >({});
+  const [copiedStructureIdx, setCopiedStructureIdx] = useState<number | null>(null);
 
   const uniqueDiscourseKinds = showDiscourseMap
     ? Array.from(new Set(discourseMarkers.map((d) => d.kind)))
@@ -256,6 +259,15 @@ export function GuideAnnotationBlock({
                 </span>
                 <button
                   type="button"
+                  onClick={() => speakWithRate(p.text, 0.92)}
+                  aria-label={`朗读词组 ${p.text}`}
+                  title="朗读词组"
+                  className="shrink-0 p-0.5 rounded-full text-[var(--text-tertiary)] hover:text-[var(--accent)] hover:bg-current/[0.07] transition-colors"
+                >
+                  <Volume2 className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
                   onClick={() => onSavePhrase(p)}
                   className={`shrink-0 p-0.5 rounded-full transition-colors ${
                     isSaved
@@ -291,7 +303,7 @@ export function GuideAnnotationBlock({
             )}
           </div>
           <p className="text-[var(--text-main)] font-medium leading-snug">{quiz.question}</p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          <div role="radiogroup" aria-label="段落理解微测选项" className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
             {quiz.options.map((opt, oIdx) => {
               const isCorrect = oIdx === quiz.answerIndex;
               const isSelected = oIdx === selectedQuizIdx;
@@ -314,6 +326,8 @@ export function GuideAnnotationBlock({
                 <button
                   key={oIdx}
                   type="button"
+                  role="radio"
+                  aria-checked={isSelected}
                   disabled={quizPicked}
                   onClick={() => handleSelectQuiz(oIdx)}
                   className={`text-left px-2.5 py-1.5 rounded-lg border text-[12px] leading-snug transition-all active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 ${btnStyle}`}
@@ -359,7 +373,25 @@ export function GuideAnnotationBlock({
                     <span className="text-[10.5px] font-medium text-[var(--text-tertiary)]">
                       熟词僻义
                     </span>
-                    <span className="font-serif-reading font-semibold text-[var(--text-main)]">{nw.word}</span>
+                    <button
+                      type="button"
+                      onClick={(e) =>
+                        onLookupPhrase(
+                          {
+                            text: nw.word,
+                            lemma: nw.word,
+                            kind: "idiom",
+                            meaning: nw.contextMeaning,
+                            source: "ai",
+                          },
+                          e
+                        )
+                      }
+                      title="点击查词典详情"
+                      className="font-serif-reading font-semibold text-[var(--text-main)] hover:text-[var(--accent)] transition-colors cursor-pointer"
+                    >
+                      {nw.word}
+                    </button>
                     <span className="text-[var(--text-tertiary)] line-through">{nw.commonMeaning}</span>
                     <span className="text-[var(--text-tertiary)]">→</span>
                     <span className="font-medium text-[var(--text-main)]">{nw.contextMeaning}</span>
@@ -422,6 +454,7 @@ export function GuideAnnotationBlock({
                         {hasSegments && (
                           <button
                             type="button"
+                            aria-pressed={xrayOn}
                             onClick={() =>
                               setXrayMap((prev) => ({ ...prev, [sIdx]: !prev[sIdx] }))
                             }
@@ -440,6 +473,7 @@ export function GuideAnnotationBlock({
                         )}
                         <button
                           type="button"
+                          aria-pressed={chunkOn}
                           onClick={() =>
                             setChunkOverrideMap((prev) => ({ ...prev, [sIdx]: !chunkOn }))
                           }
@@ -488,6 +522,29 @@ export function GuideAnnotationBlock({
                             <span>仿写</span>
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const copyPayload = st.skeleton
+                              ? `${st.sentence}\n主干：${st.skeleton}`
+                              : st.sentence;
+                            navigator.clipboard?.writeText(copyPayload).catch(() => {});
+                            setCopiedStructureIdx(sIdx);
+                            setTimeout(() => {
+                              setCopiedStructureIdx((cur) => (cur === sIdx ? null : cur));
+                            }, 1400);
+                          }}
+                          aria-label={copiedStructureIdx === sIdx ? "已复制句式" : "复制原句与主干"}
+                          title="复制原句与主干"
+                          className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[11px] transition-colors ${
+                            copiedStructureIdx === sIdx
+                              ? "text-[var(--accent)]"
+                              : "text-[var(--text-tertiary)] hover:text-[var(--text-main)] hover:bg-current/[0.07]"
+                          }`}
+                        >
+                          {copiedStructureIdx === sIdx ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                          <span>{copiedStructureIdx === sIdx ? "已复制" : "复制"}</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => onSaveStructureSentence(st.sentence, noteText)}
@@ -590,15 +647,29 @@ export function GuideAnnotationBlock({
                               } finally {
                                 setImitationLoading((prev) => ({ ...prev, [sIdx]: false }));
                               }
+                            } else if (e.key === "Escape") {
+                              e.preventDefault();
+                              setImitationOpen((prev) => ({ ...prev, [sIdx]: false }));
                             }
                           }}
-                          placeholder="照着上方句型写一句你自己的英文（⌘+Enter 提交 AI 点评）…"
+                          placeholder="照着上方句型写一句你自己的英文（⌘+Enter 提交 · Esc 收起）…"
                           className="w-full rounded-lg border border-[var(--border-subtle)] bg-transparent px-2.5 py-1.5 text-[12.5px] font-serif-reading text-[var(--text-main)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/30"
                         />
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] text-[var(--text-secondary)]">
-                            AI 将给出评分、纠错与母语润色版
-                          </span>
+                          {(() => {
+                            const draftText = imitationDrafts[sIdx] || "";
+                            const wc = (draftText.match(/[A-Za-z]+(?:'[A-Za-z]+)?/g) || []).length;
+                            const anchor = st.skeleton ? matchSkeletonAnchors(st.skeleton, draftText) : null;
+                            return (
+                              <span role="status" aria-live="polite" className="text-[11px] text-[var(--text-secondary)] tabular-nums">
+                                {wc > 0 ? `已写 ${wc} 词 · ` : ""}
+                                {anchor && anchor.total > 0 && wc > 0
+                                  ? `骨架匹配 ${anchor.matched}/${anchor.total} · `
+                                  : ""}
+                                AI 将给出评分、纠错与母语润色版
+                              </span>
+                            );
+                          })()}
                           <button
                             type="button"
                             disabled={Boolean(imitationLoading[sIdx]) || !(imitationDrafts[sIdx] || "").trim()}
@@ -649,7 +720,7 @@ export function GuideAnnotationBlock({
                         {imitationResults[sIdx] && !imitationResults[sIdx].error && (
                           <div className="rounded-lg bg-[var(--accent)]/[0.06] px-2.5 py-2 space-y-1.5 text-[12px]">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="font-semibold text-[var(--text-main)]">
+                              <span className="font-semibold tabular-nums text-[var(--text-main)]">
                                 评分 {imitationResults[sIdx].score}/10 ·{" "}
                                 {imitationResults[sIdx].isNatural ? "表达地道" : "可进一步优化"}
                               </span>

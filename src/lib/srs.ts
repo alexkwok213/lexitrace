@@ -129,3 +129,108 @@ export function describeReviewSchedule(
   if (diffDays === 1) return "明天复习";
   return `${diffDays} 天后复习`;
 }
+
+export interface SrsCardLike {
+  id: string;
+  srsStage: number;
+  nextReviewAt: string;
+  status: "new" | "learning" | "mastered";
+  reviewCount: number;
+}
+
+/** Identifies stubborn / frequently-lapsed cards (reviewed >= 3 times yet still at stage <= 1). */
+export function isLeechVocabCard(card: Pick<SrsCardLike, "srsStage" | "status" | "reviewCount">): boolean {
+  return card.status !== "mastered" && (card.reviewCount || 0) >= 3 && (card.srsStage || 0) <= 1;
+}
+
+export function computeLeechCards<T extends SrsCardLike>(cards: T[]): T[] {
+  return cards
+    .filter((c) => isLeechVocabCard(c))
+    .sort((a, b) => (b.reviewCount || 0) - (a.reviewCount || 0));
+}
+
+export interface ReviewSessionForecast {
+  overdue: number;
+  dueToday: number;
+  tomorrow: number;
+  next7Days: number;
+  leechCount: number;
+}
+
+export function computeReviewSessionForecast(
+  cards: SrsCardLike[],
+  nowMs = Date.now()
+): ReviewSessionForecast {
+  const dayMs = 86_400_000;
+  let overdue = 0;
+  let dueToday = 0;
+  let tomorrow = 0;
+  let next7Days = 0;
+  let leechCount = 0;
+
+  for (const c of cards) {
+    if (isLeechVocabCard(c)) leechCount += 1;
+    const t = Date.parse(c.nextReviewAt);
+    if (!Number.isFinite(t)) continue;
+    if (t <= nowMs) {
+      dueToday += 1;
+      if (nowMs - t >= dayMs) overdue += 1;
+    } else {
+      if (t <= nowMs + dayMs) tomorrow += 1;
+      if (t <= nowMs + 7 * dayMs) next7Days += 1;
+    }
+  }
+  return { overdue, dueToday, tomorrow, next7Days, leechCount };
+}
+
+/**
+ * Phase 111 (Andy Matuschak): Deterministic ±5% interval fuzz for intervals >= 4 days
+ * to avoid review bunching while keeping scheduling reproducible per card seed.
+ */
+export function applyIntervalFuzz(intervalDays: number, cardSeed: string): number {
+  const safe = Math.max(0, Math.round(intervalDays));
+  if (safe < 4) return safe;
+  let hash = 2166136261;
+  for (let i = 0; i < cardSeed.length; i += 1) {
+    hash ^= cardSeed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const normalized = ((hash >>> 0) % 1001) / 1000; // 0..1
+  const factor = 0.95 + normalized * 0.1; // 0.95..1.05
+  return Math.max(4, Math.round(safe * factor));
+}
+
+/**
+ * Phase 111: Clamp ease factor above a humane floor so difficult words never lock into permanent 1.3 punishment.
+ */
+export function clampEaseFactor(ease: number, floor = 1.5): number {
+  if (!Number.isFinite(ease)) return floor;
+  return Math.max(floor, Math.min(3.0, Math.round(ease * 100) / 100));
+}
+
+/**
+ * Phase 111: Progressive retrieval hint ladder (first letter / masked / length) without leaking the full answer.
+ */
+export function computeCardHintLadder(word: string, pos?: string): {
+  initial: string;
+  masked: string;
+  lengthLabel: string;
+  posHint: string;
+} {
+  const clean = word.trim();
+  const initial = clean ? clean[0] : "";
+  const masked = clean
+    .split(/\s+/)
+    .map((part) => {
+      if (part.length <= 2) return `${part[0] || ""}${"_".repeat(Math.max(0, part.length - 1))}`;
+      return `${part[0]}${"_".repeat(part.length - 2)}${part[part.length - 1]}`;
+    })
+    .join(" ");
+  const letterCount = clean.replace(/[^A-Za-z]/g, "").length;
+  return {
+    initial,
+    masked,
+    lengthLabel: `${letterCount} 字母`,
+    posHint: pos ? pos.trim() : "",
+  };
+}

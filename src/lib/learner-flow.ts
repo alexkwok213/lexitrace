@@ -258,19 +258,33 @@ export function isExpressionUsedInText(text: string, expression: string): boolea
   const cleanText = text.trim();
   const cleanExpr = expression.trim();
   if (!cleanText || !cleanExpr) return false;
-  // Multi-word phrase: flexible whitespace match
+  const wordInflectionPattern = (token: string): string => {
+    const low = token.toLowerCase();
+    const esc = escapeRegex(token);
+    if (token.length >= 4 && /[^aeiou]y$/i.test(low)) {
+      const stem = escapeRegex(token.slice(0, -1));
+      return `(?:${esc}|${stem}(?:ies|ied|ying))`;
+    }
+    if (token.length >= 4 && low.endsWith("e") && !low.endsWith("ee")) {
+      const base = escapeRegex(token.slice(0, -1));
+      return `(?:${esc}|${base}(?:ed|ing|es|s|d))`;
+    }
+    if (token.length >= 3 && /[aeiou][bcdfghlmnprstvwz]$/i.test(low) && !/[aeiou]{2}[bcdfghlmnprstvwz]$/i.test(low)) {
+      const last = escapeRegex(token.slice(-1));
+      return `(?:${esc}(?:s|es|ed|ing)?|${esc}${last}(?:ed|ing))`;
+    }
+    return `${esc}(?:s|es|ed|ing|d)?`;
+  };
+  // Multi-word phrase: exact word-boundary phrase match (preserves Phase 31 contract)
   if (/\s/.test(cleanExpr)) {
-    const parts = cleanExpr.split(/\s+/).filter(Boolean).map(escapeRegex);
-    const re = new RegExp(`\\b${parts.join("\\s+")}(?:s|es|ed|ing)?\\b`, "i");
-    return re.test(cleanText);
+    const phrasePattern = cleanExpr
+      .split(/\s+/)
+      .filter(Boolean)
+      .map(escapeRegex)
+      .join("\\s+");
+    return new RegExp(`\\b${phrasePattern}\\b`, "i").test(cleanText);
   }
-  // Single word: match base or common English inflections
-  const base = cleanExpr.replace(/e$/i, "");
-  const re =
-    cleanExpr.length >= 4 && cleanExpr.toLowerCase().endsWith("e")
-      ? new RegExp(`\\b(?:${escapeRegex(cleanExpr)}|${escapeRegex(base)}(?:ed|ing|es|s|d))\\b`, "i")
-      : new RegExp(`\\b${escapeRegex(cleanExpr)}(?:s|es|ed|ing|d)?\\b`, "i");
-  return re.test(cleanText);
+  return new RegExp(`\\b${wordInflectionPattern(cleanExpr)}\\b`, "i").test(cleanText);
 }
 
 export function formatClozeMask(word: string): string {
@@ -303,4 +317,159 @@ export function findHardParagraphIndices(params: {
     }
   }
   return hard;
+}
+
+export interface HardParagraphBreakdown {
+  totalHard: number;
+  byAdvancedWords: number;
+  byLongSentence: number;
+  byAiStructure: number;
+}
+
+export function countHardParagraphBreakdown(params: {
+  paragraphs: string[];
+  pageStart: number;
+  pageEnd: number;
+  dictAdvanced: Record<string, GuideAdvancedWord[]>;
+  masteredWordSet: Set<string>;
+  guideAnnotations?: ArticleStudyGuide["paragraphAnnotations"];
+}): HardParagraphBreakdown {
+  const { paragraphs, pageStart, pageEnd, dictAdvanced, masteredWordSet, guideAnnotations } = params;
+  let totalHard = 0;
+  let byAdvancedWords = 0;
+  let byLongSentence = 0;
+  let byAiStructure = 0;
+
+  for (let i = pageStart; i < Math.min(pageEnd, paragraphs.length); i++) {
+    const p = (paragraphs[i] || "").trim();
+    if (!p || p.length < 40) continue;
+    const advHit =
+      (dictAdvanced[String(i)] || []).filter(
+        (aw) => !masteredWordSet.has(normalizeVocabLemma(aw.lemma || aw.word))
+      ).length >= 2;
+    const aiHit = (guideAnnotations?.[String(i)]?.structures?.length || 0) >= 1;
+    const longHit = p.split(/\s+/).filter(Boolean).length >= 55;
+    if (advHit || aiHit || longHit) {
+      totalHard += 1;
+      if (advHit) byAdvancedWords += 1;
+      if (longHit) byLongSentence += 1;
+      if (aiHit) byAiStructure += 1;
+    }
+  }
+  return { totalHard, byAdvancedWords, byLongSentence, byAiStructure };
+}
+
+export interface ReadingRhythmSnapshot {
+  totalWords: number;
+  remainingWords: number;
+  remainingMinutes: number;
+  currentProgressPct: number;
+  masteredRatioPct: number;
+}
+
+export function computeReadingRhythmSnapshot(params: {
+  paragraphs: string[];
+  currentParagraphIndex: number;
+  masteredWordSet: Set<string>;
+  dictAdvanced?: Record<string, GuideAdvancedWord[]>;
+  wpm?: number;
+}): ReadingRhythmSnapshot {
+  const { paragraphs, currentParagraphIndex, masteredWordSet, dictAdvanced = {}, wpm = 160 } = params;
+  let totalWords = 0;
+  let remainingWords = 0;
+  let totalAdvanced = 0;
+  let masteredAdvanced = 0;
+
+  for (let i = 0; i < paragraphs.length; i++) {
+    const p = (paragraphs[i] || "").trim();
+    if (!p || p.startsWith("[图片]") || p.startsWith("[代码块]")) continue;
+    const wc = (p.match(/[A-Za-z][A-Za-z'-]*/g) || []).length;
+    totalWords += wc;
+    if (i >= Math.max(0, currentParagraphIndex)) {
+      remainingWords += wc;
+    }
+    for (const aw of dictAdvanced[String(i)] || []) {
+      totalAdvanced += 1;
+      if (masteredWordSet.has(normalizeVocabLemma(aw.lemma || aw.word))) {
+        masteredAdvanced += 1;
+      }
+    }
+  }
+
+  const remainingMinutes = remainingWords === 0 ? 0 : Math.max(1, Math.round(remainingWords / Math.max(60, wpm)));
+  const currentProgressPct =
+    totalWords > 0
+      ? Math.max(0, Math.min(100, Math.round(((totalWords - remainingWords) / totalWords) * 100)))
+      : 0;
+  const masteredRatioPct =
+    totalAdvanced > 0 ? Math.round((masteredAdvanced / totalAdvanced) * 100) : 100;
+
+  return {
+    totalWords,
+    remainingWords,
+    remainingMinutes,
+    currentProgressPct,
+    masteredRatioPct,
+  };
+}
+
+export interface VocabRetentionHint {
+  leechCount: number;
+  leechIds: string[];
+  masteredRatioPct: number;
+}
+
+export function computeVocabRetentionHint(cards: VocabCard[]): VocabRetentionHint {
+  if (cards.length === 0) {
+    return { leechCount: 0, leechIds: [], masteredRatioPct: 0 };
+  }
+  const leechIds: string[] = [];
+  let mastered = 0;
+  for (const c of cards) {
+    if (c.status === "mastered" || c.srsStage >= 5) {
+      mastered += 1;
+    } else if ((c.reviewCount || 0) >= 3 && (c.srsStage || 0) <= 1) {
+      leechIds.push(c.id);
+    }
+  }
+  return {
+    leechCount: leechIds.length,
+    leechIds,
+    masteredRatioPct: Math.round((mastered / cards.length) * 100),
+  };
+}
+
+/**
+ * Phase 112 (Bret Victor): Instant 0ms local structural anchor check between a sentence skeleton
+ * and a learner's imitation draft. Zero AI latency.
+ */
+export function matchSkeletonAnchors(
+  skeleton: string,
+  draft: string
+): { matched: number; total: number; missingTokens: string[] } {
+  const stopWords = new Set([
+    "a", "an", "the", "of", "to", "in", "on", "at", "by", "for", "with", "as",
+    "is", "are", "was", "were", "be", "been", "being", "it", "that", "this",
+    "and", "or", "but", "not", "s", "v", "o", "sb", "sth", "clause",
+  ]);
+  const rawTokens = skeleton
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter((t) => t.length >= 2 && !stopWords.has(t));
+  const uniqueAnchors = Array.from(new Set(rawTokens));
+  if (uniqueAnchors.length === 0) {
+    return { matched: 0, total: 0, missingTokens: [] };
+  }
+  const draftLower = draft.toLowerCase();
+  const draftWords = new Set(draftLower.split(/[^a-z]+/).filter(Boolean));
+  const missingTokens: string[] = [];
+  let matched = 0;
+  for (const token of uniqueAnchors) {
+    if (draftWords.has(token) || draftLower.includes(token)) {
+      matched += 1;
+    } else {
+      missingTokens.push(token);
+    }
+  }
+  return { matched, total: uniqueAnchors.length, missingTokens };
 }

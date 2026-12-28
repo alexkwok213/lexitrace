@@ -37,7 +37,7 @@ import {
   pickOxfordAccentAudio,
   resolveDefaultVocabDetailTab,
 } from "@/lib/oxford-ui";
-import { applyManualVocabStatus, describeReviewSchedule } from "@/lib/srs";
+import { applyManualVocabStatus, describeReviewSchedule, isLeechVocabCard } from "@/lib/srs";
 import type { AISettings, ConceptCard, DocumentItem, HighlightItem, VocabCard } from "@/lib/types";
 import { isPhraseEntry } from "@/lib/vocab-kind";
 import { OxfordEntryPanel } from "./OxfordEntryPanel";
@@ -135,10 +135,10 @@ export function VocabView({
   const deferredQuery = useDeferredValue(query);
   const [entryKindFilter, setEntryKindFilter] = useState<"all" | "word" | "phrase">("all");
   const [statusFilter, setStatusFilter] = useState<
-    "all" | "new" | "learning" | "mastered" | "bookmarked"
+    "all" | "new" | "learning" | "mastered" | "bookmarked" | "leech"
   >("all");
   const [docFilter, setDocFilter] = useState<string>("all");
-  const [sortBy, setSortBy] = useState<"recent" | "freq" | "alpha">("recent");
+  const [sortBy, setSortBy] = useState<"recent" | "due" | "freq" | "alpha">("recent");
   const [activeBandFilter, setActiveBandFilter] = useState<
     NonNullable<VocabViewProps["initialBandFilter"]> | null
   >(() => initialBandFilter ?? null);
@@ -337,7 +337,13 @@ export function VocabView({
         }
       }
       if (statusFilter === "bookmarked" && !v.bookmarked) return false;
-      if (statusFilter !== "all" && statusFilter !== "bookmarked" && v.status !== statusFilter) {
+      if (statusFilter === "leech" && !isLeechVocabCard(v)) return false;
+      if (
+        statusFilter !== "all" &&
+        statusFilter !== "bookmarked" &&
+        statusFilter !== "leech" &&
+        v.status !== statusFilter
+      ) {
         return false;
       }
       if (!q) return true;
@@ -348,6 +354,14 @@ export function VocabView({
         (v.personalNote || "").toLowerCase().includes(q)
       );
     });
+    if (sortBy === "due") {
+      return [...list].sort((a, b) => {
+        const ta = Date.parse(a.nextReviewAt) || 0;
+        const tb = Date.parse(b.nextReviewAt) || 0;
+        if (ta !== tb) return ta - tb;
+        return b.createdAt.localeCompare(a.createdAt);
+      });
+    }
     if (sortBy === "freq") {
       return [...list].sort((a, b) => {
         const fa = lemmaFreqMap.get(a.lemma.toLowerCase()) || 0;
@@ -361,6 +375,11 @@ export function VocabView({
     }
     return list;
   }, [vocabCards, entryKindFilter, bandWordSet, docFilter, docLemmaMap, statusFilter, query, sortBy, lemmaFreqMap]);
+
+  const leechCount = useMemo(
+    () => vocabCards.filter((v) => isLeechVocabCard(v)).length,
+    [vocabCards]
+  );
 
   const activeCard = useMemo(() => {
     const sel = (selectedLemma || "").toLowerCase();
@@ -825,6 +844,12 @@ export function VocabView({
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && query) {
+                  e.preventDefault();
+                  setQuery("");
+                }
+              }}
               placeholder="搜索单词、词组、释义或备注…"
               className="apple-input !pl-8 !pr-7 !py-1.5 !text-[12.5px] !bg-[#F5F5F7] !border-transparent focus:!bg-white"
             />
@@ -839,6 +864,11 @@ export function VocabView({
               </button>
             )}
           </div>
+          {(query.trim() || entryKindFilter !== "all" || statusFilter !== "all" || docFilter !== "all") && (
+            <div role="status" aria-live="polite" className="text-[11px] text-[#86868b] tabular-nums px-0.5">
+              当前显示 {filtered.length} / {vocabCards.length} 条
+            </div>
+          )}
           <div className="apple-segmented w-full !grid grid-cols-3">
             {(
               [
@@ -870,8 +900,10 @@ export function VocabView({
             ).map(([k, label]) => (
               <button
                 key={k}
+                type="button"
+                aria-pressed={statusFilter === k}
                 onClick={() => setStatusFilter(k)}
-                className={`px-2.5 py-1 rounded-full text-[11.5px] font-medium transition-colors ${
+                className={`px-2.5 py-1 rounded-full text-[11.5px] font-medium transition-colors cursor-pointer ${
                   statusFilter === k
                     ? "bg-[#1d1d1f] text-white"
                     : "bg-[#F2F2F5] text-[#5e5e63] hover:bg-[#E8E8ED]"
@@ -880,6 +912,21 @@ export function VocabView({
                 {label}
               </button>
             ))}
+            {leechCount > 0 && (
+              <button
+                type="button"
+                aria-pressed={statusFilter === "leech"}
+                onClick={() => setStatusFilter(statusFilter === "leech" ? "all" : "leech")}
+                title="筛选多次复习仍易忘的顽固词"
+                className={`px-2.5 py-1 rounded-full text-[11.5px] font-medium tabular-nums transition-colors cursor-pointer ${
+                  statusFilter === "leech"
+                    ? "bg-[#1d1d1f] text-white"
+                    : "bg-[#F2F2F5] text-[#5e5e63] hover:bg-[#E8E8ED]"
+                }`}
+              >
+                顽固词 {leechCount}
+              </button>
+            )}
           </div>
           <div className="flex items-center gap-1.5">
             {vocabDocs.length > 0 && (
@@ -899,11 +946,12 @@ export function VocabView({
             )}
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as "recent" | "freq" | "alpha")}
+              onChange={(e) => setSortBy(e.target.value as "recent" | "due" | "freq" | "alpha")}
               className="apple-input !w-auto !py-1.5 !pl-2.5 !pr-7 !text-[11.5px] !rounded-lg shrink-0"
               title="排序方式"
             >
               <option value="recent">最新</option>
+              <option value="due">复习到期优先</option>
               <option value="freq">高频优先</option>
               <option value="alpha">A–Z</option>
             </select>
@@ -1163,6 +1211,17 @@ export function VocabView({
                         </button>
                       </>
                     )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        speakWithAccent(activeCard.word, "en-US", `slow:${activeCard.word}`, 0.7)
+                      }
+                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium tabular-nums bg-[#F2F2F5] text-[#5e5e63] hover:bg-[#0071E3]/12 hover:text-[#0071E3] transition-colors cursor-pointer"
+                      title="0.7× 慢速跟读发音"
+                      aria-label="0.7倍慢速发音"
+                    >
+                      0.7×
+                    </button>
                     {audioError && (
                       <span role="alert" className="text-[11.5px] text-[#D70015]">{audioError}</span>
                     )}
@@ -1227,6 +1286,7 @@ export function VocabView({
                       )}
                     </button>
                     <button
+                      type="button"
                       onClick={() =>
                         onUpdateVocab(activeCard.id, { bookmarked: !activeCard.bookmarked })
                       }
@@ -1389,7 +1449,16 @@ export function VocabView({
                         rows={2}
                         value={draftMeaning}
                         onChange={(e) => setDraftMeaning(e.target.value)}
-                        placeholder="写下你最想记住的释义…"
+                        onKeyDown={(e) => {
+                          if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && draftMeaning.trim()) {
+                            e.preventDefault();
+                            saveMemoryEditor();
+                          } else if (e.key === "Escape") {
+                            e.preventDefault();
+                            setEditingMemory(false);
+                          }
+                        }}
+                        placeholder="写下你最想记住的释义… (⌘+Enter 保存 · Esc 取消)"
                         className="apple-input !bg-white !text-[13.5px] leading-relaxed"
                       />
                     </div>
@@ -1402,7 +1471,16 @@ export function VocabView({
                         rows={2}
                         value={draftNote}
                         onChange={(e) => setDraftNote(e.target.value)}
-                        placeholder="记一下易混词、工程语境或个人联想…"
+                        onKeyDown={(e) => {
+                          if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && draftMeaning.trim()) {
+                            e.preventDefault();
+                            saveMemoryEditor();
+                          } else if (e.key === "Escape") {
+                            e.preventDefault();
+                            setEditingMemory(false);
+                          }
+                        }}
+                        placeholder="记一下易混词、工程语境或个人联想… (⌘+Enter 保存 · Esc 取消)"
                         className="apple-input !bg-white !text-[13px] leading-relaxed"
                       />
                     </div>
@@ -1518,6 +1596,9 @@ export function VocabView({
                       }}
                       onSpeakText={(text) =>
                         speakWithAccent(text, "en-US", `ex:${text.slice(0, 32)}`, 0.92)
+                      }
+                      onSpeakSlowText={(text) =>
+                        speakWithAccent(text, "en-US", `ex-slow:${text.slice(0, 32)}`, 0.7)
                       }
                     />
 

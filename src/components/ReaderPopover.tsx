@@ -10,6 +10,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Copy,
   History,
   Loader2,
   MessageSquarePlus,
@@ -188,6 +189,8 @@ export interface ReaderPopoverProps {
   onActiveOxfordChange: (entry: OxfordEntry | null) => void;
   popupAlreadyInVocab: boolean;
   existingVocabCard?: VocabCard;
+  priorLookupCount?: number;
+  onUpdateVocabMeaning?: (meaning: string) => void;
   onOpenWordInVocab?: (lemma: string) => void;
   stopOxfordAudioRef: React.MutableRefObject<() => void>;
   onBeforePlayOxfordAudio: () => void;
@@ -239,6 +242,8 @@ export function ReaderPopover({
   onActiveOxfordChange,
   popupAlreadyInVocab,
   existingVocabCard,
+  priorLookupCount = 0,
+  onUpdateVocabMeaning,
   onOpenWordInVocab,
   stopOxfordAudioRef,
   onBeforePlayOxfordAudio,
@@ -269,6 +274,7 @@ export function ReaderPopover({
   const [noteDraft, setNoteDraft] = useState(activeHighlight?.userNote || "");
   const [noteDirty, setNoteDirty] = useState(false);
   const [showDictDetails, setShowDictDetails] = useState(false);
+  const [copiedHeadword, setCopiedHeadword] = useState(false);
   const [activeMdxIdx, setActiveMdxIdx] = useState(0);
   const [showMdxPanel, setShowMdxPanel] = useState(true);
 
@@ -612,10 +618,12 @@ export function ReaderPopover({
           variant === "docked" ? "" : "cursor-grab active:cursor-grabbing"
         }`}
       >
-        <div className="apple-segmented">
+        <div className="apple-segmented" role="tablist" aria-label="查词视图切换">
           {popup.mode === "word" && (
             <button
               type="button"
+              role="tab"
+              aria-selected={popup.sourceTab === "dict"}
               data-active={popup.sourceTab === "dict"}
               onClick={() =>
                 onUpdatePopup((p) => (p ? { ...p, sourceTab: "dict", error: undefined } : null))
@@ -626,6 +634,8 @@ export function ReaderPopover({
           )}
           <button
             type="button"
+            role="tab"
+            aria-selected={popup.sourceTab === "ai"}
             data-active={popup.sourceTab === "ai"}
             onClick={() => {
               if (popup.mode === "word" && !popup.result && !popup.loading && aiReady) {
@@ -639,6 +649,8 @@ export function ReaderPopover({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={popup.sourceTab === "explain"}
             data-active={popup.sourceTab === "explain"}
             onClick={() => {
               if (popup.explainText) {
@@ -871,9 +883,13 @@ export function ReaderPopover({
                 noteFlushRef.current.noteDirty = false;
                 setNoteDirty(false);
                 onSaveNote(noteDraft.trim());
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setShowNoteEditor(false);
               }
             }}
-            placeholder="写下批注… (⌘+Enter 保存)"
+            placeholder="写下批注… (⌘+Enter 保存 · Esc 收起)"
             className={`w-full rounded-lg border px-2.5 py-1.5 text-[12.5px] leading-snug resize-none focus:outline-none focus:ring-2 focus:ring-[#0071E3]/30 ${
               isDark
                 ? "bg-zinc-900/80 border-white/12 text-zinc-100 placeholder:text-zinc-500"
@@ -957,7 +973,7 @@ export function ReaderPopover({
             <div className="flex items-baseline gap-2 flex-wrap">
               <span
                 className={`font-semibold leading-snug break-words select-text ${
-                  popup.mode === "word" ? "text-[20px] tracking-[-0.02em]" : "text-[13.5px] line-clamp-2"
+                  popup.mode === "word" ? "text-[20px] tracking-[-0.025em] tabular-nums" : "text-[13.5px] line-clamp-2"
                 } ${ts.title}`}
               >
                 {displayHeadword}
@@ -970,6 +986,16 @@ export function ReaderPopover({
                 ) : (
                   <span className={`font-serif-reading italic text-[12.5px] ${ts.muted}`}>{displayPos}</span>
                 )
+              )}
+              {popup.mode === "word" && priorLookupCount >= 2 && (
+                <span
+                  title={`历史累计查阅 ${priorLookupCount} 次`}
+                  className={`text-[10.5px] font-medium tabular-nums px-1.5 py-0.5 rounded-full ${
+                    isDark ? "bg-white/[0.07] text-zinc-400" : "bg-black/[0.045] text-[#6e6e73]"
+                  }`}
+                >
+                  已查 {priorLookupCount} 次
+                </span>
               )}
             </div>
 
@@ -1064,6 +1090,61 @@ export function ReaderPopover({
               </button>
             )}
 
+            {popup.mode === "word" && (
+              <button
+                type="button"
+                onClick={() => {
+                  stopOxfordAudio();
+                  const targetWord = displayHeadword || popup.selectedText;
+                  if (typeof window !== "undefined" && window.speechSynthesis) {
+                    window.speechSynthesis.cancel();
+                    const u = new SpeechSynthesisUtterance(targetWord);
+                    u.lang = "en-US";
+                    u.rate = 0.7;
+                    window.speechSynthesis.speak(u);
+                  } else {
+                    onSpeakOnce(targetWord);
+                  }
+                }}
+                title="0.7× 慢速跟读发音"
+                aria-label="0.7倍慢速发音"
+                className={`inline-flex items-center justify-center rounded-full px-1.5 py-1 text-[10.5px] font-medium tabular-nums transition-all active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/30 ${
+                  isDark
+                    ? "bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12]"
+                    : "bg-black/[0.04] text-[#515154] hover:bg-current/[0.09]"
+                }`}
+              >
+                0.7×
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                const headwordText = displayHeadword || popup.selectedText;
+                const gloss =
+                  popup.result?.translation ||
+                  popup.dictResult?.oxford?.senses?.[0]?.zh ||
+                  popup.dictResult?.chineseMeanings?.[0] ||
+                  "";
+                const payload = gloss ? `${headwordText} — ${gloss}` : headwordText;
+                navigator.clipboard?.writeText(payload).catch(() => {});
+                setCopiedHeadword(true);
+                setTimeout(() => setCopiedHeadword(false), 1400);
+              }}
+              title="复制词条与释义"
+              aria-label={copiedHeadword ? "已复制词条" : "复制词条与释义"}
+              className={`w-7 h-7 rounded-full flex items-center justify-center transition-all active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/30 ${
+                copiedHeadword
+                  ? isDark
+                    ? "text-[#64D2FF]"
+                    : "text-[#0071E3]"
+                  : `${ts.muted} hover:bg-current/5`
+              }`}
+            >
+              {copiedHeadword ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            </button>
+
             {popup.sourceTab === "ai" && popup.result && aiReady && (
               <button
                 type="button"
@@ -1088,7 +1169,7 @@ export function ReaderPopover({
 
       {/* Scrollable Body (2.5x taller reading space!) */}
       <div
-        className={`flex-1 min-h-0 overflow-y-auto popup-scroll px-3.5 py-3 space-y-3 ${ts.body}`}
+        className={`flex-1 min-h-0 overflow-y-auto popup-scroll scroll-pt-3 px-3.5 py-3 space-y-3 ${ts.body}`}
       >
         {/* Saved note preview card when not editing */}
         {hasNote && !showNoteEditor && (
@@ -1233,11 +1314,11 @@ export function ReaderPopover({
                   playingKey={playingKey}
                   onPlayAudio={playOxfordAudio}
                   onEntryChange={(next) => {
-                    if (next.word !== oxfordInitial.word) return;
                     stopOxfordAudio();
                     onActiveOxfordChange(next);
                   }}
                   onOpenImage={onOpenImage}
+                  onPickSenseMeaning={onUpdateVocabMeaning}
                   onSpeakText={(text) => {
                     stopOxfordAudio();
                     onSpeakOnce(text);
@@ -1558,7 +1639,7 @@ export function ReaderPopover({
               }
               className={`w-full py-1 flex items-center justify-between text-[11.5px] ${ts.muted}`}
             >
-              <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-1.5 tabular-nums">
                 <History className="w-3 h-3" />
                 其他语境 ({popup.otherContexts.length})
               </span>

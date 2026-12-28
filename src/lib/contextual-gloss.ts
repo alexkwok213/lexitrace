@@ -12,6 +12,7 @@ const TECH_SIGNAL_PATTERNS: RegExp[] = [
   /\bdocumentation\b|\bmarkdown\b|\btypescript\b|\bjavascript\b|\bpython\b|\brust\b|\bgolang\b/i,
   /\barchitecture\b|\babstraction\b|\bartifact\b|\bsandbox\b|\bbenchmark\b|\binference\b|\btoken\b/i,
   /\bdistillation\b|\bquantization\b|\breranking\b|\bagentic\b|\borchestrator\b|\blatency\b|\bthroughput\b|\bembedding\b/i,
+  /\btransformer\b|\brlhf\b|\blora\b|\btokenizer\b|\bkv cache\b|\bsystem prompt\b/i,
 ];
 
 const BUSINESS_SIGNAL_PATTERNS: RegExp[] = [
@@ -22,6 +23,7 @@ const BUSINESS_SIGNAL_PATTERNS: RegExp[] = [
   /\bstakeholder\b|\bquarterly\b|\bfiscal\b|\bacquisition\b|\bipo\b|\bmonetize\b/i,
   /\bpricing\b|\bsubscription\b|\benterprise\b|\bgrowth\b|\brunway\b|\bburn rate\b/i,
   /\barr\b|\bmrr\b|\bcap table\b|\bterm sheet\b|\bliquidity\b|\bunit economics\b|\bmacro\b/i,
+  /\bcapex\b|\bopex\b|\bcac\b|\bltv\b|\bguidance\b|\btake rate\b/i,
 ];
 
 const ACADEMIC_SIGNAL_PATTERNS: RegExp[] = [
@@ -31,6 +33,7 @@ const ACADEMIC_SIGNAL_PATTERNS: RegExp[] = [
   /\bqualitative\b|\bquantitative\b|\bcontrol group\b|\bconfounding\b|\bmeta-analysis\b/i,
   /\bresearchers\b|\bscholars\b|\buniversity\b|\bjournal\b|\bexperiment\b|\bfindings\b/i,
   /\bnull hypothesis\b|\bliterature review\b|\bconfounder\b|\boutlier\b|\breplicable\b|\bextrapolate\b/i,
+  /\bablation\b|\bbayesian\b|\btaxonomy\b|\bcorroborate\b|\bspurious\b/i,
 ];
 
 /**
@@ -241,6 +244,39 @@ const TECH_CONTEXT_GLOSSES: Record<string, string> = {
   "tool use": "工具调用",
   "function calling": "函数调用",
   "prompt injection": "提示词注入",
+  rag: "检索增强生成 (RAG)",
+  "agent loop": "智能体循环",
+  checkpoint: "检查点；状态快照",
+  backpressure: "背压控制",
+  idempotency: "幂等性",
+  "circuit breaker": "熔断器",
+  "rate limit": "限流；速率限制",
+  hydration: "水合（前端注水）",
+  streaming: "流式传输",
+  "side effect": "副作用",
+  monotonic: "单调递增的",
+  determinism: "确定性",
+  "context rot": "上下文腐化",
+  compaction: "上下文压缩",
+  subagent: "子智能体",
+  "tool call": "工具调用",
+  "prompt caching": "提示词缓存",
+  "speculative decoding": "推测解码",
+  attention: "注意力机制",
+  transformer: "Transformer 架构",
+  "kv cache": "键值缓存 (KV Cache)",
+  lora: "低秩微调 (LoRA)",
+  rlhf: "人类反馈强化学习 (RLHF)",
+  "synthetic data": "合成数据",
+  "vector db": "向量数据库",
+  tokenizer: "分词器",
+  "system prompt": "系统提示词",
+  "structured output": "结构化输出",
+  "chain of thought": "思维链 (CoT)",
+  "tool schema": "工具参数模式",
+  "context engineering": "上下文工程",
+  sandboxed: "沙箱隔离的",
+  "token budget": "词元预算",
 };
 
 /**
@@ -292,6 +328,26 @@ const BUSINESS_CONTEXT_GLOSSES: Record<string, string> = {
   cadence: "运营节奏",
   headwind: "逆风；不利因素",
   tailwind: "顺风；利好趋势",
+  "net retention": "净收入留存率 (NDR)",
+  "gross margin": "毛利率",
+  "payback period": "回本周期",
+  cohort: "同期群；用户队列",
+  "go-to-market": "市场进入策略 (GTM)",
+  pmf: "产品市场契合度 (PMF)",
+  "pricing power": "定价权",
+  "operating leverage": "经营杠杆",
+  "free cash flow": "自由现金流",
+  "switching cost": "迁移成本；转换成本",
+  multiple: "估值倍数",
+  guidance: "业绩指引",
+  capex: "资本支出 (CapEx)",
+  opex: "运营支出 (OpEx)",
+  arr: "年度经常性收入 (ARR)",
+  mrr: "月度经常性收入 (MRR)",
+  cac: "获客成本 (CAC)",
+  ltv: "客户生命周期价值 (LTV)",
+  ebitda: "息税折旧摊销前利润",
+  "take rate": "抽佣率；平台分成比",
 };
 
 /**
@@ -328,6 +384,26 @@ const ACADEMIC_CONTEXT_GLOSSES: Record<string, string> = {
   significance: "统计显著性",
   replicate: "复现（实验）",
   replication: "实验复现",
+  ablation: "消融实验",
+  "inductive bias": "归纳偏置",
+  generalization: "泛化能力",
+  overfitting: "过拟合",
+  causality: "因果关系",
+  bayesian: "贝叶斯（方法）",
+  prior: "先验分布",
+  posterior: "后验分布",
+  taxonomy: "分类体系",
+  heuristic: "启发式方法",
+  corroborate: "佐证；证实",
+  nuance: "细微差别；微妙之处",
+  caveat: "限定条件；警示说明",
+  salient: "显著的；突出的",
+  spurious: "伪相关的；虚假的",
+  conflate: "混为一谈；混淆",
+  tenuous: "站不住脚的；薄弱的",
+  ubiquitous: "无处不在的",
+  parsimonious: "简约的（模型）",
+  orthogonal: "正交的；互不相关的",
 };
 
 /**
@@ -386,6 +462,16 @@ const GENERAL_CLEAN_GLOSSES: Record<string, string> = {
   "north star": "北极星指标；核心方向",
   "low-hanging fruit": "易得成果；唾手可得的改进",
   "diminishing returns": "边际效益递减",
+  "at first glance": "乍一看；初看之下",
+  "by extension": "推而广之；由此延伸",
+  "all things considered": "综合来看；总而言之",
+  "in its own right": "凭自身实力；本身就",
+  "at face value": "按字面意思；流于表面",
+  "second nature": "第二天性；习以为常",
+  "across the board": "全面地；普遍地",
+  "to be sure": "诚然；不可否认",
+  "case in point": "恰当的例证",
+  "in short order": "很快；迅速地",
 };
 
 const NON_RESIDENTIAL_LIVE_IN_OBJECTS =
@@ -403,8 +489,11 @@ export function cleanShortChineseGloss(raw: string): string {
   if (!firstLine) return "";
 
   let cleaned = firstLine
+    .replace(/\u3000/g, " ")
+    .replace(/^(?:\d+[.)、]\s*|[①②③④⑤⑥⑦⑧⑨⑩]\s*)/, "")
     .replace(/^(?:[a-z]+\.\s*)+/i, "")
     .replace(/^(?:[\[【(（〈《][^\]】)）〉》]{1,10}[\]】)）〉》]\s*)+/, "")
+    .replace(/\s*[\[【〈][^\]】〉]{1,8}[\]】〉]\s*/g, " ")
     .replace(/(?:\.{3,}|…+)$/, "")
     .trim();
 
@@ -440,35 +529,44 @@ export function cleanShortChineseGloss(raw: string): string {
  * Resolves the most accurate, concise Chinese gloss for a word or phrase given
  * the article domain and optional surrounding sentence/paragraph context.
  */
-export function resolveContextualGloss(
+export function resolveContextualGlossWithMeta(
   term: string,
   rawGloss: string,
   domain: ArticleDomain = "general",
   contextText?: string
-): string {
+): { gloss: string; overridden: boolean; domain: ArticleDomain } {
   const key = term.trim().toLowerCase().replace(/\s+/g, " ");
   if (key) {
     if (domain === "tech" && TECH_CONTEXT_GLOSSES[key]) {
-      return TECH_CONTEXT_GLOSSES[key];
+      return { gloss: TECH_CONTEXT_GLOSSES[key], overridden: true, domain: "tech" };
     }
     if (domain === "business" && BUSINESS_CONTEXT_GLOSSES[key]) {
-      return BUSINESS_CONTEXT_GLOSSES[key];
+      return { gloss: BUSINESS_CONTEXT_GLOSSES[key], overridden: true, domain: "business" };
     }
     if (domain === "academic" && ACADEMIC_CONTEXT_GLOSSES[key]) {
-      return ACADEMIC_CONTEXT_GLOSSES[key];
+      return { gloss: ACADEMIC_CONTEXT_GLOSSES[key], overridden: true, domain: "academic" };
     }
     if (
       (key === "live in" || key === "lives in" || key === "lived in" || key === "living in") &&
       contextText &&
       NON_RESIDENTIAL_LIVE_IN_OBJECTS.test(contextText)
     ) {
-      return "位于；存放在";
+      return { gloss: "位于；存放在", overridden: true, domain };
     }
     if (GENERAL_CLEAN_GLOSSES[key]) {
-      return GENERAL_CLEAN_GLOSSES[key];
+      return { gloss: GENERAL_CLEAN_GLOSSES[key], overridden: true, domain: "general" };
     }
   }
-  return cleanShortChineseGloss(rawGloss);
+  return { gloss: cleanShortChineseGloss(rawGloss), overridden: false, domain };
+}
+
+export function resolveContextualGloss(
+  term: string,
+  rawGloss: string,
+  domain: ArticleDomain = "general",
+  contextText?: string
+): string {
+  return resolveContextualGlossWithMeta(term, rawGloss, domain, contextText).gloss;
 }
 
 const CAUSATIVE_IT_FOLLOWERS =
@@ -494,7 +592,11 @@ export function isFalsePositivePhraseInContext(
     key === "take it" ||
     key === "find it" ||
     key === "leave it" ||
-    key === "give it"
+    key === "give it" ||
+    key === "see it" ||
+    key === "call it" ||
+    key === "work it" ||
+    key === "play it"
   ) {
     const after = paragraph.slice(end, Math.min(paragraph.length, end + 48));
     if (CAUSATIVE_IT_FOLLOWERS.test(after) || /^\s+a\s+(?:try|shot|go|chance|rest|break)\b/i.test(after)) {

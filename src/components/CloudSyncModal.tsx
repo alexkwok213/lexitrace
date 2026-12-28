@@ -264,18 +264,18 @@ export function CloudSyncModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div role="dialog" aria-modal="true" aria-label="账号与同步" className="apple-modal w-full max-w-md max-h-[90vh] overflow-y-auto">
+      <div role="dialog" aria-modal="true" aria-labelledby="cloud-sync-modal-title" className="apple-modal w-full max-w-md max-h-[90vh] overflow-y-auto">
         <div className="px-6 pt-5 pb-4 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-[9px] bg-[#F5F5F7] text-[#1d1d1f] flex items-center justify-center">
-              <Cloud className="w-4 h-4" />
+              <Cloud className="w-4 h-4" aria-hidden="true" />
             </div>
             <div>
-              <h2 className="text-[16px] font-semibold text-[#1d1d1f]">账号与同步</h2>
+              <h2 id="cloud-sync-modal-title" className="text-[16px] font-semibold text-[#1d1d1f]">账号与同步</h2>
               <p className="text-[12px] text-[#86868b]">在多台设备间同步文章、单词与笔记</p>
             </div>
           </div>
-          <button onClick={onClose} className="apple-icon-btn" aria-label="关闭">
+          <button type="button" onClick={onClose} className="apple-icon-btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40" aria-label="关闭">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -322,6 +322,7 @@ export function CloudSyncModal({
                       onChange={(e) => setNewUsername(e.target.value)}
                       placeholder="新的用户名"
                       autoComplete="username"
+                      spellCheck={false}
                       maxLength={32}
                       className="apple-input"
                       autoFocus
@@ -354,6 +355,7 @@ export function CloudSyncModal({
                     {formatLocalSummaryParts(localSummary).join("、")}。合并时会自动去重。
                   </p>
                   <button
+                    type="button"
                     onClick={handleMigrateLocal}
                     disabled={migrating}
                     className="apple-btn-primary w-full"
@@ -371,7 +373,7 @@ export function CloudSyncModal({
                 </div>
               )}
 
-              <button onClick={handleSignOut} disabled={loading} className="apple-btn w-full">
+              <button type="button" onClick={handleSignOut} disabled={loading} className="apple-btn w-full">
                 <LogOut className="w-3.5 h-3.5" /> 退出登录
               </button>
             </div>
@@ -420,6 +422,7 @@ export function CloudSyncModal({
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="你的专属用户名"
                     autoComplete="username"
+                    spellCheck={false}
                     maxLength={32}
                     className="apple-input"
                   />
@@ -451,6 +454,7 @@ export function CloudSyncModal({
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@example.com"
                     autoComplete="email"
+                    spellCheck={false}
                     className="apple-input"
                   />
                   <p className="text-[11.5px] text-[#86868b] mt-1.5">用于接收验证邮件和找回密码</p>
@@ -465,6 +469,7 @@ export function CloudSyncModal({
                     onChange={(e) => setIdentifier(e.target.value)}
                     placeholder="输入用户名或邮箱"
                     autoComplete="username"
+                    spellCheck={false}
                     className="apple-input"
                   />
                 </div>
@@ -496,13 +501,14 @@ export function CloudSyncModal({
 
               <button
                 type="submit"
+                aria-busy={loading}
                 disabled={
                   loading ||
                   (mode === "signup" && Boolean(usernameHint && usernameHint.kind === "error"))
                 }
                 className="apple-btn-primary w-full !py-2.5"
               >
-                {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
                 {mode === "signin" ? "登录" : "注册并发送验证邮件"}
               </button>
             </form>
@@ -515,7 +521,7 @@ export function CloudSyncModal({
           )}
 
           {notice && (
-            <div className="p-3 rounded-xl bg-[#0071E3]/[0.06] text-[12.5px] text-[#0071E3] leading-relaxed">
+            <div role="status" aria-live="polite" className="p-3 rounded-xl bg-[#0071E3]/[0.06] text-[12.5px] text-[#0071E3] leading-relaxed">
               {notice}
             </div>
           )}

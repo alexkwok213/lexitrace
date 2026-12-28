@@ -225,6 +225,16 @@ export const BUILTIN_PHRASES: Record<string, BuiltinPhraseEntry> = {
   "in the same vein": { meaning: "本着同样思路；类似地", kind: "idiom" },
   "to put it another way": { meaning: "换句话说；换言之", kind: "phrase" },
   "for all intents and purposes": { meaning: "实际上；几乎在所有方面", kind: "idiom" },
+  "at first glance": { meaning: "乍一看；初看之下", kind: "phrase" },
+  "by extension": { meaning: "推而广之；由此引申", kind: "phrase" },
+  "in its own right": { meaning: "凭自身实力；本身就", kind: "idiom" },
+  "at face value": { meaning: "按字面意思；照表面看", kind: "idiom" },
+  "across the board": { meaning: "全面地；一视同仁地", kind: "idiom" },
+  "all things considered": { meaning: "综合来看；通盘考虑", kind: "phrase" },
+  "to be sure": { meaning: "诚然；不可否认", kind: "phrase" },
+  "case in point": { meaning: "恰当的例证", kind: "idiom" },
+  "in hindsight": { meaning: "事后看来", kind: "phrase" },
+  "by and large": { meaning: "总体来说；大体上", kind: "idiom" },
 };
 
 /** Irregular English verb forms -> base lemma for phrasal verb matching */

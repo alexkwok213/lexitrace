@@ -591,6 +591,7 @@ export function AICompanionSidebar({
         <div className="flex items-center gap-0.5 shrink-0">
           {showChatActions && (
             <button
+              type="button"
               onClick={async () => {
                 if (chatMessages.length === 0) return;
                 const ok = await confirm({
@@ -612,6 +613,7 @@ export function AICompanionSidebar({
             </button>
           )}
           <button
+            type="button"
             onClick={() => {
               const nextWide = !isWide;
               setIsWide(nextWide);
@@ -619,11 +621,13 @@ export function AICompanionSidebar({
             }}
             className="hidden lg:inline-flex apple-icon-btn !w-8 !h-8"
             title={isWide ? "恢复默认宽度" : "加宽面板"}
+            aria-label={isWide ? "恢复默认宽度" : "加宽面板"}
           >
             {isWide ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
           {showChatActions && (
             <button
+              type="button"
               onClick={handleSummarizeToKnowledge}
               disabled={summarizing}
               className="apple-btn !py-1 !px-2.5 !text-[12px] ml-1"
@@ -639,6 +643,7 @@ export function AICompanionSidebar({
           )}
           {onCloseMobile && (
             <button
+              type="button"
               onClick={onCloseMobile}
               className="lg:hidden apple-icon-btn !w-8 !h-8 ml-0.5"
               aria-label="关闭面板"
@@ -665,6 +670,7 @@ export function AICompanionSidebar({
               <div className="p-3.5 rounded-2xl bg-white border border-black/[0.06] flex items-center justify-between gap-3">
                 <span className="text-[12px] text-[#6e6e73]">连接 AI 后即可对话和总结</span>
                 <button
+                  type="button"
                   onClick={onOpenSettings}
                   className="apple-btn-primary !py-1.5 !px-3 !text-[12px] shrink-0"
                 >
@@ -679,9 +685,10 @@ export function AICompanionSidebar({
                 {STARTER_QUESTIONS.map((q) => (
                   <button
                     key={q}
+                    type="button"
                     onClick={() => handleSend(q)}
                     disabled={chatLoading}
-                    className="w-full text-left px-3.5 py-2.5 rounded-xl bg-white border border-black/[0.06] hover:border-black/[0.14] text-[12.5px] text-[#1d1d1f] transition-colors"
+                    className="w-full text-left px-3.5 py-2.5 rounded-xl bg-white border border-black/[0.06] hover:border-black/[0.14] text-[12.5px] text-[#1d1d1f] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 transition-all"
                   >
                     {q}
                   </button>
@@ -695,10 +702,11 @@ export function AICompanionSidebar({
                 {featuredSkills.map((sk) => (
                   <button
                     key={sk.id}
+                    type="button"
                     onClick={() => handleSend(sk.prompt, sk.name)}
                     disabled={chatLoading}
                     title={sk.shortDesc}
-                    className="text-left px-3 py-2.5 rounded-xl bg-white border border-black/[0.06] hover:border-black/[0.14] transition-colors"
+                    className="text-left px-3 py-2.5 rounded-xl bg-white border border-black/[0.06] hover:border-black/[0.14] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 transition-all"
                   >
                     <div className="text-[12.5px] font-medium text-[#1d1d1f]">{sk.name}</div>
                     <div className="text-[11px] text-[#86868b] mt-0.5 line-clamp-1">
@@ -738,7 +746,7 @@ export function AICompanionSidebar({
               <div key={msg.id} className="space-y-1.5 min-w-0">
                 {(dur || cleanEngineLabel(msg.engineUsed)) && (
                   <div className="text-[11px] text-[#86868b] flex items-center gap-1.5">
-                    {dur && <span>{dur}</span>}
+                    {dur && <span className="tabular-nums">{dur}</span>}
                     {dur && cleanEngineLabel(msg.engineUsed) && <span>·</span>}
                     {cleanEngineLabel(msg.engineUsed) && (
                       <span>{cleanEngineLabel(msg.engineUsed)}</span>
@@ -752,9 +760,11 @@ export function AICompanionSidebar({
 
                 <div className="pt-1 flex items-center gap-0.5 text-[#86868b]">
                   <button
+                    type="button"
                     onClick={() => handleCopy(msg)}
                     className="apple-icon-btn !w-7 !h-7"
                     title="复制"
+                    aria-label="复制回复"
                   >
                     {copiedId === msg.id ? (
                       <Check className="w-3.5 h-3.5 text-[#0071E3]" />
@@ -763,14 +773,17 @@ export function AICompanionSidebar({
                     )}
                   </button>
                   <button
+                    type="button"
                     onClick={() => handleRegenerate(idx)}
                     disabled={chatLoading || !aiConfigured}
                     className="apple-icon-btn !w-7 !h-7 disabled:opacity-30"
                     title="重新生成"
+                    aria-label="重新生成回复"
                   >
                     <RotateCw className="w-3.5 h-3.5" />
                   </button>
                   <button
+                    type="button"
                     onClick={() => {
                       onSaveSingleMessageAsNote(activeDoc.title, msg);
                       setSavedMsgId(msg.id);
@@ -792,9 +805,11 @@ export function AICompanionSidebar({
                     )}
                   </button>
                   <button
+                    type="button"
                     onClick={() => speakText(msg.content)}
                     className="apple-icon-btn !w-7 !h-7"
                     title="朗读"
+                    aria-label="朗读回复"
                   >
                     <Volume2 className="w-3.5 h-3.5" />
                   </button>
@@ -810,6 +825,7 @@ export function AICompanionSidebar({
             <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white border border-black/[0.06] text-[12px] text-[#6e6e73]">
               <span>上一条提问还没有回复</span>
               <button
+                type="button"
                 onClick={() =>
                   runChatRequest(
                     chatMessages,
@@ -828,9 +844,10 @@ export function AICompanionSidebar({
             <div className="flex items-center justify-between gap-2 text-[11.5px] text-[#86868b]">
               <div className="flex items-center gap-2">
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0071E3]" />
-                <span>正在思考 · {elapsedSec}s</span>
+                <span className="tabular-nums">正在思考 · {elapsedSec}s</span>
               </div>
               <button
+                type="button"
                 onClick={stopGeneration}
                 className="text-[11.5px] text-[#6e6e73] hover:text-[#1d1d1f]"
               >
@@ -860,6 +877,7 @@ export function AICompanionSidebar({
             <div className="flex items-center gap-1 shrink-0">
               {isAIConfigError && (
                 <button
+                  type="button"
                   onClick={() => {
                     setInlineError(null);
                     onOpenSettings();
@@ -870,6 +888,7 @@ export function AICompanionSidebar({
                 </button>
               )}
               <button
+                type="button"
                 onClick={() => setInlineError(null)}
                 className="apple-icon-btn !w-6 !h-6"
                 aria-label="关闭提示"
@@ -889,8 +908,10 @@ export function AICompanionSidebar({
               <div className="flex items-center justify-between">
                 <span className="text-[12px] font-semibold text-[#1d1d1f]">阅读技能</span>
                 <button
+                  type="button"
                   onClick={() => setShowSkillsMenu(false)}
                   className="apple-icon-btn !w-6 !h-6"
+                  aria-label="关闭阅读技能菜单"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -899,6 +920,7 @@ export function AICompanionSidebar({
                 {SKILL_CATEGORIES.map((cat) => (
                   <button
                     key={cat.id}
+                    type="button"
                     className="flex-1 !py-1 !px-2 !text-[11.5px]"
                     data-active={activeSkillCat === cat.id}
                     onClick={() => setActiveSkillCat(cat.id)}
@@ -918,6 +940,7 @@ export function AICompanionSidebar({
                       className="flex items-center gap-1 rounded-xl hover:bg-black/[0.03] pr-1"
                     >
                       <button
+                        type="button"
                         onClick={() => handleSend(sk.prompt, sk.name)}
                         className="flex-1 text-left px-2.5 py-2 min-w-0"
                       >
@@ -929,6 +952,7 @@ export function AICompanionSidebar({
                         </div>
                       </button>
                       <button
+                        type="button"
                         onClick={() => onDeleteCustomSkill(sk.id)}
                         className="apple-icon-btn !w-7 !h-7 hover:!text-[#D70015] active:scale-[0.95]"
                         aria-label="删除技能"
@@ -940,6 +964,7 @@ export function AICompanionSidebar({
 
                   {!showNewSkillForm ? (
                     <button
+                      type="button"
                       onClick={() => setShowNewSkillForm(true)}
                       className="w-full py-2 rounded-xl border border-dashed border-black/15 text-[12px] text-[#6e6e73] hover:text-[#0071E3] hover:border-[#0071E3]/40 flex items-center justify-center gap-1 transition-colors"
                     >
@@ -968,12 +993,14 @@ export function AICompanionSidebar({
                       />
                       <div className="flex justify-end gap-1.5">
                         <button
+                          type="button"
                           onClick={() => setShowNewSkillForm(false)}
                           className="px-2.5 py-1 text-[12px] text-[#6e6e73]"
                         >
                           取消
                         </button>
                         <button
+                          type="button"
                           onClick={() => {
                             if (!newSkillName.trim() || !newSkillPrompt.trim()) return;
                             onAddCustomSkill({
@@ -1002,6 +1029,7 @@ export function AICompanionSidebar({
                 ).map((sk: ReadingSkill) => (
                   <button
                     key={sk.id}
+                    type="button"
                     onClick={() => handleSend(sk.prompt, sk.name)}
                     disabled={chatLoading}
                     className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-black/[0.03] transition-colors"
@@ -1021,6 +1049,7 @@ export function AICompanionSidebar({
               {chatQuote}
             </span>
             <button
+              type="button"
               onClick={onClearQuote}
               className="text-[#86868b] hover:text-[#1d1d1f] shrink-0 p-0.5"
               aria-label="移除引用"
@@ -1033,6 +1062,7 @@ export function AICompanionSidebar({
         <div className="rounded-2xl border border-black/[0.1] bg-white focus-within:border-[#0071E3]/50 focus-within:ring-4 focus-within:ring-[#0071E3]/[0.08] transition-all">
           <textarea
             ref={textareaRef}
+            aria-label="输入伴读问题"
             rows={2}
             value={chatInput}
             onChange={(e) => {
@@ -1056,6 +1086,7 @@ export function AICompanionSidebar({
           <div className="px-2.5 pb-2.5 pt-1 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1 min-w-0">
               <button
+                type="button"
                 onClick={() => setShowSkillsMenu((v) => !v)}
                 className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11.5px] font-medium transition-colors ${
                   showSkillsMenu
@@ -1148,18 +1179,22 @@ export function AICompanionSidebar({
 
             {chatLoading ? (
               <button
+                type="button"
                 onClick={stopGeneration}
                 className="w-7 h-7 rounded-full bg-[#1d1d1f] text-white flex items-center justify-center shrink-0"
                 title="停止生成"
+                aria-label="停止生成"
               >
                 <Square className="w-3 h-3 fill-current" />
               </button>
             ) : (
               <button
+                type="button"
                 onClick={() => handleSend()}
                 disabled={!chatInput.trim()}
                 className="w-7 h-7 rounded-full bg-[#1d1d1f] text-white hover:bg-[#3a3a3e] disabled:opacity-25 flex items-center justify-center shrink-0 transition-all"
                 title="发送 (Enter)"
+                aria-label="发送问题"
               >
                 <Send className="w-3.5 h-3.5" />
               </button>

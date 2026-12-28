@@ -24,6 +24,7 @@ import {
   downloadTextFile,
   exportConceptsToMarkdown,
   exportCornellNoteToMarkdown,
+  exportSingleConceptCardMarkdown,
 } from "@/lib/knowledge-export";
 
 import { useConfirm } from "./ConfirmDialog";
@@ -51,6 +52,7 @@ export function ConceptsView({
   const { confirm, confirmDialog } = useConfirm();
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [copiedConceptId, setCopiedConceptId] = useState<string | null>(null);
   const [query, setQuery] = useState(() => initialQuery?.q || "");
 
   useEffect(() => {
@@ -139,13 +141,33 @@ export function ConceptsView({
     resetForm();
   };
 
+  useEffect(() => {
+    if (!adding) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        resetForm();
+      } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        e.preventDefault();
+        handleSave();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adding, title, englishTerm, summary, example, documentId, relatedWordsInput, editingId]);
+
   return (
     <div className="flex-1 overflow-y-auto bg-[#F5F5F7] px-4 sm:px-8 py-6 sm:py-9 h-full">
       <div className="max-w-5xl mx-auto">
         <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
           <div>
             <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-[#1d1d1f]">概念</h1>
-            <p className="text-[13px] text-[#6e6e73] mt-1">{concepts.length} 个已保存概念</p>
+            <p className="text-[13px] text-[#6e6e73] mt-1 tabular-nums">
+              {query.trim()
+                ? `匹配 ${filtered.length} / ${concepts.length} 个概念`
+                : `${concepts.length} 个已保存概念`}
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
             <div className="relative flex-1 sm:flex-initial sm:w-52">
@@ -154,6 +176,7 @@ export function ConceptsView({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="搜索概念…"
+                aria-label="搜索概念"
                 className="apple-input !pl-9 !pr-8 !py-1.5 !rounded-full !bg-white"
               />
               {query && (
@@ -183,6 +206,7 @@ export function ConceptsView({
               </button>
             )}
             <button
+              type="button"
               onClick={() => {
                 resetForm();
                 setAdding(true);
@@ -200,7 +224,7 @@ export function ConceptsView({
               <h3 className="text-[14px] font-semibold text-[#1d1d1f]">
                 {editingId ? "编辑概念" : "新建概念"}
               </h3>
-              <button onClick={resetForm} className="apple-icon-btn !w-7 !h-7">
+              <button type="button" onClick={resetForm} aria-label="关闭表单" className="apple-icon-btn !w-7 !h-7">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -251,17 +275,21 @@ export function ConceptsView({
                 ))}
               </select>
             </div>
-            <div className="flex justify-end gap-2 pt-1">
-              <button onClick={resetForm} className="apple-btn">
-                取消
-              </button>
-              <button
-                onClick={handleSave}
-                disabled={!title.trim() || !summary.trim()}
-                className="apple-btn-primary"
-              >
-                保存
-              </button>
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] text-[#86868b] hidden sm:inline">⌘/Ctrl+Enter 保存 · Esc 取消</span>
+              <div className="flex justify-end gap-2 ml-auto">
+                <button type="button" onClick={resetForm} className="apple-btn">
+                  取消
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  disabled={!title.trim() || !summary.trim()}
+                  className="apple-btn-primary"
+                >
+                  保存
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -283,8 +311,29 @@ export function ConceptsView({
                     </h3>
                   </div>
                   <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const md = exportSingleConceptCardMarkdown(c, doc);
+                        try {
+                          await navigator.clipboard.writeText(md);
+                          setCopiedConceptId(c.id);
+                          setTimeout(() => setCopiedConceptId((prev) => (prev === c.id ? null : prev)), 1600);
+                        } catch {}
+                      }}
+                      className="apple-icon-btn !w-7 !h-7 opacity-0 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100 focus:opacity-100 shrink-0"
+                      title="复制概念卡 Markdown（Obsidian 格式）"
+                      aria-label="复制概念卡"
+                    >
+                      {copiedConceptId === c.id ? (
+                        <Check className="w-3.5 h-3.5 text-[#0071E3]" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                    </button>
                     {onUpdateConcept && (
                       <button
+                        type="button"
                         onClick={() => startEdit(c)}
                         className="apple-icon-btn !w-7 !h-7 opacity-0 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100 focus:opacity-100 shrink-0"
                         title="编辑概念"
@@ -295,6 +344,7 @@ export function ConceptsView({
                     )}
                     {onDeleteConcept && (
                       <button
+                        type="button"
                         onClick={async () => {
                           const ok = await confirm({
                             title: "删除这张概念卡？",
@@ -323,8 +373,9 @@ export function ConceptsView({
                     {c.relatedWords.map((w) => (
                       <button
                         key={w}
+                        type="button"
                         onClick={() => onOpenWord(w)}
-                        className="apple-pill-tag hover:bg-[#0071E3]/10 hover:text-[#0071E3]"
+                        className="apple-pill-tag hover:bg-[#0071E3]/10 hover:text-[#0071E3] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40"
                       >
                         {w}
                       </button>

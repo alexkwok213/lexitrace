@@ -1428,6 +1428,24 @@ export function ReaderView({
         return;
       }
 
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === "/") {
+        const targetEl = e.target as HTMLElement | null;
+        if (
+          targetEl &&
+          (targetEl.tagName === "INPUT" ||
+            targetEl.tagName === "TEXTAREA" ||
+            targetEl.tagName === "SELECT" ||
+            targetEl.isContentEditable)
+        ) {
+          return;
+        }
+        if (onToggleLeftSidebar) {
+          e.preventDefault();
+          onToggleLeftSidebar();
+        }
+        return;
+      }
+
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (action || lightboxImage) return;
       const target = e.target as HTMLElement | null;
@@ -3290,6 +3308,22 @@ export function ReaderView({
       ? activeDoc?.meta?.highlightMarks?.[coveringHighlight.id]
       : undefined;
 
+    const popupTargetKey = (
+      popup.result?.lemma ||
+      popup.dictResult?.matchedWord ||
+      popup.selectedText
+    )
+      .trim()
+      .toLowerCase();
+    const priorLookupCount =
+      popup.mode === "word"
+        ? lookupHistory.filter(
+            (l) =>
+              l.selectedText.trim().toLowerCase() === popupTargetKey ||
+              (l.lemma && l.lemma.trim().toLowerCase() === popupTargetKey)
+          ).length
+        : 0;
+
     return (
       <ReaderPopover
         variant="docked"
@@ -3308,6 +3342,7 @@ export function ReaderView({
         onActiveOxfordChange={setActiveOxford}
         popupAlreadyInVocab={popupAlreadyInVocab}
         existingVocabCard={existingVocabCard}
+        priorLookupCount={priorLookupCount}
         onOpenWordInVocab={onOpenWordInVocab}
         stopOxfordAudioRef={stopOxfordAudioRef}
         onBeforePlayOxfordAudio={pauseForClip}
@@ -4749,13 +4784,14 @@ export function ReaderView({
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={progressPct}
+          aria-valuetext={`${progressPct}%`}
           className="h-[2px] w-full bg-transparent overflow-hidden shrink-0"
         >
           <div
-            className={`h-full transition-[width] duration-150 ease-out ${
+            className={`h-full w-full origin-left transition-transform duration-150 ease-out will-change-transform ${
               isDarkSurface ? "bg-[#64D2FF]/70" : "bg-[#0071E3]/65"
             }`}
-            style={{ width: `${progressPct}%` }}
+            style={{ transform: `scaleX(${Math.max(0, Math.min(1, progressPct / 100))})` }}
           />
         </div>
 
@@ -5421,8 +5457,10 @@ export function ReaderView({
                           {warmupItems.length > 0 && (
                             <button
                               type="button"
+                              aria-expanded={!warmupCollapsed}
+                              aria-controls="warmup-ledger-grid"
                               onClick={() => updateWarmupCollapsed(!warmupCollapsed)}
-                              className={`inline-flex items-center gap-0.5 text-[12px] ${ts.muted} hover:text-current transition-colors`}
+                              className={`inline-flex items-center gap-0.5 text-[12px] ${ts.muted} hover:text-current transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 rounded px-1`}
                             >
                               {warmupCollapsed ? "展开" : "收起"}
                               {warmupCollapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
@@ -5431,7 +5469,7 @@ export function ReaderView({
                         </div>
                       </div>
                       {!warmupCollapsed && warmupItems.length > 0 && (
-                        <div className={`grid grid-cols-1 sm:grid-cols-2 gap-x-8 border-t ${ts.border}`}>
+                        <div id="warmup-ledger-grid" className={`grid grid-cols-1 sm:grid-cols-2 gap-x-8 border-t ${ts.border}`}>
                           {warmupItems.map((item) => (
                             <div
                               key={`${item.kind}-${item.key}`}
@@ -6686,21 +6724,33 @@ export function ReaderView({
         <footer
           className={`@container relative shrink-0 h-[52px] px-2 sm:px-6 border-t ${ts.border} ${ts.headerBg} flex items-center justify-between gap-3 z-20`}
         >
-          <div className="absolute left-0 right-0 top-[-1px] h-[2px] pointer-events-none overflow-hidden">
+          <div
+            role="progressbar"
+            aria-label="底部阅读进度"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={progressPct}
+            aria-valuetext={`${progressPct}%`}
+            className="absolute left-0 right-0 top-[-1px] h-[2px] pointer-events-none overflow-hidden"
+          >
             <div
-              className="h-full bg-[#0071E3] transition-all duration-300"
-              style={{ width: `${progressPct}%` }}
+              className={`h-full w-full origin-left transition-transform duration-300 ease-out will-change-transform ${
+                isDarkSurface ? "bg-[#64D2FF]" : "bg-[#0071E3]"
+              }`}
+              style={{ transform: `scaleX(${Math.max(0, Math.min(1, progressPct / 100))})` }}
             />
           </div>
 
           <div className={`flex-1 min-w-0 flex items-center gap-1 text-[12px] ${ts.muted}`}>
             <button
+              type="button"
+              aria-pressed={vocabDrawerOpen}
               onClick={() => {
                 const next = !vocabDrawerOpen;
                 if (next) clearPopup({ stopAudio: true });
                 setVocabDrawerOpen(next);
               }}
-              className={`inline-flex items-center gap-1.5 px-1 @[420px]:px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-1 @[420px]:px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${
                 vocabDrawerOpen
                   ? "bg-[#0071E3]/10 text-[#0071E3]"
                   : `${ts.muted} hover:bg-current/[0.07]`

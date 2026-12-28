@@ -531,18 +531,18 @@ export function LandingPage() {
         <div className="max-w-[1024px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-[12px] text-[#86868b]">
           <span>LexiTrace · 英文精读与个人知识库</span>
           <div className="flex items-center gap-5">
-            <Link href="/app" className="hover:text-[#1d1d1f] transition-colors">
+            <Link href="/app" className="hover:text-[#1d1d1f] transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 rounded px-1">
               工作台
             </Link>
             <Link
               href="/whats-new"
-              className="hover:text-[#1d1d1f] transition-colors"
+              className="hover:text-[#1d1d1f] transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 rounded px-1"
             >
               更新说明
             </Link>
             <Link
               href="/whats-new"
-              className="hover:text-[#1d1d1f] transition-colors tabular-nums"
+              className="hover:text-[#1d1d1f] transition-colors motion-reduce:transition-none tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 rounded px-1"
             >
               v{APP_VERSION}
             </Link>

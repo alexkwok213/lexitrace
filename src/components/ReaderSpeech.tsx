@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { AudioLines, Repeat, SlidersHorizontal, Square, X } from "lucide-react";
+import { AudioLines, Repeat, RotateCcw, SlidersHorizontal, Square, X } from "lucide-react";
 import { readableIndex, speechLanguage, speechParts, voiceFor } from "@/lib/reader-speech";
 
 const languages = ["zh-CN", "en-US"] as const;
 const QUICK_RATES = [0.7, 0.85, 1, 1.25, 1.5] as const;
 const defaults = { "zh-CN": "", "en-US": "", rate: 1 };
 const key = "lexitrace.readerVoice";
+const loopKey = "lexitrace.readerVoiceLoop";
 
 // Paint over existing word and annotation spans without changing selection offsets.
 function followSentence(index: number, start: number, length: number) {
@@ -50,6 +51,7 @@ export function useReaderSpeech(
   const [status, setStatus] = useState<"idle" | "playing" | "paused">("idle");
   const [playingParaIdx, setIndex] = useState(0);
   const [loopParagraph, setLoopParagraph] = useState(false);
+  const [loopCount, setLoopCount] = useState(1);
   const [dialogError, setDialogError] = useState("");
   const statusRef = useRef<"idle" | "playing" | "paused">("idle");
   const loopRef = useRef(false);
@@ -65,6 +67,7 @@ export function useReaderSpeech(
     try {
       const saved = JSON.parse(localStorage.getItem(key) || "{}");
       if (saved.rate >= 0.5 && saved.rate <= 2) setPrefs({ ...defaults, ...saved });
+      if (localStorage.getItem(loopKey) === "1") setLoopParagraph(true);
     } catch {}
     const synth = window.speechSynthesis;
     if (!synth) return;
@@ -100,7 +103,7 @@ export function useReaderSpeech(
     try { localStorage.setItem(key, JSON.stringify(next)); } catch {}
   }
 
-  function play(start: number, offset = 0, sample?: string, single = false) {
+  function play(start: number, offset = 0, sample?: string, single = false, rateOverride?: number) {
     const synth = window.speechSynthesis;
     if (!synth) {
       if (settings.current?.open) setDialogError("当前浏览器不支持朗读");
@@ -164,7 +167,11 @@ export function useReaderSpeech(
       const parts = speechParts(paragraphs[index].slice(cursor));
       function read(i: number) {
         if (i === parts.length) {
-          if (loopRef.current) return advance(index);
+          if (loopRef.current) {
+            setLoopCount((c) => c + 1);
+            return advance(index);
+          }
+          setLoopCount(1);
           if (single) return stopAudio();
           return advance(index + 1);
         }
@@ -173,7 +180,7 @@ export function useReaderSpeech(
         const voice = voiceFor(synth.getVoices(), lang, prefs[lang]);
         if (voice) utter.voice = voice;
         utter.lang = voice?.lang || lang;
-        utter.rate = prefs.rate;
+        utter.rate = rateOverride ?? prefs.rate;
         current.current = utter;
         const startAt = paragraphs[index].indexOf(parts[i], cursor);
         const safeStart = startAt >= 0 ? startAt : cursor;
@@ -228,53 +235,89 @@ export function useReaderSpeech(
   }
 
   const speakOnce = (text: string) => play(0, 0, text);
-  const cycleRate = () => {
-    const idx = QUICK_RATES.findIndex((r) => Math.abs(r - prefs.rate) < 0.04);
-    const nextRate = QUICK_RATES[(idx + 1) % QUICK_RATES.length];
+  const applyRate = (nextRate: number, silent = false) => {
     const nextPrefs = { ...prefs, rate: nextRate };
     setPrefs(nextPrefs);
     try { localStorage.setItem(key, JSON.stringify(nextPrefs)); } catch {}
-    notice(`朗读语速：${nextRate}×`);
+    if (!silent) notice(`朗读语速：${nextRate}×`);
+    if (statusRef.current === "playing" && currentCheckpoint.current) {
+      const cp = currentCheckpoint.current;
+      play(cp.paragraphIndex, cp.offset, undefined, false, nextRate);
+    }
+  };
+  const cycleRate = () => {
+    const idx = QUICK_RATES.findIndex((r) => Math.abs(r - prefs.rate) < 0.04);
+    const nextRate = QUICK_RATES[(idx + 1) % QUICK_RATES.length];
+    applyRate(nextRate);
   };
   const controls = (
     <>
       {status !== "idle" && (
-        <button
-          type="button"
-          onClick={stopAudio}
-          aria-label="停止朗读"
-          title="停止朗读"
-          className="size-8 grid place-items-center rounded-full hover:bg-current/[0.07]"
-        >
-          <Square size={12} fill="currentColor" />
-        </button>
+        <>
+          <span
+            aria-live="polite"
+            title={`正在朗读第 ${playingParaIdx + 1} 段`}
+            className="hidden @[420px]:inline-flex items-center rounded-full px-2 h-7 text-[11px] font-medium tabular-nums bg-current/[0.05] opacity-75"
+          >
+            P.{playingParaIdx + 1}
+          </span>
+          <button
+            type="button"
+            onClick={() => play(playingParaIdx, 0)}
+            aria-label="重播当前段"
+            title="重播当前段"
+            className="size-8 grid place-items-center rounded-full hover:bg-current/[0.07] active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 transition-all"
+          >
+            <RotateCcw size={13} />
+          </button>
+          <button
+            type="button"
+            onClick={stopAudio}
+            aria-label="停止朗读"
+            title="停止朗读"
+            className="size-8 grid place-items-center rounded-full hover:bg-current/[0.07] active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 transition-all"
+          >
+            <Square size={12} fill="currentColor" />
+          </button>
+        </>
       )}
       <button
         type="button"
         onClick={() => {
           setLoopParagraph((prev) => {
             const next = !prev;
+            try { localStorage.setItem(loopKey, next ? "1" : "0"); } catch {}
+            if (!next) setLoopCount(1);
             notice(next ? "已开启单段循环跟读" : "已关闭单段循环");
             return next;
           });
         }}
         aria-pressed={loopParagraph}
-        aria-label={loopParagraph ? "关闭单段循环" : "开启单段循环跟读"}
-        title={loopParagraph ? "单段循环跟读：开（点击关闭）" : "单段循环跟读（适合精听影子跟读）"}
-        className={`size-8 grid place-items-center rounded-full transition-colors ${
+        aria-label={loopParagraph ? `关闭单段循环（当前第 ${loopCount} 遍）` : "开启单段循环跟读"}
+        title={loopParagraph ? `单段循环跟读：开 · 第 ${loopCount} 遍（点击关闭）` : "单段循环跟读（适合精听影子跟读）"}
+        className={`relative size-8 grid place-items-center rounded-full transition-all active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${
           loopParagraph
             ? "bg-[#0071E3]/15 text-[#0071E3]"
             : "hover:bg-current/[0.07]"
         }`}
       >
         <Repeat size={15} />
+        {loopParagraph && loopCount > 1 && (
+          <span
+            role="status"
+            aria-live="polite"
+            className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[#0071E3] text-white text-[9px] font-semibold leading-[14px] text-center tabular-nums"
+          >
+            {loopCount}
+          </span>
+        )}
       </button>
       <button
         type="button"
         onClick={cycleRate}
         title="一键切换语速（0.7× / 0.85× / 1× / 1.25× / 1.5×）"
         aria-label={`当前语速 ${prefs.rate} 倍，点击切换`}
-        className="hidden @[360px]:inline-flex items-center justify-center rounded-full px-2 h-8 text-xs font-medium tabular-nums hover:bg-current/[0.07]"
+        className="hidden @[360px]:inline-flex items-center justify-center rounded-full px-2 h-8 text-xs font-medium tabular-nums hover:bg-current/[0.07] active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 transition-all"
       >
         {prefs.rate}×
       </button>
@@ -286,12 +329,13 @@ export function useReaderSpeech(
         }}
         title="朗读声音与高级设置"
         aria-label="朗读设置"
-        className="flex items-center justify-center gap-1.5 rounded-full min-w-8 px-2 h-8 text-xs tabular-nums hover:bg-current/[0.07]"
+        className="flex items-center justify-center gap-1.5 rounded-full min-w-8 px-2 h-8 text-xs tabular-nums hover:bg-current/[0.07] active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 transition-all"
       >
         <SlidersHorizontal size={16} />
       </button>
       <dialog
         ref={settings}
+        aria-label="朗读设置"
         onClose={() => {
           setDialogError("");
           if (status === "idle") stopAudio();
@@ -357,18 +401,40 @@ export function useReaderSpeech(
             </div>
           );
         })}
-        <label className="block text-sm tabular-nums">
-          语速 · {prefs.rate}×
-          <input
-            type="range"
-            className="mt-2 w-full accent-[#0071E3]"
-            min="0.5"
-            max="2"
-            step="0.05"
-            value={prefs.rate}
-            onChange={(e) => update({ ...prefs, rate: Number(e.target.value) })}
-          />
-        </label>
+        <div className="space-y-2">
+          <label className="block text-sm tabular-nums">
+            语速 · {prefs.rate}×
+            <input
+              type="range"
+              className="mt-2 w-full accent-[#0071E3]"
+              min="0.5"
+              max="2"
+              step="0.05"
+              value={prefs.rate}
+              onChange={(e) => applyRate(Number(e.target.value), true)}
+            />
+          </label>
+          <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="常用语速预设">
+            {QUICK_RATES.map((r) => {
+              const active = Math.abs(prefs.rate - r) < 0.03;
+              return (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => applyRate(r, true)}
+                  aria-pressed={active}
+                  className={`rounded-full px-2.5 py-0.5 text-[11.5px] font-medium tabular-nums transition-all active:scale-[0.96] ${
+                    active
+                      ? "bg-[#0071E3] text-white"
+                      : "bg-current/[0.06] hover:bg-current/[0.11]"
+                  }`}
+                >
+                  {r}×
+                </button>
+              );
+            })}
+          </div>
+        </div>
         <p className="mt-2 text-xs opacity-65">
           按句识别中英文。在线声音可能将朗读文本发送给语音服务商。
         </p>

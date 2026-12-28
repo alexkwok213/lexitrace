@@ -1,11 +1,19 @@
 import type { LocalDictResult } from "./local-dictionary";
+import type { OxfordEntry } from "./hkoup";
 
 const MAX_CACHE_ENTRIES = 250;
+const MAX_EDITION_ENTRIES = 160;
 const cache = new Map<string, LocalDictResult>();
 const inFlight = new Map<string, Promise<LocalDictResult>>();
+const editionCache = new Map<string, OxfordEntry>();
+const editionInFlight = new Map<string, Promise<OxfordEntry>>();
 
 function normalizeKey(word: string): string {
   return word.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function normalizeEditionKey(word: string, edition: string): string {
+  return `${normalizeKey(word)}::${edition.trim().toUpperCase()}`;
 }
 
 export function peekDictionaryCache(word: string): LocalDictResult | null {
@@ -31,9 +39,45 @@ export function primeDictionaryCache(word: string, result: LocalDictResult): voi
   cache.set(key, result);
 }
 
+export function peekOxfordEditionCache(word: string, edition: string): OxfordEntry | null {
+  const key = normalizeEditionKey(word, edition);
+  if (!key || key.startsWith("::")) return null;
+  const hit = editionCache.get(key);
+  if (!hit) return null;
+  editionCache.delete(key);
+  editionCache.set(key, hit);
+  return hit;
+}
+
+export function primeOxfordEditionCache(word: string, edition: string, entry: OxfordEntry): void {
+  const key = normalizeEditionKey(word, edition);
+  if (!key || key.startsWith("::")) return;
+  if (editionCache.has(key)) {
+    editionCache.delete(key);
+  } else if (editionCache.size >= MAX_EDITION_ENTRIES) {
+    const oldest = editionCache.keys().next().value;
+    if (oldest !== undefined) editionCache.delete(oldest);
+  }
+  editionCache.set(key, entry);
+}
+
+export function getDictionaryCacheStats(): {
+  entries: number;
+  editions: number;
+  inFlight: number;
+} {
+  return {
+    entries: cache.size,
+    editions: editionCache.size,
+    inFlight: inFlight.size + editionInFlight.size,
+  };
+}
+
 export function clearDictionaryCache(): void {
   cache.clear();
   inFlight.clear();
+  editionCache.clear();
+  editionInFlight.clear();
 }
 
 export async function fetchDictionaryCached(
@@ -58,6 +102,34 @@ export async function fetchDictionaryCached(
   });
 
   inFlight.set(key, promise);
+  return promise;
+}
+
+export async function fetchOxfordEditionCached(
+  word: string,
+  edition: string,
+  options?: { signal?: AbortSignal; fetcher?: typeof fetch }
+): Promise<OxfordEntry> {
+  const key = normalizeEditionKey(word, edition);
+  const cached = peekOxfordEditionCache(word, edition);
+  if (cached) return cached;
+
+  const existing = editionInFlight.get(key);
+  if (existing) return existing;
+
+  const fetcher = options?.fetcher ?? fetch;
+  const promise = (async () => {
+    const query = new URLSearchParams({ word, edition });
+    const res = await fetcher(`/api/dictionary?${query}`, { signal: options?.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as OxfordEntry;
+    primeOxfordEditionCache(word, edition, data);
+    return data;
+  })().finally(() => {
+    editionInFlight.delete(key);
+  });
+
+  editionInFlight.set(key, promise);
   return promise;
 }
 

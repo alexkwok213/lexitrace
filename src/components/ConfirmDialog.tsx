@@ -46,23 +46,29 @@ export function ConfirmDialog({
       className="fixed inset-0 z-[90] flex items-center justify-center p-4"
       role="alertdialog"
       aria-modal="true"
-      aria-label={title}
+      aria-labelledby="confirm-dialog-title"
+      aria-describedby={message ? "confirm-dialog-message" : undefined}
     >
       <div className="absolute inset-0 apple-modal-backdrop" onClick={onCancel} />
       <div className="relative apple-modal w-full max-w-[340px] p-6 space-y-4">
         <div className="space-y-1.5">
-          <h3 className="text-[15px] font-semibold text-[#1d1d1f] leading-snug text-balance">{title}</h3>
+          <h3 id="confirm-dialog-title" className="text-[15px] font-semibold text-[#1d1d1f] leading-snug text-balance">{title}</h3>
           {message && (
-            <p className="text-[12.5px] leading-relaxed text-[#6e6e73]">{message}</p>
+            <p id="confirm-dialog-message" className="text-[12.5px] leading-relaxed text-[#6e6e73]">{message}</p>
           )}
         </div>
         <div className="flex items-center justify-end gap-2 pt-1">
-          <button type="button" onClick={onCancel} className="apple-btn">
+          <button
+            type="button"
+            autoFocus={destructive}
+            onClick={onCancel}
+            className="apple-btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40"
+          >
             {cancelLabel}
           </button>
           <button
             type="button"
-            autoFocus
+            autoFocus={!destructive}
             onClick={onConfirm}
             className={
               destructive

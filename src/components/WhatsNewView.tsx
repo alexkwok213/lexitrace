@@ -84,8 +84,9 @@ export function WhatsNewView() {
                 <button
                   key={rel.version}
                   type="button"
+                  aria-current={active ? "page" : undefined}
                   onClick={() => handleSelectVersion(rel.version)}
-                  className={`shrink-0 md:w-full text-left px-3 py-2 rounded-xl text-[13px] transition-colors flex items-center justify-between gap-2 ${
+                  className={`shrink-0 md:w-full text-left px-3 py-2 rounded-xl text-[13px] transition-all active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 flex items-center justify-between gap-2 ${
                     active
                       ? "bg-black/[0.06] text-[#1d1d1f] font-semibold"
                       : "text-[#6e6e73] hover:bg-black/[0.04] hover:text-[#1d1d1f]"
@@ -116,17 +117,19 @@ export function WhatsNewView() {
               <button
                 type="button"
                 onClick={handleCopyVersionLink}
-                className="apple-btn !py-1.5 !px-3 !text-[12px]"
+                className="apple-btn !py-1.5 !px-3 !text-[12px] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40"
               >
-                {copiedLink ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-[#0071E3]" /> 已复制
-                  </>
-                ) : (
-                  <>
-                    <Link2 className="w-3.5 h-3.5" /> 复制链接
-                  </>
-                )}
+                <span role="status" aria-live="polite" className="inline-flex items-center gap-1.5">
+                  {copiedLink ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-[#0071E3]" aria-hidden="true" /> 已复制
+                    </>
+                  ) : (
+                    <>
+                      <Link2 className="w-3.5 h-3.5" aria-hidden="true" /> 复制链接
+                    </>
+                  )}
+                </span>
               </button>
             </div>
 
@@ -197,7 +200,7 @@ export function WhatsNewView() {
       <footer className="border-t border-black/[0.06]">
         <div className="max-w-5xl mx-auto px-5 sm:px-8 py-5 flex flex-wrap items-center justify-between gap-3 text-[12px] text-[#86868b]">
           <span>LexiTrace · 英文精读</span>
-          <span>v{APP_VERSION}</span>
+          <span className="tabular-nums">v{APP_VERSION}</span>
         </div>
       </footer>
     </div>

@@ -20,10 +20,55 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.16.0";
+export const APP_VERSION = "1.17.0";
 export const APP_RELEASE_DATE = "2026-12-28";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.17.0",
+    date: "2026-12-28",
+    dateLabel: "2026年12月28日",
+    summary: "Phase 86–105 阅读、查词、跟读与学习功能全面深化：牛津版本级 LRU 缓存、0.7× 慢速跟读与历史查词频次、顽固词专项复习、长难句筛选、今日精读脉搏及全站无障碍收口。",
+    sections: [
+      {
+        category: "查词、跟读与精讲升级",
+        items: [
+          {
+            title: "牛津版本级 LRU 缓存、`0.7×` 慢速跟读与查词频次徽章",
+            details: [
+              "新增 `fetchOxfordEditionCached` 版本级缓存，切换牛津版本零闪烁并支持 `ArrowLeft/ArrowRight` 键盘切书。",
+              "查词浮窗与牛津例句支持 `0.7×` 慢速发音、一键复制与历史查词频次提示（`已查 N 次`）。",
+            ],
+          },
+          {
+            title: "循环跟读持久化、实时变速与精讲互动",
+            details: [
+              "`ReaderSpeech` 持久化单段循环偏好、支持播放中无缝变速、重播当前段与 `0.7×–1.5×` 预设。",
+              "讲解模式词组芯片支持朗读、句式主干一键复制、熟词僻义直开词典，仿写框实时统计词数。",
+            ],
+          },
+        ],
+      },
+      {
+        category: "学习闭环与导出扩容",
+        items: [
+          {
+            title: "顽固词专项复习、长难句筛选与今日精读脉搏",
+            details: [
+              "复习页新增「顽固词专项」一键开练、剩余词卡打乱、翻面行内改备注及用时/均速统计；单词本新增顽固词筛选与到期优先排序。",
+              "句子库新增长难句（≥20 词）筛选与排序；首页新增「今日精读脉搏」条。",
+            ],
+          },
+          {
+            title: "80+ 语境释义扩容、概念卡/记录导出与无障碍闭环",
+            details: [
+              "新增概念卡与查词历史 Obsidian Markdown 导出；全站 15 个核心组件补齐 `type=\"button\"`、键盘焦点环与 `tabular-nums`。",
+            ],
+          },
+        ],
+      },
+    ],
+  },
   {
     version: "1.16.0",
     date: "2026-12-28",

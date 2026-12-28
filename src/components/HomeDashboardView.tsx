@@ -24,6 +24,7 @@ import {
   Lightbulb,
 } from "lucide-react";
 import {
+  computeDailyStudyPulse,
   computeReaderStats,
   extractVocabProfileInput,
   formatCompactCount,
@@ -99,6 +100,7 @@ function RadarChart({ attributes }: { attributes: RadarAttribute[] }) {
     .join(" ");
 
   return (
+    <>
     <svg
       viewBox={`0 0 ${size} ${size}`}
       className="w-full max-w-[244px] mx-auto select-none overflow-visible"
@@ -184,6 +186,16 @@ function RadarChart({ attributes }: { attributes: RadarAttribute[] }) {
         );
       })}
     </svg>
+    <table className="sr-only">
+      <caption>精读六维能力数据</caption>
+      <thead><tr><th>维度</th><th>得分</th></tr></thead>
+      <tbody>
+        {attributes.map((attr) => (
+          <tr key={attr.label}><td>{attr.label}</td><td>{attr.score}</td></tr>
+        ))}
+      </tbody>
+    </table>
+    </>
   );
 }
 
@@ -203,6 +215,7 @@ export function HomeDashboardView({
   onOpenConcept,
 }: HomeDashboardViewProps) {
   const stats = useMemo(() => computeReaderStats(state), [state]);
+  const dailyPulse = useMemo(() => computeDailyStudyPulse(state), [state]);
   const [resurfaceSeed, setResurfaceSeed] = useState(0);
   const todayKey = new Date().toISOString().slice(0, 10);
   const resurfaceItems = useMemo(
@@ -348,10 +361,18 @@ export function HomeDashboardView({
                       XP
                     </span>
                   </div>
-                  <div className="h-1.5 rounded-full bg-black/[0.06] overflow-hidden">
+                  <div
+                    role="progressbar"
+                    aria-label="等级经验进度"
+                    aria-valuenow={Math.round(stats.levelProgressPercent)}
+                    aria-valuetext={`${Math.round(stats.levelProgressPercent)}%`}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    className="h-1.5 rounded-full bg-black/[0.06] overflow-hidden"
+                  >
                     <div
-                      className="h-full rounded-full bg-[#1d1d1f] transition-all duration-500"
-                      style={{ width: `${Math.max(4, stats.levelProgressPercent)}%` }}
+                      className="h-full w-full rounded-full bg-[#1d1d1f] origin-left transition-transform duration-500 ease-out will-change-transform"
+                      style={{ transform: `scaleX(${Math.max(0.04, Math.min(1, stats.levelProgressPercent / 100))})` }}
                     />
                   </div>
                 </div>
@@ -428,6 +449,45 @@ export function HomeDashboardView({
                 >
                   <Sparkles className="w-4 h-4" />
                   <span>问知识库</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Quiet Daily Study Pulse Strip */}
+          <div className="mt-4 pt-3.5 border-t border-black/[0.06] flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#6e6e73]">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums">
+              <span>
+                今日查词 <strong className="font-semibold text-[#1d1d1f]">{dailyPulse.todayLookups}</strong>
+              </span>
+              <span>
+                今日摘录 <strong className="font-semibold text-[#1d1d1f]">{dailyPulse.todayHighlights}</strong>
+              </span>
+              <span>
+                今日精读 <strong className="font-semibold text-[#1d1d1f]">{dailyPulse.todayReadDocs}</strong> 篇
+              </span>
+              <span>
+                待复习 <strong className="font-semibold text-[#1d1d1f]">{dailyPulse.dueReviews}</strong> 词
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              {dailyPulse.leechCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab("review")}
+                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 bg-[#F5F5F7] text-[#1d1d1f] hover:bg-[#0071E3]/10 hover:text-[#0071E3] text-[11.5px] font-medium tabular-nums transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/35 cursor-pointer"
+                  title="前往复习攻克顽固词"
+                >
+                  顽固词 {dailyPulse.leechCount}{dailyPulse.dueReviews > 0 ? `/${dailyPulse.dueReviews}` : ""} · 去攻克 →
+                </button>
+              )}
+              {dailyPulse.dueReviews > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab("review")}
+                  className="inline-flex items-center gap-1 text-[#0071E3] hover:underline font-medium text-[11.5px] cursor-pointer"
+                >
+                  开始复习 →
                 </button>
               )}
             </div>
@@ -593,7 +653,7 @@ export function HomeDashboardView({
                             })
                           : onNavigateTab("words")
                       }
-                      className="w-full text-left group rounded-xl px-2.5 py-2 -mx-2.5 hover:bg-[#F5F5F7]/90 transition-colors"
+                      className="w-full text-left group rounded-xl px-2.5 py-2 -mx-2.5 hover:bg-[#F5F5F7]/90 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/35 transition-all"
                       title={`点击在生词本中筛选「${band.shortLabel}」词卡（已掌握/识别 ${band.mastered} 词，攻克中 ${band.learning} 词）`}
                     >
                       <div className="flex items-center justify-between gap-2 text-[12.5px] mb-1.5">
@@ -625,7 +685,15 @@ export function HomeDashboardView({
                       </div>
 
                       {/* Dual-layer progress bar */}
-                      <div className="relative h-2 rounded-full bg-black/[0.055] overflow-hidden">
+                      <div
+                        role="progressbar"
+                        aria-label={`${band.shortLabel} 掌握进度`}
+                        aria-valuenow={Math.round(band.masteredPercent)}
+                        aria-valuetext={`已掌握 ${Math.round(band.masteredPercent)}%，覆盖 ${Math.round(band.coveragePercent)}%`}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        className="relative h-2 rounded-full bg-black/[0.055] overflow-hidden"
+                      >
                         {/* Outer bar: mastered + learning */}
                         {band.coveragePercent > 0 && (
                           <div
