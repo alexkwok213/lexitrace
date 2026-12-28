@@ -121,7 +121,7 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true);
   const [hydratedOnce, setHydratedOnce] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [pulling, setPulling] = useState(false);
+
   const [syncStatus, setSyncStatus] = useState<"saved" | "saving" | "error">("saved");
 
   const [activeTab, setActiveTab] = useState<NavTab>("home");
@@ -489,7 +489,7 @@ export default function HomePage() {
     const run = (async (): Promise<boolean> => {
       const seq = ++loadSeqRef.current;
       const startRevision = localRevisionRef.current;
-      setPulling(true);
+
       if (!opts?.silent) setLoading(true);
       setLoadError(null);
       try {
@@ -678,7 +678,7 @@ export default function HomePage() {
         setLoadError("网络连接异常，暂时无法加载数据。");
         return false;
       } finally {
-        if (seq === loadSeqRef.current) { setLoading(false); setPulling(false); }
+        if (seq === loadSeqRef.current) { setLoading(false); }
       }
     })();
 
@@ -2206,16 +2206,7 @@ export default function HomePage() {
           </div>
         )}
 
-        {hydratedOnce && pulling && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="fixed bottom-4 right-4 z-40 pointer-events-none inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/90 backdrop-blur-md border border-black/[0.08] shadow-sm text-[11.5px] text-[#6e6e73]"
-          >
-            <span className="w-1.5 h-1.5 rounded-full bg-[#0071E3] animate-pulse" />
-            <span>正在同步云端文库…</span>
-          </div>
-        )}
+
         {syncStatus === "error" && (
           <div className="mx-4 mt-2 px-3.5 py-2 rounded-xl bg-white border border-black/[0.08] text-[12px] text-[#3a3a3e] flex items-center justify-between gap-3 shadow-xs z-10 shrink-0">
             <span>更改尚未保存成功。</span>

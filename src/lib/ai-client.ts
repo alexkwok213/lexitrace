@@ -32,6 +32,8 @@ export interface CallLLMOptions {
   allowServerEnvKey?: boolean;
   allowLocalCli?: boolean;
   signal?: AbortSignal;
+  jsonMode?: boolean;
+  maxTokens?: number;
 }
 
 export function resolveAIConfig(
@@ -170,7 +172,11 @@ export async function callLLM(
         body: JSON.stringify({
           ...(systemMsg ? { systemInstruction: { parts: [{ text: systemMsg }] } } : {}),
           contents,
-          generationConfig: { temperature: 0.3 },
+          generationConfig: {
+            temperature: 0.3,
+            ...(opts?.jsonMode ? { responseMimeType: "application/json" } : {}),
+            ...(opts?.maxTokens ? { maxOutputTokens: opts.maxTokens } : {}),
+          },
         }),
         timeoutMs: purpose === "lookup" ? 35000 : 55000,
         maxBytes: 6 * 1024 * 1024,
@@ -182,10 +188,13 @@ export async function callLLM(
         acceptContentType: (ct) => !ct || ct.includes("json") || ct.includes("text"),
       });
       const data = JSON.parse(res.buffer.toString("utf-8"));
-      const text =
-        data?.candidates?.[0]?.content?.parts
-          ?.map((p: { text?: string }) => p.text || "")
-          .join("") || "";
+      const rawParts = Array.isArray(data?.candidates?.[0]?.content?.parts)
+        ? (data.candidates[0].content.parts as { text?: string; thought?: boolean }[])
+        : [];
+      const answerParts = rawParts.filter((p) => !p.thought);
+      const text = (answerParts.length > 0 ? answerParts : rawParts)
+        .map((p) => p.text || "")
+        .join("");
       return { text, usedMock: false, engineUsed: `gemini:${cfg.model}` };
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
@@ -198,7 +207,7 @@ export async function callLLM(
 
   const base = safeBase.toString().replace(/\/$/, "");
   const url = `${base}/chat/completions`;
-  try {
+  const runOpenAICompatible = async (useJsonFormat: boolean) => {
     const res = await fetchSafeBuffer(url, {
       method: "POST",
       headers: {
@@ -209,6 +218,8 @@ export async function callLLM(
         model: cfg.model,
         messages,
         temperature: 0.3,
+        ...(opts?.maxTokens ? { max_tokens: opts.maxTokens } : {}),
+        ...(useJsonFormat ? { response_format: { type: "json_object" } } : {}),
       }),
       timeoutMs: purpose === "lookup" ? 35000 : 55000,
       maxBytes: 8 * 1024 * 1024,
@@ -224,6 +235,18 @@ export async function callLLM(
     const content = data?.choices?.[0]?.message?.content;
     const text = typeof content === "string" ? content : Array.isArray(content) ? content.map((c: { text?: string }) => c?.text || "").join("") : "";
     return { text, usedMock: false, engineUsed: `openai-compatible:${cfg.model}` };
+  };
+
+  try {
+    try {
+      return await runOpenAICompatible(Boolean(opts?.jsonMode));
+    } catch (innerErr) {
+      const innerMsg = innerErr instanceof Error ? innerErr.message : "";
+      if (opts?.jsonMode && /HTTP (?:400|422)/.test(innerMsg)) {
+        return await runOpenAICompatible(false);
+      }
+      throw innerErr;
+    }
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";
     const match = msg.match(/HTTP (\d{3})/);

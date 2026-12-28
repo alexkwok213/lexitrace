@@ -1,5 +1,6 @@
 import { sanitizeContextualPhrase } from "@/lib/vocab-kind";
 import { sanitizeGuideAnnotations } from "@/lib/guide-annotations";
+import { extractJsonObject } from "@/lib/json-extract";
 import { NextResponse } from "next/server";
 import { AIConfigError, AIProviderError, callLLM } from "@/lib/ai-client";
 import { isNonTextParagraph } from "@/lib/media-blocks";
@@ -12,21 +13,6 @@ import type { AISettings, ChatMessage } from "@/lib/types";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-
-function extractJsonObject(raw: string): Record<string, unknown> | null {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    const start = raw.indexOf("{");
-    const end = raw.lastIndexOf("}");
-    if (start < 0 || end <= start) return null;
-    try {
-      return JSON.parse(raw.slice(start, end + 1));
-    } catch {
-      return null;
-    }
-  }
-}
 
 function normalizeLemma(word: string): string {
   const w = word.trim().toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g, "");
@@ -346,12 +332,17 @@ ${overviewSchema}  "paragraphTranslations": {"0": "对应编号段落的准确�
         ],
         settings,
         "chat",
-        callOpts
+        { ...callOpts, jsonMode: true, maxTokens: 8192 }
       );
 
       const parsed = extractJsonObject(text);
       if (!parsed) {
-        return NextResponse.json({ error: "双语译文解析失败，请重试" }, { status: 502 });
+        const reason = !text.trim()
+          ? "模型返回内容为空，请检查模型配置或额度"
+          : text.trim().startsWith("{") && !text.trim().endsWith("}")
+          ? "模型输出被截断，建议切换输出上限更高的模型或重试"
+          : "模型未返回合法 JSON，请重试或切换模型";
+        return NextResponse.json({ error: `双语译文解析失败（${reason}）` }, { status: 502 });
       }
       const paragraphByIndex = new Map<number, string>(slices.map((s) => [s.index, s.text]));
       const sanitizedAnnotations = sanitizeGuideAnnotations(
@@ -422,7 +413,7 @@ ${overviewSchema}  "paragraphTranslations": {"0": "对应编号段落的准确�
         ],
         settings,
         "chat",
-        callOpts
+        { ...callOpts, jsonMode: true, maxTokens: 4096 }
       );
 
       const parsed = extractJsonObject(text);

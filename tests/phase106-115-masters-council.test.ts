@@ -151,11 +151,27 @@ test("Phase 106-115 monochrome guard: zero Tailwind dark: or forbidden palette c
 test("AI 精讲 reliability: chunked progressive guide + guide-paragraph field alignment", () => {
   const readerSrc = fs.readFileSync(path.join(ROOT, "src/components/ReaderView.tsx"), "utf8");
   const apiSrc = fs.readFileSync(path.join(ROOT, "src/app/api/ai/route.ts"), "utf8");
+  const clientSrc = fs.readFileSync(path.join(ROOT, "src/lib/ai-client.ts"), "utf8");
 
-  assert.ok(readerSrc.includes("const BATCH_SIZE = 6;"), "ReaderView chunks study guide into 6-paragraph batches");
+  assert.ok(readerSrc.includes("const BATCH_SIZE = 4;"), "ReaderView chunks study guide into 4-paragraph batches");
   assert.ok(readerSrc.includes("includeOverview: needOverview"), "ReaderView requests overview only when needed");
   assert.ok(readerSrc.includes("setGuideError("), "ReaderView persists inline error banner on failure");
   assert.ok(readerSrc.includes("index: paragraphIndex"), "ReaderView sends aligned index field for guide-paragraph");
   assert.ok(apiSrc.includes("body?.index ?? body?.paragraphIndex"), "AI route accepts both index and paragraphIndex");
   assert.ok(apiSrc.includes("const includeOverview = body?.includeOverview !== false;"), "AI route supports incremental includeOverview");
+  assert.ok(clientSrc.includes("rawParts.filter((p) => !p.thought)"), "Gemini client strips thinking parts before JSON extraction");
+});
+
+test("extractJsonObject handles <think> tags, markdown fences, trailing commas, and stray braces", async () => {
+  const { extractJsonObject } = await import("../src/lib/json-extract");
+  const withThink = `<think>Let me format {this} carefully.</think>\n\`\`\`json\n{"zhTitle": "上下文工程现状", "paragraphTranslations": {"0": "第一段",},}\n\`\`\``;
+  const parsed = extractJsonObject(withThink);
+  assert.ok(parsed);
+  assert.equal(parsed.zhTitle, "上下文工程现状");
+  assert.deepEqual(parsed.paragraphTranslations, { "0": "第一段" });
+
+  const withNewline = '{"intro": "第一行\n第二行"}';
+  const parsedNl = extractJsonObject(withNewline);
+  assert.ok(parsedNl);
+  assert.equal(parsedNl.intro, "第一行\n第二行");
 });

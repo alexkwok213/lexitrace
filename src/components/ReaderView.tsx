@@ -2481,9 +2481,9 @@ export function ReaderView({
       return;
     }
 
-    // Chunk into safe 6-paragraph batches so LLM output never hits token truncation or 55s timeout,
+    // Chunk into safe 4-paragraph batches so LLM output never hits token truncation or 55s timeout,
     // and overview (zhTitle / intro / questions) + first batch render immediately.
-    const BATCH_SIZE = 6;
+    const BATCH_SIZE = 4;
     const batches: { index: number; text: string }[][] = [];
     if (slices.length > 0) {
       for (let i = 0; i < slices.length; i += BATCH_SIZE) {

@@ -20,10 +20,36 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.18.0";
+export const APP_VERSION = "1.18.1";
 export const APP_RELEASE_DATE = "2026-12-28";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.18.1",
+    date: "2026-12-28",
+    dateLabel: "2026年12月28日",
+    summary: "修复 AI 双语精讲 JSON 解析稳定性（启用 Gemini `jsonMode`、提高 `maxTokens` 并过滤 `thought` 分片），移除冗余云端同步浮标。",
+    sections: [
+      {
+        category: "稳定性修复",
+        items: [
+          {
+            title: "AI 双语精讲 JSON 稳定性修复",
+            details: [
+              "`ai-client.ts` 新增 `jsonMode`（Gemini `responseMimeType: \"application/json\"`）与 `maxTokens`（8192 / 4096），过滤思考模型 `thought: true` 分片。",
+              "抽取 `json-extract.ts`，并区分空返回、输出截断与非法 JSON 的中文报错提示。",
+            ],
+          },
+          {
+            title: "静默云端同步去噪",
+            details: [
+              "移除冗余的右下角「正在同步云端文库…」提示浮标，保持阅读界面安静零干扰。",
+            ],
+          },
+        ],
+      },
+    ],
+  },
   {
     version: "1.18.0",
     date: "2026-12-28",

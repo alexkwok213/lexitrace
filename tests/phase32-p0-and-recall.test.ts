@@ -10,9 +10,9 @@ function readFile(relPath: string): string {
   return fs.readFileSync(path.join(ROOT, relPath), "utf8");
 }
 
-test("Phase 32: cloud sync pulling indicator uses fixed overlay instead of layout-shifting top bar", () => {
+test("Phase 32: cloud sync runs silently without layout-shifting top bar or bottom-right popup", () => {
   const page = readFile("src/app/app/page.tsx");
-  assert.match(page, /fixed bottom-4 right-4 z-40 pointer-events-none/);
+  assert.equal(page.includes("正在同步云端文库…"), false);
   assert.equal(page.includes('className="text-xs text-center py-1 text-[#6e6e73]"'), false);
 });
 

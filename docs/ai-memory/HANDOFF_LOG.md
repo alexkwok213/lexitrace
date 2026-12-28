@@ -3,15 +3,16 @@
 > 每次新会话开工先读顶部「当前状态」与「待推进事项」；每次发版或阶段收尾后更新顶部状态（只保留最近 ~10 条里程碑，防止噪音膨胀）。
 
 ## 当前生产基线
-- **线上版本**：`v1.18.0`（Phase 106–115 十位大师评审迭代：GPU `scaleX` 进度条、`⌘/` 侧栏快捷键、文库零匹配回显、句子未批注/概念待思考筛选、语境消歧置信度、缓存可观测与导出 YAML 转义，阿里云 ECS 主站与 Vercel 海外站同步发布）
-- **本地最新验证基线**：299 tests（297 pass / 0 fail / 2 skipped），`tsc --noEmit` 0 错误，`LEXITRACE_STANDALONE=1 npm run build` 通过，`/app` 首屏 `283 kB`（First Load JS `405 kB`，0 新增依赖）。
+- **线上版本**：`v1.18.1`（AI 双语精讲 `jsonMode` / `maxTokens` / Gemini `thought` 过滤、`json-extract.ts` 抽取与静默云端同步去噪，阿里云 ECS 主站与 Vercel 海外站同步发布）
+- **本地最新验证基线**：300 tests（298 pass / 0 fail / 2 skipped），`tsc --noEmit` 0 错误，`LEXITRACE_STANDALONE=1 npm run build` 通过，`/app` 首屏 `283 kB`（First Load JS `405 kB`，0 新增依赖）。
 
 ## 待推进事项
-- 暂无阻塞项，双站运行在 `v1.18.0`。
+- 暂无阻塞项，双站运行在 `v1.18.1`。
 
 ---
 
 ## 最近里程碑交接记录（Codex & Gemini）
+- **2026-12-28 | `v1.18.1`（双站已上线）| Gemini**：修复 AI 双语精讲 JSON 稳定性（`jsonMode`、`maxTokens` 8192/4096、过滤 Gemini `thought` 分片、抽取 `json-extract.ts` 与细化报错），移除冗余右下角 `pulling` 同步浮标。
 - **2026-12-28 | `v1.18.0`（Phase 106–115，双站已上线）| Gemini**：统一发布 Phase 106–115（GPU `scaleX` 进度条、`⌘/` 侧栏快捷键、文库零匹配回显、句子未批注与概念待思考筛选、`GLOSS_REVISION`/`confidence`、缓存命中指标与 YAML 安全导出）。
 - **2026-12-28 | Phase 106–115（并入 v1.18.0）| Gemini**：邀请 10 位大师视角子代理（Steve Jobs / Jony Ive / Dieter Rams / Don Norman / Edward Tufte / Andy Matuschak / Bret Victor / Julie Zhuo / Paul Graham / Marty Cagan）完成全量评审并落地 10 轮迭代（24 个组件 + 5 个核心 lib + `globals.css` + 回归单测 `tests/phase106-115-masters-council.test.ts`，0 新增依赖）：
   - **Phase 106（Jony Ive）**：`globals.css` 补充 `--lt-hairline` / `--lt-rim` / `--lt-focus-ring` / `--lt-ease-out` / `--lt-ease-press` 令牌；`ReaderPopover` 增加 `scroll-pt-3` 与 `tabular-nums`；`OxfordEntryPanel` 补齐焦点环与光学字距。
