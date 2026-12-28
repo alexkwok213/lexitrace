@@ -80,19 +80,19 @@ function speakWithRate(text: string, rate = 1): void {
 }
 
 const DISCOURSE_BADGE_LIGHT: Record<GuideDiscourseKind, string> = {
-  contrast: "bg-[#ff3b30]/12 text-[#d70015]",
-  cause: "bg-[#0071e3]/12 text-[#0071e3]",
-  concession: "bg-[#ff9500]/14 text-[#b25000]",
-  addition: "bg-[#34c759]/14 text-[#1e7e34]",
-  summary: "bg-[#af52de]/12 text-[#8944ab]",
+  contrast: "bg-current/[0.05] text-[var(--text-secondary)] border border-current/10",
+  cause: "bg-current/[0.05] text-[var(--text-secondary)] border border-current/10",
+  concession: "bg-current/[0.05] text-[var(--text-secondary)] border border-current/10",
+  addition: "bg-current/[0.05] text-[var(--text-secondary)] border border-current/10",
+  summary: "bg-current/[0.05] text-[var(--text-secondary)] border border-current/10",
 };
 
 const DISCOURSE_BADGE_DARK: Record<GuideDiscourseKind, string> = {
-  contrast: "bg-[#ff453a]/18 text-[#ff6961]",
-  cause: "bg-[#0a84ff]/18 text-[#64d2ff]",
-  concession: "bg-[#ff9f0a]/18 text-[#ffb340]",
-  addition: "bg-[#30d158]/18 text-[#5dd879]",
-  summary: "bg-[#bf5af2]/18 text-[#da8fff]",
+  contrast: "bg-white/[0.07] text-[var(--text-secondary)] border border-white/10",
+  cause: "bg-white/[0.07] text-[var(--text-secondary)] border border-white/10",
+  concession: "bg-white/[0.07] text-[var(--text-secondary)] border border-white/10",
+  addition: "bg-white/[0.07] text-[var(--text-secondary)] border border-white/10",
+  summary: "bg-white/[0.07] text-[var(--text-secondary)] border border-white/10",
 };
 
 export function GuideAnnotationBlock({
@@ -187,7 +187,7 @@ export function GuideAnnotationBlock({
 
   return (
     <div
-      className="mt-2.5 pl-4 border-l-2 border-[#ff9500]/45 space-y-2.5"
+      className="mt-2.5 pl-4 border-l border-current/15 space-y-2.5"
       onClick={(e) => e.stopPropagation()}
     >
       {/* Header strip: discourse role + zero-AI discourse badges + single-paragraph AI trigger */}
@@ -195,7 +195,7 @@ export function GuideAnnotationBlock({
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-1.5 flex-wrap">
             {discourseRole && (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--accent)]/12 text-[var(--accent)]">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-current/[0.06] text-[var(--text-main)]">
                 段落功能 · {discourseRole}
               </span>
             )}
@@ -235,40 +235,31 @@ export function GuideAnnotationBlock({
             const isSaved = savedWordSet.has(phraseKey) || savedWordSet.has(p.text.toLowerCase());
             const badgeText =
               p.source === "oxford" ? "牛津" : p.source === "ai" ? "AI" : "核心";
-            const sourceBadgeStyle =
-              "bg-current/[0.06] text-[var(--text-tertiary)]";
             return (
               <div
                 key={`${p.text}-${pIdx}`}
-                className="inline-flex items-center gap-1.5 max-w-full rounded-lg px-2 py-0.5 text-[12px] border border-[var(--border-subtle)] bg-current/[0.025] hover:bg-current/[0.05] transition-colors"
+                className="inline-flex items-center gap-1.5 max-w-full rounded-full px-2.5 py-0.5 text-[12px] border border-[var(--border-subtle)] bg-current/[0.02] hover:bg-current/[0.05] transition-colors"
               >
-                <span
-                  className={`shrink-0 text-[10px] font-medium px-1.5 py-0.2 rounded ${sourceBadgeStyle}`}
-                >
-                  {badgeText}
-                </span>
-                {p.separable && (
-                  <span className="shrink-0 text-[10px] px-1 py-0.2 rounded bg-current/[0.06] text-[var(--text-secondary)]">
-                    可分离
-                  </span>
-                )}
                 <button
                   type="button"
                   onClick={(e) => onLookupPhrase(p, e)}
                   className="font-serif-reading font-medium text-[var(--text-main)] hover:text-[var(--accent)] transition-colors truncate"
-                  title={`${phraseKindLabel(p.kind)} · 点击查词典详情`}
+                  title={`${phraseKindLabel(p.kind)} · ${badgeText} · 点击查词典详情`}
                 >
                   {p.text}
                 </button>
-                <span className="text-[var(--text-tertiary)] truncate max-w-[220px]" title={p.meaning}>
+                <span className="text-[var(--text-secondary)] truncate max-w-[240px]" title={p.meaning}>
                   {p.meaning}
+                </span>
+                <span className="shrink-0 text-[10px] text-[var(--text-tertiary)] opacity-65">
+                  {badgeText}{p.separable ? " · 可分离" : ""}
                 </span>
                 <button
                   type="button"
                   onClick={() => onSavePhrase(p)}
                   className={`shrink-0 p-0.5 rounded-full transition-colors ${
                     isSaved
-                      ? "text-[#34c759]"
+                      ? "text-[var(--text-secondary)] opacity-75"
                       : "text-[var(--text-tertiary)] hover:text-[var(--accent)] hover:bg-current/[0.07]"
                   }`}
                   title={isSaved ? "已在生词本" : "一键加入生词本"}
@@ -359,21 +350,15 @@ export function GuideAnnotationBlock({
                 return (
                   <div
                     key={`${nw.word}-${idx}`}
-                    className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-[12px] border border-[#af52de]/25 bg-[#af52de]/[0.06]"
+                    className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] border border-[var(--border-subtle)] bg-current/[0.025]"
                   >
-                    <span
-                      className={`text-[10px] font-medium px-1.5 py-0.2 rounded-full ${
-                        isDarkSurface
-                          ? "bg-[#bf5af2]/20 text-[#da8fff]"
-                          : "bg-[#af52de]/15 text-[#8944ab]"
-                      }`}
-                    >
+                    <span className="text-[10.5px] font-medium text-[var(--text-tertiary)]">
                       熟词僻义
                     </span>
-                    <span className="font-serif-reading font-medium text-[var(--text-main)]">{nw.word}</span>
+                    <span className="font-serif-reading font-semibold text-[var(--text-main)]">{nw.word}</span>
                     <span className="text-[var(--text-tertiary)] line-through">{nw.commonMeaning}</span>
                     <span className="text-[var(--text-tertiary)]">→</span>
-                    <span className="text-[var(--text-main)]">{nw.contextMeaning}</span>
+                    <span className="font-medium text-[var(--text-main)]">{nw.contextMeaning}</span>
                     {nw.note && (
                       <span className="text-[11px] text-[var(--text-tertiary)]">（{nw.note}）</span>
                     )}
@@ -382,7 +367,7 @@ export function GuideAnnotationBlock({
                       onClick={() => onSaveNuancedWord(nw)}
                       className={`shrink-0 p-0.5 rounded-full transition-colors ${
                         isSaved
-                          ? "text-[#34c759]"
+                          ? "text-[var(--text-secondary)] opacity-75"
                           : "text-[var(--text-tertiary)] hover:text-[var(--accent)] hover:bg-current/[0.07]"
                       }`}
                       title={isSaved ? "已在生词本" : "加入生词本（含本文熟词僻义）"}
@@ -420,17 +405,11 @@ export function GuideAnnotationBlock({
                   >
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium ${
-                            isDarkSurface
-                              ? "bg-[#5e5ce6]/20 text-[#a5a3ff]"
-                              : "bg-[#5856d6]/12 text-[#5856d6]"
-                          }`}
-                        >
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-current/[0.06] text-[var(--text-main)]">
                           句式 · {st.pattern}
                         </span>
                         {st.source === "rule" && (
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-current/[0.07] text-[var(--text-tertiary)]">
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-medium text-[var(--text-tertiary)] opacity-75">
                             规则雷达
                           </span>
                         )}
@@ -445,8 +424,8 @@ export function GuideAnnotationBlock({
                             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] transition-colors ${
                               xrayOn
                                 ? isDarkSurface
-                                  ? "bg-[#0a84ff] text-white"
-                                  : "bg-[#0071e3] text-white"
+                                  ? "bg-[#64D2FF]/18 text-[#64D2FF] font-medium"
+                                  : "bg-[#0071E3]/10 text-[#0071E3] font-medium"
                                 : "text-[var(--text-secondary)] hover:bg-current/[0.07]"
                             }`}
                             title="只突出句子主干，淡化修饰从句"
@@ -463,8 +442,8 @@ export function GuideAnnotationBlock({
                           className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] transition-colors ${
                             chunkOn
                               ? isDarkSurface
-                                ? "bg-[#ff9f0a]/20 text-[#ffb340]"
-                                : "bg-[#ff9500]/16 text-[#b25000]"
+                                ? "bg-[#64D2FF]/18 text-[#64D2FF] font-medium"
+                                : "bg-[#0071E3]/10 text-[#0071E3] font-medium"
                               : "text-[var(--text-secondary)] hover:bg-current/[0.07]"
                           }`}
                           title="按意群插入 / 断句停顿"
@@ -510,7 +489,7 @@ export function GuideAnnotationBlock({
                           onClick={() => onSaveStructureSentence(st.sentence, noteText)}
                           className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] transition-colors ${
                             isSentSaved
-                              ? "text-[#34c759]"
+                              ? "text-[var(--text-secondary)] opacity-80"
                               : "text-[var(--text-tertiary)] hover:text-[var(--accent)] hover:bg-current/[0.07]"
                           }`}
                         >
@@ -530,7 +509,7 @@ export function GuideAnnotationBlock({
                               seg.role === "core"
                                 ? "font-semibold text-[var(--text-main)] underline decoration-[var(--accent)]/60 decoration-2 underline-offset-4"
                                 : seg.role === "connector"
-                                ? "text-[#ff9500] font-medium"
+                                ? "text-[var(--accent)] font-medium"
                                 : "opacity-25 transition-opacity"
                             }
                           >

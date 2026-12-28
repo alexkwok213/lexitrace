@@ -67,6 +67,7 @@ import {
   openPrintableHtmlWindow,
 } from "@/lib/knowledge-export";
 import { computeArticleReadability, estimateReadingMetrics } from "@/lib/reader-stats";
+import { detectArticleDomain, resolveContextualGloss } from "@/lib/contextual-gloss";
 import { findRelatedDocuments } from "@/lib/knowledge-links";
 import {
   buildPreReadWarmupItems,
@@ -1087,6 +1088,11 @@ export function ReaderView({
       guideAnnotations: activeDoc.studyGuide?.paragraphAnnotations,
     });
   }, [activeDoc, readerMode, pageStart, pageEnd, currentDictAdvanced, masteredWordSet]);
+
+  const currentPageDomain = useMemo(() => {
+    if (!activeDoc) return "general" as const;
+    return detectArticleDomain(activeDoc.paragraphs.slice(pageStart, pageEnd));
+  }, [activeDoc, pageStart, pageEnd]);
 
   const preReadWarmupItems = useMemo(() => {
     if (!activeDoc || readerMode !== "guide" || !showGuideAnnotations) return [];
@@ -3098,12 +3104,21 @@ export function ReaderView({
         const gpSourceLabel =
           gp?.source === "oxford" ? "牛津词典" : gp?.source === "ai" ? "AI 语境" : "核心词典";
 
+        const resolvedGpMeaning = gp
+          ? gp.source === "ai"
+            ? gp.meaning
+            : resolveContextualGloss(gp.lemma || gp.text, gp.meaning || "", currentPageDomain, text)
+          : "";
+        const resolvedAwMeaning = aw
+          ? resolveContextualGloss(aw.lemma || aw.word, aw.shortMeaning || "", currentPageDomain, text)
+          : "";
+
         const wordTitle = gp
-          ? `${gp.text}（${gpSourceLabel}·${phraseKindLabel(gp.kind)}）：${gp.meaning} · 点击查词组`
+          ? `${gp.text}（${gpSourceLabel}·${phraseKindLabel(gp.kind)}）：${resolvedGpMeaning || gp.meaning} · 点击查词组`
           : dm
           ? `逻辑连接词（${discourseKindLabel(dm.kind)}）：${dm.text}`
           : aw
-          ? `超纲词（${aw.lemma}）：${aw.shortMeaning} · 点击查词`
+          ? `超纲词（${aw.lemma}）：${resolvedAwMeaning || aw.shortMeaning} · 点击查词`
           : hasVocab
           ? tok.wordHighlight?.translation
             ? `${tok.text}：${tok.wordHighlight.translation}`
@@ -3147,7 +3162,7 @@ export function ReaderView({
         }
 
         const showGloss = Boolean(
-          guideOptions?.showInlineGloss && aw && aw.shortMeaning && !hasVocab && !matchedCrossVocab
+          guideOptions?.showInlineGloss && aw && (resolvedAwMeaning || aw.shortMeaning) && !hasVocab && !matchedCrossVocab
         );
 
         const wordNode = (
@@ -3182,7 +3197,7 @@ export function ReaderView({
           return (
             <React.Fragment key={key}>
               {wordNode}
-              <span className="guide-inline-gloss">({aw.shortMeaning})</span>
+              <span className="guide-inline-gloss">({resolvedAwMeaning || aw.shortMeaning})</span>
             </React.Fragment>
           );
         }
@@ -3848,7 +3863,11 @@ export function ReaderView({
     >
       {/* Toast notification */}
       {toast && (
-        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-[60] bg-[#1d1d1f] text-white text-[12px] px-4 py-2 rounded-full shadow-lg flex items-center gap-2">
+        <div
+          role="status"
+          aria-live="polite"
+          className="apple-toast fixed top-5 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 flex items-center gap-2"
+        >
           <Check className="w-3.5 h-3.5 text-[#64D2FF]" />
           {toast}
         </div>
@@ -4922,39 +4941,39 @@ export function ReaderView({
                 ? "bg-[#64D2FF]/15 text-[#64D2FF] border-[#64D2FF]/35 font-medium"
                 : "bg-[#0071E3]/10 text-[#0071E3] border-[#0071E3]/30 font-medium";
               const idleClass = `${ts.border} ${ts.muted} hover:bg-current/[0.06]`;
+              const conciseZone = readability.zoneLabel.replace(/\s*i\+1$/, "");
               const metaParts = [
+                readability.wordCount > 0 ? conciseZone : "",
+                pagePhraseCount > 0 ? `${pagePhraseCount} 词组` : "",
+                pageAdvancedCount > 0 ? `${pageAdvancedCount} 生词` : "",
+                pageStructureCount > 0 ? `${pageStructureCount} 句式` : "",
+              ].filter(Boolean);
+              const metaTitleParts = [
                 readability.wordCount > 0
-                  ? `${readability.zoneLabel} · 覆盖 ~${readability.knownCoveragePct}%`
-                  : "",
+                  ? `${readability.zoneLabel} · 已知覆盖 ~${readability.knownCoveragePct}% · 本页约 ${readability.wordCount} 词 · 平均句长 ${readability.avgSentenceWords} 词`
+                  : "双语精读讲解",
                 pagePhraseCount > 0 ? `${dictSourceLabel} ${pagePhraseCount} 词组` : "",
-                pageAdvancedCount > 0
-                  ? `${guideVocabLevelLabel(guideVocabLevel)} ${pageAdvancedCount} 词`
-                  : "",
-                pageStructureCount > 0 ? `${pageStructureCount} 处句式` : "",
+                pageAdvancedCount > 0 ? `${guideVocabLevelLabel(guideVocabLevel)} ${pageAdvancedCount} 词` : "",
               ].filter(Boolean);
 
               return (
               <div className="mb-9 space-y-8">
-                {/* Quiet single-line editorial bar */}
-                <div className={`relative border-y ${ts.border} py-3`}>
+                {/* Quiet single-line Apple editorial bar */}
+                <div className={`relative border-y ${ts.border} py-2.5`}>
                   <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                     <div
-                      className={`text-[12px] ${ts.muted} tabular-nums flex items-center gap-2 min-w-0`}
-                      title={
-                        readability.wordCount > 0
-                          ? `本页约 ${readability.wordCount} 词 · 平均句长 ${readability.avgSentenceWords} 词 · 长难句 ${readability.longSentenceCount} 句`
-                          : "双语精读讲解"
-                      }
+                      className={`text-[12px] tracking-[-0.005em] ${ts.muted} tabular-nums flex items-center gap-2 min-w-0`}
+                      title={metaTitleParts.join(" · ")}
                     >
                       {scanningPhrases ? (
                         <span className="inline-flex items-center gap-1.5">
                           <Loader2 className="w-3.5 h-3.5 animate-spin opacity-70" />
-                          <span>正在扫描本页词组与超纲词…</span>
+                          <span>正在扫描本页词组与生词…</span>
                         </span>
                       ) : metaParts.length > 0 ? (
                         <span className="truncate">{metaParts.join(" · ")}</span>
                       ) : (
-                        <span>双语精读讲解 · 自动标注词组与超纲词</span>
+                        <span>双语精读 · 自动标注词组与生词</span>
                       )}
                     </div>
 
@@ -4978,13 +4997,13 @@ export function ReaderView({
                         <button
                           type="button"
                           onClick={() => setShowTranslations((v) => !v)}
-                          className={`inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg text-[12.5px] transition-colors ${ts.muted} hover:bg-current/[0.07]`}
+                          className={`inline-flex items-center gap-1.5 px-2.5 h-7 rounded-full text-[12px] transition-colors ${ts.muted} hover:bg-current/[0.06]`}
                           title={showTranslations ? "隐藏中文译文" : "显示中文译文"}
                         >
                           {showTranslations ? (
-                            <EyeOff className="w-3.5 h-3.5 opacity-80" />
+                            <EyeOff className="w-3.5 h-3.5 opacity-75" />
                           ) : (
-                            <Eye className="w-3.5 h-3.5 opacity-80" />
+                            <Eye className="w-3.5 h-3.5 opacity-75" />
                           )}
                           <span>{showTranslations ? "隐藏译文" : "显示译文"}</span>
                         </button>
@@ -5004,26 +5023,20 @@ export function ReaderView({
                             }
                             setShowGuideOptions(next);
                           }}
-                          className={`inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg text-[12.5px] transition-colors ${
+                          className={`inline-flex items-center gap-1.5 px-2.5 h-7 rounded-full text-[12px] transition-colors ${
                             showGuideOptions
                               ? isDarkSurface
                                 ? "bg-[#64D2FF]/15 text-[#64D2FF] font-medium"
                                 : "bg-[#0071E3]/10 text-[#0071E3] font-medium"
-                              : `${ts.muted} hover:bg-current/[0.07]`
+                              : `${ts.muted} hover:bg-current/[0.06]`
                           }`}
                           title="配置词组标注、超纲词、防剧透、挖空重读与讲解视角"
                         >
-                          <SlidersHorizontal className="w-3.5 h-3.5 opacity-80" />
+                          <SlidersHorizontal className="w-3.5 h-3.5 opacity-75" />
                           <span>精读选项</span>
                           {activeGuideOptionCount > 0 && (
-                            <span
-                              className={`text-[10.5px] tabular-nums px-1.5 py-0.2 rounded-full ${
-                                isDarkSurface
-                                  ? "bg-white/12 text-zinc-200"
-                                  : "bg-black/[0.07] text-[#1d1d1f]"
-                              }`}
-                            >
-                              {activeGuideOptionCount}
+                            <span className="text-[11px] tabular-nums opacity-65">
+                              · {activeGuideOptionCount}
                             </span>
                           )}
                         </button>
@@ -5262,12 +5275,8 @@ export function ReaderView({
                         disabled={generatingGuide || !aiReady}
                         className={
                           !guide
-                            ? "apple-btn-primary !py-1.5 !px-3.5 !text-[12px] disabled:opacity-40"
-                            : `inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium transition-colors disabled:opacity-40 ${
-                                isDarkSurface
-                                  ? "bg-white/[0.08] text-zinc-100 hover:bg-white/[0.14]"
-                                  : "bg-black/[0.05] text-[#1d1d1f] hover:bg-black/[0.09]"
-                              }`
+                            ? "apple-btn-primary !h-7 !py-0 !px-3 !text-[12px] disabled:opacity-40"
+                            : `inline-flex items-center gap-1.5 h-7 px-3 rounded-full border ${ts.border} text-[12px] font-medium transition-colors disabled:opacity-40 ${ts.title} hover:bg-current/[0.06]`
                         }
                         title={
                           aiReady
@@ -5278,7 +5287,7 @@ export function ReaderView({
                         {generatingGuide ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         ) : (
-                          <Sparkles className="w-3.5 h-3.5 opacity-80" />
+                          <Sparkles className="w-3.5 h-3.5 opacity-75" />
                         )}
                         <span>
                           {!guide ? "AI 精讲" : pageMissingAnnotations ? "补全精讲" : "重新精讲"}
@@ -5367,24 +5376,24 @@ export function ReaderView({
                   const warmupItems = preReadWarmupItems;
                   if (warmupItems.length === 0 && !lastKnownUndo) return null;
                   return (
-                    <section className="space-y-2.5">
+                    <section className="space-y-3" data-warmup-ledger>
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className={`text-[13px] font-semibold tracking-wide ${ts.muted}`}>
+                        <div className="flex items-baseline gap-2">
+                          <span className={`text-[12.5px] font-semibold tracking-[-0.01em] ${ts.title}`}>
                             60 秒读前词块热身
                           </span>
                           {warmupItems.length > 0 && (
-                            <span className={`text-[11.5px] ${ts.muted} opacity-80`}>
-                              {warmupItems.length} 个高频词/短语
+                            <span className={`text-[12px] tabular-nums ${ts.muted}`}>
+                              {warmupItems.length} 项
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-2.5">
+                        <div className="flex items-center gap-3">
                           {lastKnownUndo && (
                             <button
                               type="button"
                               onClick={undoMarkWordAsKnown}
-                              className="text-[11.5px] text-[#0071E3] hover:underline"
+                              className="text-[12px] text-[#0071E3] hover:underline"
                             >
                               撤销已熟「{lastKnownUndo}」
                             </button>
@@ -5402,7 +5411,7 @@ export function ReaderView({
                                 }
                                 showToast(`已将 ${warmupItems.length} 个热身词块全部加入单词本`);
                               }}
-                              className={`text-[11.5px] ${ts.muted} hover:text-[#0071E3] transition-colors`}
+                              className={`text-[12px] ${ts.muted} hover:text-[#0071E3] transition-colors`}
                             >
                               全部加入词本
                             </button>
@@ -5411,7 +5420,7 @@ export function ReaderView({
                             <button
                               type="button"
                               onClick={() => updateWarmupCollapsed(!warmupCollapsed)}
-                              className={`inline-flex items-center gap-0.5 text-[11.5px] ${ts.muted} hover:underline`}
+                              className={`inline-flex items-center gap-0.5 text-[12px] ${ts.muted} hover:text-current transition-colors`}
                             >
                               {warmupCollapsed ? "展开" : "收起"}
                               {warmupCollapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
@@ -5420,62 +5429,66 @@ export function ReaderView({
                         </div>
                       </div>
                       {!warmupCollapsed && warmupItems.length > 0 && (
-                        <div className="flex flex-wrap gap-2">
+                        <div className={`grid grid-cols-1 sm:grid-cols-2 gap-x-8 border-t ${ts.border}`}>
                           {warmupItems.map((item) => (
                             <div
                               key={`${item.kind}-${item.key}`}
-                              className={`inline-flex items-center gap-1.5 rounded-lg border ${ts.border} px-2.5 py-1 text-[12px] ${
-                                isDarkSurface ? "bg-white/[0.03]" : "bg-black/[0.015]"
-                              }`}
+                              className={`group flex items-center justify-between gap-3 py-2.5 border-b ${ts.border}`}
                             >
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const el = document.getElementById(`para-${item.paragraphIndex}`);
-                                  if (el) {
-                                    el.scrollIntoView({ behavior: "smooth", block: "center" });
-                                    setFlashedPara(item.paragraphIndex);
-                                    setTimeout(() => setFlashedPara(null), 1500);
-                                  }
-                                }}
-                                className={`font-medium ${ts.title} hover:text-[#0071E3] transition-colors`}
-                                title="点击跳到首次出现段落"
-                              >
-                                {item.label}
-                              </button>
-                              {item.count > 1 && (
-                                <span className={`text-[10px] px-1 rounded bg-current/[0.07] tabular-nums ${ts.muted}`}>
-                                  ×{item.count}
-                                </span>
-                              )}
-                              {item.meaning && (
-                                <span className={`text-[11.5px] ${ts.muted} max-w-[140px] truncate`}>
-                                  {item.meaning}
-                                </span>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => markWordAsKnown(item.key)}
-                                className={`text-[10.5px] px-1.5 py-0.5 rounded-md ${ts.muted} hover:bg-current/[0.07] transition-colors`}
-                                title="已认识此词，不再高亮"
-                              >
-                                已熟
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (item.kind === "phrase" && item.phrase) {
-                                    saveGuidePhraseToVocab(item.paragraphIndex, item.paragraphText, item.phrase);
-                                  } else if (item.kind === "word" && item.word) {
-                                    saveGuideAdvancedWordToVocab(item.paragraphIndex, item.paragraphText, item.word);
-                                  }
-                                }}
-                                className={`p-0.5 rounded ${ts.muted} hover:bg-current/[0.07] hover:text-[#0071E3] transition-colors`}
-                                title="加入单词本"
-                                aria-label={`将 ${item.label} 加入单词本`}
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                              </button>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-baseline gap-1.5 min-w-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const el = document.getElementById(`para-${item.paragraphIndex}`);
+                                      if (el) {
+                                        el.scrollIntoView({ behavior: "smooth", block: "center" });
+                                        setFlashedPara(item.paragraphIndex);
+                                        setTimeout(() => setFlashedPara(null), 1500);
+                                      }
+                                    }}
+                                    className={`text-[13.5px] font-semibold tracking-[-0.01em] ${ts.title} hover:text-[#0071E3] transition-colors truncate text-left`}
+                                    title="点击跳到首次出现段落"
+                                  >
+                                    {item.label}
+                                  </button>
+                                  {item.count > 1 && (
+                                    <span className={`text-[11px] tabular-nums ${ts.muted} opacity-60 shrink-0`}>
+                                      ×{item.count}
+                                    </span>
+                                  )}
+                                </div>
+                                {item.meaning && (
+                                  <p className={`mt-0.5 text-[12px] leading-snug ${ts.muted} truncate`} title={item.meaning}>
+                                    {item.meaning}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => markWordAsKnown(item.key)}
+                                  className={`text-[11px] px-2 py-1 rounded-full ${ts.muted} opacity-70 group-hover:opacity-100 hover:bg-current/[0.07] transition-all`}
+                                  title="已认识此词，不再高亮"
+                                >
+                                  已熟
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (item.kind === "phrase" && item.phrase) {
+                                      saveGuidePhraseToVocab(item.paragraphIndex, item.paragraphText, item.phrase);
+                                    } else if (item.kind === "word" && item.word) {
+                                      saveGuideAdvancedWordToVocab(item.paragraphIndex, item.paragraphText, item.word);
+                                    }
+                                  }}
+                                  className={`w-7 h-7 rounded-full inline-flex items-center justify-center ${ts.muted} opacity-75 group-hover:opacity-100 hover:bg-current/[0.07] hover:text-[#0071E3] transition-all`}
+                                  title="加入单词本"
+                                  aria-label={`将 ${item.label} 加入单词本`}
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
                             </div>
                           ))}
                         </div>
@@ -5700,8 +5713,8 @@ export function ReaderView({
                         : isListPara && prevIsList
                         ? "rounded-xl !mt-2.5"
                         : "rounded-xl"
-                    } ${flashedPara === idx ? "anchor-flash -mx-3 px-3 py-2" : isCurrentlySpoken ? "ring-1 ring-[#0071E3]/20 bg-[#0071E3]/[0.03] -mx-3 px-3 py-2" : ""} ${
-                      isBilingualSplit && showSingleParaTrans ? "md:grid md:grid-cols-2 md:gap-7 md:items-start" : ""
+                    } ${flashedPara === idx ? "anchor-flash -mx-3 px-3 py-2" : isCurrentlySpoken ? (isDarkSurface ? "ring-1 ring-[#64D2FF]/25 bg-[#64D2FF]/[0.05] -mx-3 px-3 py-2" : "ring-1 ring-[#0071E3]/20 bg-[#0071E3]/[0.03] -mx-3 px-3 py-2") : ""} ${
+                      isBilingualSplit && showSingleParaTrans ? "md:grid md:grid-cols-2 md:gap-8 md:items-start" : ""
                     }`}
                   >
                     <div className={`relative ${isCalloutCard ? "text-[0.94em] leading-[1.8]" : fontClass}`}>
@@ -5763,9 +5776,9 @@ export function ReaderView({
                         tabIndex={readerMode === "guide" && blurChinese ? 0 : undefined}
                         className={`${
                           isBilingualSplit
-                            ? "mt-3 md:mt-0 border-l-2 md:border-l border-current/15 md:border-current/10 pl-4 md:pl-5"
-                            : "mt-3 border-l-2 border-current/15 pl-4"
-                        } text-[clamp(14.5px,1.05vw,16.5px)] leading-[1.85] ${ts.muted} ${
+                            ? "mt-3 md:mt-0 border-l border-current/12 md:border-current/10 pl-4 md:pl-6"
+                            : "mt-3 border-l border-current/15 pl-4"
+                        } text-[clamp(14.5px,1.02vw,16px)] leading-[1.82] ${ts.muted} ${
                           readerMode === "guide" && blurChinese ? "blur-spoiler" : ""
                         }`}
                         title={readerMode === "guide" && blurChinese ? "悬停或点击查看中文译文" : undefined}
@@ -5913,10 +5926,11 @@ export function ReaderView({
                     (item) => !savedWordSet.has(normalizeVocabLemma(item.word.lemma || item.word.word))
                   );
                   if (allPhrases.length === 0 && allAdv.length === 0) return null;
+                  const pageDomain = detectArticleDomain(activeDoc.paragraphs.slice(pageStart, pageEnd));
                   return (
-                    <section className="space-y-4">
+                    <section className="space-y-5" data-footer-glossary>
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h2 className={`text-[18px] font-semibold ${ts.title}`}>本页词组与超纲词汇总</h2>
+                        <h2 className={`text-[18px] font-semibold tracking-[-0.015em] ${ts.title}`}>本页词组与超纲词汇总</h2>
                         <div className="flex flex-wrap items-center gap-2">
                           {allPhrases.length > 0 && (
                             <div className="inline-flex apple-segmented !p-0.5 [&>button]:!px-2 [&>button]:!py-1 [&>button]:!text-[11px]">
@@ -5946,39 +5960,63 @@ export function ReaderView({
                                 }
                                 showToast(`已批量加入 ${unsavedFiltered.length} 条词组到单词本`);
                               }}
-                              className="apple-btn !py-1 !px-2.5 !text-[11.5px]"
+                              className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-full border ${ts.border} text-[11.5px] ${ts.title} hover:bg-current/[0.06] transition-colors`}
                             >
-                              <Plus className="w-3.5 h-3.5" />
+                              <Plus className="w-3 h-3" />
                               <span>批量加入单词本 ({unsavedFiltered.length})</span>
                             </button>
                           )}
                         </div>
                       </div>
                       {filteredPhrases.length > 0 && (
-                        <div className="flex flex-wrap gap-2">
+                        <div className={`grid grid-cols-1 sm:grid-cols-2 gap-x-8 border-t ${ts.border}`}>
                           {filteredPhrases.map(({ phrase: p, paragraphIndex: pIdx, paragraphText: pText }) => {
                             const saved = savedWordSet.has(normalizeVocabLemma(p.lemma || p.text));
                             const srcLabel = p.source === "oxford" ? "牛津" : p.source === "ai" ? "AI" : "核心";
+                            const cleanMeaning =
+                              p.source === "ai"
+                                ? p.meaning
+                                : resolveContextualGloss(p.lemma || p.text, p.meaning || "", pageDomain, pText);
                             return (
                               <div
                                 key={`${p.text}-${pIdx}`}
-                                className={`inline-flex items-center gap-1.5 rounded-xl border ${ts.subtleCard} px-2.5 py-1.5 text-[12.5px]`}
+                                className={`group flex items-center justify-between gap-3 py-2.5 border-b ${ts.border}`}
                               >
-                                <span className={`font-semibold ${ts.title}`}>{p.text}</span>
-                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-current/[0.07] opacity-75">
-                                  {srcLabel}
-                                </span>
-                                {p.meaning && (
-                                  <span className={`text-[12px] ${ts.muted} max-w-[240px] truncate`}>
-                                    {p.meaning}
-                                  </span>
-                                )}
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-baseline gap-1.5 min-w-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const el = document.getElementById(`para-${pIdx}`);
+                                        if (el) {
+                                          el.scrollIntoView({ behavior: "smooth", block: "center" });
+                                          setFlashedPara(pIdx);
+                                          setTimeout(() => setFlashedPara(null), 1500);
+                                        }
+                                      }}
+                                      className={`text-[13.5px] font-semibold tracking-[-0.01em] ${ts.title} hover:text-[#0071E3] transition-colors truncate text-left`}
+                                      title="点击跳到原文段落"
+                                    >
+                                      {p.text}
+                                    </button>
+                                    <span className={`text-[10.5px] ${ts.muted} opacity-60 shrink-0`}>
+                                      {srcLabel}
+                                    </span>
+                                  </div>
+                                  {cleanMeaning && (
+                                    <p className={`mt-0.5 text-[12px] leading-snug ${ts.muted} truncate`} title={cleanMeaning}>
+                                      {cleanMeaning}
+                                    </p>
+                                  )}
+                                </div>
                                 <button
                                   type="button"
                                   disabled={saved}
-                                  onClick={() => !saved && saveGuidePhraseToVocab(pIdx, pText, p)}
-                                  className={`p-0.5 rounded transition-colors ${
-                                    saved ? `${ts.muted} opacity-65` : `${ts.muted} hover:bg-current/[0.07] hover:text-[#0071E3]`
+                                  onClick={() => !saved && saveGuidePhraseToVocab(pIdx, pText, { ...p, meaning: cleanMeaning || p.meaning })}
+                                  className={`w-7 h-7 rounded-full inline-flex items-center justify-center shrink-0 transition-all ${
+                                    saved
+                                      ? `${ts.muted} opacity-60`
+                                      : `${ts.muted} opacity-75 group-hover:opacity-100 hover:bg-current/[0.07] hover:text-[#0071E3]`
                                   }`}
                                   title={saved ? "已在单词本" : "加入单词本"}
                                 >
@@ -5990,10 +6028,13 @@ export function ReaderView({
                         </div>
                       )}
                       {allAdv.length > 0 && (
-                        <div className="space-y-2 pt-1">
+                        <div className="space-y-3 pt-2">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className={`text-[12px] font-medium ${ts.muted}`}>
-                              {guideVocabLevelLabel(guideVocabLevel)}超纲词（{allAdv.length}）
+                            <div className={`text-[12.5px] font-semibold tracking-[-0.01em] ${ts.title}`}>
+                              {guideVocabLevelLabel(guideVocabLevel)}超纲词
+                              <span className={`ml-1.5 text-[12px] font-normal tabular-nums ${ts.muted}`}>
+                                {allAdv.length} 项
+                              </span>
                             </div>
                             {unsavedAdv.length > 0 && (
                               <button
@@ -6004,29 +6045,59 @@ export function ReaderView({
                                   }
                                   showToast(`已批量加入 ${unsavedAdv.length} 个超纲词到单词本`);
                                 }}
-                                className="apple-btn !py-1 !px-2.5 !text-[11.5px]"
+                                className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-full border ${ts.border} text-[11.5px] ${ts.title} hover:bg-current/[0.06] transition-colors`}
                               >
-                                <Plus className="w-3.5 h-3.5" />
+                                <Plus className="w-3 h-3" />
                                 <span>批量加入超纲词 ({unsavedAdv.length})</span>
                               </button>
                             )}
                           </div>
-                          <div className="flex flex-wrap gap-2">
+                          <div className={`grid grid-cols-1 sm:grid-cols-2 gap-x-8 border-t ${ts.border}`}>
                             {allAdv.map(({ word: aw, paragraphIndex: pIdx, paragraphText: pText }) => {
                               const saved = savedWordSet.has(normalizeVocabLemma(aw.lemma || aw.word));
+                              const cleanMeaning = resolveContextualGloss(
+                                aw.lemma || aw.word,
+                                aw.shortMeaning || "",
+                                pageDomain,
+                                pText
+                              );
                               return (
                                 <div
                                   key={`${aw.lemma}-${pIdx}`}
-                                  className={`inline-flex items-center gap-1.5 rounded-xl border ${ts.subtleCard} px-2.5 py-1 text-[12px]`}
+                                  className={`group flex items-center justify-between gap-3 py-2.5 border-b ${ts.border}`}
                                 >
-                                  <span className={`font-semibold ${ts.title}`}>{aw.word}</span>
-                                  <span className={ts.muted}>{aw.shortMeaning}</span>
+                                  <div className="min-w-0 flex-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const el = document.getElementById(`para-${pIdx}`);
+                                        if (el) {
+                                          el.scrollIntoView({ behavior: "smooth", block: "center" });
+                                          setFlashedPara(pIdx);
+                                          setTimeout(() => setFlashedPara(null), 1500);
+                                        }
+                                      }}
+                                      className={`text-[13.5px] font-semibold tracking-[-0.01em] ${ts.title} hover:text-[#0071E3] transition-colors truncate text-left block max-w-full`}
+                                      title="点击跳到原文段落"
+                                    >
+                                      {aw.word}
+                                    </button>
+                                    {cleanMeaning && (
+                                      <p className={`mt-0.5 text-[12px] leading-snug ${ts.muted} truncate`} title={cleanMeaning}>
+                                        {cleanMeaning}
+                                      </p>
+                                    )}
+                                  </div>
                                   <button
                                     type="button"
                                     disabled={saved}
-                                    onClick={() => !saved && saveGuideAdvancedWordToVocab(pIdx, pText, aw)}
-                                    className={`p-0.5 rounded transition-colors ${
-                                      saved ? `${ts.muted} opacity-65` : `${ts.muted} hover:bg-current/[0.07] hover:text-[#0071E3]`
+                                    onClick={() =>
+                                      !saved && saveGuideAdvancedWordToVocab(pIdx, pText, { ...aw, shortMeaning: cleanMeaning || aw.shortMeaning })
+                                    }
+                                    className={`w-7 h-7 rounded-full inline-flex items-center justify-center shrink-0 transition-all ${
+                                      saved
+                                        ? `${ts.muted} opacity-60`
+                                        : `${ts.muted} opacity-75 group-hover:opacity-100 hover:bg-current/[0.07] hover:text-[#0071E3]`
                                     }`}
                                     title={saved ? "已在单词本" : "加入单词本"}
                                   >
@@ -6174,16 +6245,9 @@ export function ReaderView({
                             {rel.doc.title}
                           </div>
                           {rel.sharedWords.length > 0 && (
-                            <div className="flex flex-wrap gap-1 pt-0.5">
-                              {rel.sharedWords.slice(0, 4).map((w) => (
-                                <span
-                                  key={w}
-                                  className={`text-[10.5px] px-1.5 py-0.5 rounded bg-current/[0.06] ${ts.muted} font-medium`}
-                                >
-                                  {w}
-                                </span>
-                              ))}
-                            </div>
+                            <p className={`text-[11.5px] ${ts.muted} opacity-80 truncate pt-0.5`}>
+                              共同词汇：{rel.sharedWords.slice(0, 4).join(" · ")}
+                            </p>
                           )}
                         </div>
                         <ArrowUpRight className={`w-4 h-4 ${ts.muted} shrink-0`} />
@@ -6202,7 +6266,7 @@ export function ReaderView({
                   type="button"
                   disabled={page === 0}
                   onClick={() => turnPage(page - 1)}
-                  className={`px-3.5 py-2 rounded-xl border ${ts.border} ${ts.title} hover:bg-current/[0.06] disabled:opacity-35 transition-colors`}
+                  className={`px-4 py-2 rounded-full border ${ts.border} ${ts.title} hover:bg-current/[0.06] disabled:opacity-35 transition-colors`}
                 >
                   上一页
                 </button>
@@ -6212,7 +6276,7 @@ export function ReaderView({
                 <button
                   type="button"
                   onClick={() => turnPage(page + 1)}
-                  className="apple-btn-primary !px-4 !py-2 !text-[13px]"
+                  className="apple-btn-primary !px-5 !py-2 !text-[13px]"
                 >
                   下一页
                 </button>
@@ -6224,13 +6288,13 @@ export function ReaderView({
                   <button
                     type="button"
                     onClick={() => turnPage(page - 1)}
-                    className={`px-3.5 py-1.5 rounded-xl border ${ts.border} text-[12.5px] ${ts.muted} hover:bg-current/[0.06] transition-colors`}
+                    className={`px-4 py-1.5 rounded-full border ${ts.border} text-[12.5px] ${ts.muted} hover:bg-current/[0.06] transition-colors`}
                   >
                     返回上一页（第 {page} / {starts.length} 页）
                   </button>
                 </div>
               )}
-              <div className={`text-[12px] ${ts.muted} flex flex-wrap items-center justify-center gap-2`}>
+              <div className={`text-[12px] tabular-nums ${ts.muted} flex flex-wrap items-center justify-center gap-2`}>
                 {readSeconds >= 15 && (
                   <>
                     <span>阅读 {readTimeLabel}</span>
@@ -6255,7 +6319,9 @@ export function ReaderView({
                   }}
                   className={
                     activeDoc.status === "done"
-                      ? "inline-flex items-center gap-2 px-6 py-2.5 rounded-full text-[13px] font-medium bg-[#0071E3]/10 text-[#0071E3] transition-colors hover:bg-[#0071E3]/15"
+                      ? isDarkSurface
+                        ? "inline-flex items-center gap-2 px-6 py-2.5 rounded-full text-[13px] font-medium bg-[#64D2FF]/16 text-[#64D2FF] transition-colors hover:bg-[#64D2FF]/22"
+                        : "inline-flex items-center gap-2 px-6 py-2.5 rounded-full text-[13px] font-medium bg-[#0071E3]/10 text-[#0071E3] transition-colors hover:bg-[#0071E3]/15"
                       : "apple-btn-primary !px-7 !py-2.5 !text-[13px]"
                   }
                 >
@@ -6270,13 +6336,20 @@ export function ReaderView({
                   docSentencesCount: docSentences.length,
                   hasRetelling: Boolean(cornellNote?.retelling?.trim()),
                 });
+                const masteryPct = mastery.totalSteps > 0 ? Math.round((mastery.completedSteps / mastery.totalSteps) * 100) : 0;
                 return (
                   <div className={`max-w-xl mx-auto rounded-2xl border ${ts.subtleCard} p-4 text-left space-y-3`}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className={`text-[13px] font-semibold ${ts.title}`}>本篇 2 分钟速通闭环</div>
+                      <div className={`text-[13px] font-semibold tracking-[-0.01em] ${ts.title}`}>本篇 2 分钟速通闭环</div>
                       <span className={`text-[11.5px] tabular-nums ${ts.muted}`}>
                         已完成 {mastery.completedSteps}/{mastery.totalSteps} 步
                       </span>
+                    </div>
+                    <div className="h-1 w-full rounded-full bg-current/[0.08] overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${isDarkSurface ? "bg-white/85" : "bg-[#1d1d1f]"}`}
+                        style={{ width: `${masteryPct}%` }}
+                      />
                     </div>
                     <div className="flex flex-wrap gap-2 text-[12px]">
                       {mastery.totalWords > 0 && (
@@ -6707,7 +6780,7 @@ export function ReaderView({
           data-undo-bar="1"
           role="status"
           onClick={(e) => e.stopPropagation()}
-          className="fixed top-[64px] left-1/2 -translate-x-1/2 z-[45] flex items-center gap-3 rounded-full bg-[#1d1d1f] text-white pl-4 pr-2 py-1.5 shadow-lg text-[12.5px] whitespace-nowrap"
+          className="apple-toast fixed top-[64px] left-1/2 -translate-x-1/2 z-[45] flex items-center gap-3 pl-4 pr-2 py-1.5 whitespace-nowrap"
         >
           <span className="inline-flex items-center gap-2">
             <span

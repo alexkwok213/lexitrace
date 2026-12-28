@@ -976,7 +976,7 @@ export function VocabView({
                       {card.word}
                     </span>
                     {cardIsPhrase && (
-                      <span className="px-1.5 py-0.5 rounded bg-[#0071E3]/10 text-[#0071E3] text-[10px] font-medium shrink-0">
+                      <span className="px-1.5 py-0.5 rounded bg-black/[0.05] text-[#6e6e73] text-[10px] font-medium shrink-0">
                         词组
                       </span>
                     )}
@@ -1060,12 +1060,12 @@ export function VocabView({
                       {activeCard.word}
                     </h2>
                     {isPhrase ? (
-                      <span className="px-2 py-0.5 rounded-full bg-[#0071E3]/10 text-[#0071E3] text-[12px] font-medium">
+                      <span className="px-2 py-0.5 rounded-full bg-black/[0.05] text-[#6e6e73] text-[11.5px] font-medium">
                         词组
                       </span>
                     ) : (
                       (activeOxford?.posSummary || activeDict?.posSummary || activeCard.pos) && (
-                        <span className="text-[13.5px] font-medium text-[#0071E3]">
+                        <span className="font-serif-reading italic text-[14.5px] text-[#6e6e73]">
                           {activeOxford?.posSummary || activeDict?.posSummary || activeCard.pos}
                         </span>
                       )

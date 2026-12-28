@@ -821,10 +821,10 @@ export function ReviewView({
                       <span>/{currentCard.phonetic.replace(/^\/|\/$/g, "")}/</span>
                     )}
                     {!isPhraseEntry(currentCard) && currentCard.pos && (
-                      <span className="text-[#0071E3]">{currentCard.pos}</span>
+                      <span className="font-serif-reading italic text-[#6e6e73]">{currentCard.pos}</span>
                     )}
                   </div>
-                  <span className="apple-pill-tag text-[10px]">
+                  <span className="apple-pill-tag text-[10px] tabular-nums">
                     {currentCard.srsStage >= 5 ? "已掌握" : `第 ${currentCard.srsStage + 1} / 5 阶段`}
                   </span>
                 </div>
@@ -833,12 +833,15 @@ export function ReviewView({
               {!revealed ? (
                 <div className="pt-4 space-y-4">
                   {!isActiveCloze && !isDictation && (
-                    <div className="rounded-xl bg-[#F5F5F7] px-4 py-3 text-center text-[13px] text-[#6e6e73]">
-                      {contextHl?.contextSentence
-                        ? `出处例句：${contextHl.contextSentence.slice(0, 150)}${
-                            contextHl.contextSentence.length > 150 ? "…" : ""
-                          }`
-                        : "先在脑海中回忆它的中文释义"}
+                    <div className="rounded-xl bg-[#F5F5F7] px-4 py-3 text-center">
+                      {contextHl?.contextSentence ? (
+                        <p className="font-serif-reading text-[14px] leading-relaxed text-[#3a3a3e]">
+                          {contextHl.contextSentence.slice(0, 160)}
+                          {contextHl.contextSentence.length > 160 ? "…" : ""}
+                        </p>
+                      ) : (
+                        <p className="text-[13px] text-[#6e6e73]">先在脑海中回忆它的中文释义</p>
+                      )}
                     </div>
                   )}
                   <button
@@ -935,7 +938,7 @@ export function ReviewView({
                           )}
                         </div>
                       </div>
-                      <p className="text-[13px] text-[#3a3a3e] leading-relaxed">
+                      <p className="font-serif-reading text-[14.5px] text-[#1d1d1f] leading-relaxed">
                         {contextHl.contextSentence}
                       </p>
                       {contextHl.translation && (
@@ -983,13 +986,13 @@ export function ReviewView({
                         key={q}
                         type="button"
                         onClick={() => handleGrade(q)}
-                        className={`flex flex-col items-center justify-center py-2.5 px-2 rounded-2xl transition-colors cursor-pointer ${cls}`}
+                        className={`flex flex-col items-center justify-center py-2.5 px-2 rounded-2xl transition-all active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/35 cursor-pointer ${cls}`}
                       >
                         <span className="text-[13.5px] font-medium inline-flex items-center gap-1">
-                          <span className="text-[11px] opacity-60 font-mono">{keyHint}</span>
+                          <span className="text-[11px] opacity-55 font-mono tabular-nums">{keyHint}</span>
                           {label}
                         </span>
-                        <span className={`text-[11px] mt-0.5 ${subCls}`}>
+                        <span className={`text-[11px] mt-0.5 tabular-nums ${subCls}`}>
                           {describeNextReview(currentCard.srsStage, q !== "again", {
                             quality: q,
                             reviewCount: currentCard.reviewCount,

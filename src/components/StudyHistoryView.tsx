@@ -158,8 +158,12 @@ export function StudyHistoryView({
   return (
     <div className="flex-1 overflow-y-auto bg-[#F5F5F7] px-4 sm:px-8 py-6 sm:py-9 h-full relative">
       {toast && (
-        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 bg-[#1d1d1f] text-white text-[12.5px] px-4 py-2 rounded-full shadow-lg flex items-center gap-2">
-          <Check className="w-3.5 h-3.5 text-[#30D158]" />
+        <div
+          role="status"
+          aria-live="polite"
+          className="apple-toast fixed top-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 flex items-center gap-2"
+        >
+          <Check className="w-3.5 h-3.5 text-[#64D2FF]" />
           {toast}
         </div>
       )}

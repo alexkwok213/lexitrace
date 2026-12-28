@@ -1,3 +1,4 @@
+import { isFalsePositivePhraseInContext } from "./contextual-gloss";
 import type {
   GuideDiscourseKind,
   GuideDiscourseMarker,
@@ -499,6 +500,11 @@ export function scanParagraphForPhrases(
 
       const hit = lookupPhrase(candidates);
       if (hit) {
+        const spanStart = sliceTokens[0].start;
+        const spanEnd = sliceTokens[sliceTokens.length - 1].end;
+        if (isFalsePositivePhraseInContext(hit.headword, paragraph, spanStart, spanEnd)) {
+          continue;
+        }
         rawMatches.push({
           text: exactText,
           lemma: hit.headword,
@@ -506,8 +512,8 @@ export function scanParagraphForPhrases(
           kind: hit.kind || "phrase",
           source: hit.source,
           ...(hit.edition ? { edition: hit.edition } : {}),
-          start: sliceTokens[0].start,
-          end: sliceTokens[sliceTokens.length - 1].end,
+          start: spanStart,
+          end: spanEnd,
         });
       }
     }

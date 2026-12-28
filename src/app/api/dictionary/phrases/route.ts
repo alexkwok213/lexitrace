@@ -1,6 +1,11 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import {
+  detectArticleDomain,
+  resolveContextualGloss,
+  type ArticleDomain,
+} from "@/lib/contextual-gloss";
+import {
   isWordAboveVocabLevel,
   lookupBuiltinPhrase,
   scanParagraphForPhrases,
@@ -62,22 +67,12 @@ const VALID_VOCAB_LEVELS = new Set<GuideVocabLevel>([
   "collins2",
 ]);
 
-function extractShortChineseGloss(rawTranslation: string): string {
-  const firstLine = rawTranslation
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .find(Boolean);
-  if (!firstLine) return "";
-  const withoutPos = firstLine.replace(/^[a-z]+\.\s*/i, "").trim();
-  const firstClause = withoutPos.split(/[；;，,]/)[0]?.trim() || withoutPos;
-  return firstClause.slice(0, 14);
-}
-
 function scanAdvancedWordsInParagraph(
   paragraph: string,
   bundle: ECDICTBundle,
   level: GuideVocabLevel,
-  coveredPhrases: GuidePhraseAnnotation[]
+  coveredPhrases: GuidePhraseAnnotation[],
+  domain: ArticleDomain
 ): GuideAdvancedWord[] {
   if (level === "off" || !paragraph) return [];
   const out: GuideAdvancedWord[] = [];
@@ -146,7 +141,7 @@ function scanAdvancedWordsInParagraph(
 
     if (!isWordAboveVocabLevel(tags, collinsStars, oxford3000, level)) continue;
 
-    const shortMeaning = extractShortChineseGloss(rawTrans);
+    const shortMeaning = resolveContextualGloss(lemma, rawTrans, domain, paragraph);
     if (!shortMeaning) continue;
 
     seenLemmas.add(lemma);
@@ -230,12 +225,13 @@ export async function POST(request: Request) {
       .update(items.map((p) => `${p.index}:${p.text.slice(0, 4000)}`).join("\u0000"))
       .digest("hex")
       .slice(0, 24);
-    const scanCacheKey = `${useOxford ? "ox" : "dt"}:${vocabLevel}:${cacheHash}`;
+    const scanCacheKey = `v2:${useOxford ? "ox" : "dt"}:${vocabLevel}:${cacheHash}`;
     const cachedScan = getCachedPhraseScan(scanCacheKey);
     if (cachedScan) {
       return NextResponse.json(cachedScan, { headers });
     }
 
+    const domain = detectArticleDomain(items.map((p) => p.text));
     const ecdict = loadBuiltinECDICT();
     const ecdictForms = ecdict?.forms;
     let oxfordHits = 0;
@@ -264,12 +260,15 @@ export async function POST(request: Request) {
       const matched = scanParagraphForPhrases(sliced, lookupPhrase, {
         extraForms: ecdictForms,
         maxPhrases: 10,
-      });
+      }).map((p) => ({
+        ...p,
+        meaning: resolveContextualGloss(p.lemma || p.text, p.meaning, domain, sliced),
+      }));
       if (matched.length > 0) {
         phrasesByParagraph[String(index)] = matched;
       }
       if (ecdict && vocabLevel !== "off") {
-        const adv = scanAdvancedWordsInParagraph(sliced, ecdict, vocabLevel, matched);
+        const adv = scanAdvancedWordsInParagraph(sliced, ecdict, vocabLevel, matched, domain);
         if (adv.length > 0) {
           advancedWordsByParagraph[String(index)] = adv;
         }

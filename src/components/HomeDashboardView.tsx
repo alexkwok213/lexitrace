@@ -146,13 +146,6 @@ function RadarChart({ attributes }: { attributes: RadarAttribute[] }) {
       role="img"
       aria-label="精读六维能力雷达图"
     >
-      <defs>
-        <linearGradient id="lexiRadarFill" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#0071E3" stopOpacity="0.32" />
-          <stop offset="100%" stopColor="#5E5CE6" stopOpacity="0.16" />
-        </linearGradient>
-      </defs>
-
       {/* Concentric hexagon rings */}
       {rings.map((ring) => {
         const pts = Array.from({ length: n }, (_, i) => {
@@ -189,9 +182,9 @@ function RadarChart({ attributes }: { attributes: RadarAttribute[] }) {
       {/* Filled stat area */}
       <polygon
         points={polygonPoints}
-        fill="url(#lexiRadarFill)"
-        stroke="#0071E3"
-        strokeWidth={2}
+        fill="rgba(29, 29, 31, 0.08)"
+        stroke="#1d1d1f"
+        strokeWidth={1.75}
         strokeLinejoin="round"
       />
 
@@ -205,10 +198,10 @@ function RadarChart({ attributes }: { attributes: RadarAttribute[] }) {
             <circle
               cx={vp.x}
               cy={vp.y}
-              r={3.4}
+              r={3.2}
               fill="#ffffff"
-              stroke="#0071E3"
-              strokeWidth={2}
+              stroke="#1d1d1f"
+              strokeWidth={1.75}
             />
             <text
               x={lp.x}
@@ -224,7 +217,7 @@ function RadarChart({ attributes }: { attributes: RadarAttribute[] }) {
               y={lp.y + 10}
               textAnchor="middle"
               dominantBaseline="central"
-              className="fill-[#0071E3] text-[10.5px] font-semibold tabular-nums"
+              className="fill-[#6e6e73] text-[10.5px] font-semibold tabular-nums"
             >
               {attr.score}
             </text>

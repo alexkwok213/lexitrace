@@ -5,6 +5,7 @@ import type {
   HighlightItem,
   VocabCard,
 } from "./types";
+import { detectArticleDomain, resolveContextualGloss } from "./contextual-gloss";
 import { mergeParagraphGuideAnnotations } from "./guide-annotations";
 
 function normalizeVocabLemma(raw: string): string {
@@ -79,6 +80,17 @@ export function buildPreReadWarmupItems(params: {
     maxItems = 10,
   } = params;
 
+  const domain = detectArticleDomain(paragraphs.slice(pageStart, Math.min(pageEnd, paragraphs.length)));
+  const aiNuancedByKey = new Map<string, string>();
+  for (let i = pageStart; i < Math.min(pageEnd, paragraphs.length); i++) {
+    for (const nw of guideAnnotations?.[String(i)]?.nuancedWords || []) {
+      const nKey = normalizeVocabLemma(nw.word);
+      if (nKey && nw.contextMeaning && !aiNuancedByKey.has(nKey)) {
+        aiNuancedByKey.set(nKey, nw.contextMeaning.trim());
+      }
+    }
+  }
+
   const phraseBuckets = new Map<string, PreReadWarmupItem>();
   const wordBuckets = new Map<string, PreReadWarmupItem>();
 
@@ -94,20 +106,25 @@ export function buildPreReadWarmupItems(params: {
     for (const p of merged.phrases) {
       const key = normalizeVocabLemma(p.lemma || p.text);
       if (!key || savedWordSet.has(key) || masteredWordSet.has(key)) continue;
+      const resolvedMeaning =
+        aiNuancedByKey.get(key) ||
+        (p.source === "ai"
+          ? p.meaning
+          : resolveContextualGloss(key, p.meaning || "", domain, pText));
       const existing = phraseBuckets.get(key);
       if (existing) {
         existing.count += 1;
-        if (!existing.meaning && p.meaning) existing.meaning = p.meaning;
+        if (!existing.meaning && resolvedMeaning) existing.meaning = resolvedMeaning;
       } else {
         phraseBuckets.set(key, {
           kind: "phrase",
           key,
           label: p.text,
-          meaning: p.meaning || "",
+          meaning: resolvedMeaning,
           count: 1,
           paragraphIndex: i,
           paragraphText: pText,
-          phrase: p,
+          phrase: resolvedMeaning ? { ...p, meaning: resolvedMeaning } : p,
         });
       }
     }
@@ -115,6 +132,9 @@ export function buildPreReadWarmupItems(params: {
       for (const aw of dictAdvanced[String(i)] || []) {
         const key = normalizeVocabLemma(aw.lemma || aw.word);
         if (!key || savedWordSet.has(key) || masteredWordSet.has(key)) continue;
+        const resolvedMeaning =
+          aiNuancedByKey.get(key) ||
+          resolveContextualGloss(key, aw.shortMeaning || "", domain, pText);
         const existing = wordBuckets.get(key);
         if (existing) {
           existing.count += 1;
@@ -123,11 +143,11 @@ export function buildPreReadWarmupItems(params: {
             kind: "word",
             key,
             label: aw.word,
-            meaning: aw.shortMeaning || "",
+            meaning: resolvedMeaning,
             count: 1,
             paragraphIndex: i,
             paragraphText: pText,
-            word: aw,
+            word: resolvedMeaning ? { ...aw, shortMeaning: resolvedMeaning } : aw,
           });
         }
       }

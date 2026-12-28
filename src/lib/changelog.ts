@@ -20,10 +20,48 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.15.3";
+export const APP_VERSION = "1.15.4";
 export const APP_RELEASE_DATE = "2026-12-28";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.15.4",
+    date: "2026-12-28",
+    dateLabel: "2026年12月28日",
+    summary: "Phase 47–54 语境消歧与出版级双栏词表升级：新增 4 领域语境词义消歧引擎、双栏细线词表、原生磨砂 `.apple-toast` 提示及阅读器/复习页/雷达图单色刊物收官。",
+    sections: [
+      {
+        category: "语境消歧与词表",
+        items: [
+          {
+            title: "4 领域语境词义消歧引擎",
+            details: [
+              "新增 `contextual-gloss.ts`（`tech | business | academic | general`），纠正高频多义词/短语错译并拦截使役结构误判。",
+              "读前热身、正文内联、悬浮提示与页脚汇总四处词义 100% 同步一致。",
+            ],
+          },
+          {
+            title: "Apple 双栏细线词表重构",
+            details: [
+              "「60 秒读前词块热身」与页脚「本页词组与超纲词汇总」重构为 `sm:grid-cols-2` 齐整双栏细线词表，完整呈现语境释义与快捷操作。",
+            ],
+          },
+        ],
+      },
+      {
+        category: "界面与细节精修",
+        items: [
+          {
+            title: "原生磨砂 `.apple-toast`、暗夜朗读与雷达图单色化",
+            details: [
+              "全站 4 处悬浮 HUD/撤销条统一升级为磨砂石墨 `.apple-toast` 并补齐 `role=\"status\"` 无障碍语义。",
+              "讲解模式语篇徽章与旁注、页脚翻页胶囊、速通掌握度进度条、复习页衬线排版、单词本词性与首页六维雷达图全部收敛为单色刊物风格。",
+            ],
+          },
+        ],
+      },
+    ],
+  },
   {
     version: "1.15.3",
     date: "2026-12-28",
