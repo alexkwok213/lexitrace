@@ -427,6 +427,24 @@ export function ReviewView({
     setClozeCheck(null);
   }, [gradeHistory, onUpdateVocab, stopAudio]);
 
+  const canDefer = Boolean(currentCard) && sessionIds.length - cursor > 1;
+
+  const handleDeferCard = useCallback(() => {
+    if (!currentCard || sessionIds.length - cursor <= 1) return;
+    stopAudio();
+    setSessionIds((prev) => {
+      if (cursor >= prev.length - 1) return prev;
+      const next = [...prev];
+      const [deferred] = next.splice(cursor, 1);
+      next.push(deferred);
+      return next;
+    });
+    setRevealed(false);
+    setShowHint(false);
+    setClozeInput("");
+    setClozeCheck(null);
+  }, [currentCard, sessionIds.length, cursor, stopAudio]);
+
   useEffect(() => {
     return () => {
       stopAudio();
@@ -447,6 +465,11 @@ export function ReviewView({
         return;
       }
       if (!currentCard) return;
+      if ((e.key === "s" || e.key === "S") && canDefer) {
+        e.preventDefault();
+        handleDeferCard();
+        return;
+      }
       if (e.code === "Space") {
         e.preventDefault();
         if (!revealed) setRevealed(true);
@@ -459,8 +482,11 @@ export function ReviewView({
       }
       if (e.key === "r" || e.key === "R") {
         e.preventDefault();
+        const slow = e.shiftKey;
         if (!revealed && isActiveCloze && contextHl?.contextSentence) {
-          speakText(contextHl.contextSentence, "en-US", 0.92);
+          speakText(contextHl.contextSentence, "en-US", slow ? 0.7 : 0.92);
+        } else if (slow) {
+          speakText(currentCard.word, "en-US", 0.7);
         } else if (isPhraseEntry(currentCard)) {
           speakText(currentCard.word, "en-US");
         } else {
@@ -484,7 +510,7 @@ export function ReviewView({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [currentCard, revealed, isActiveCloze, contextHl, handleGrade, handleUndoGrade, gradeHistory.length, playWordAudio]);
+  }, [currentCard, revealed, isActiveCloze, isDictation, canDefer, contextHl, handleGrade, handleUndoGrade, handleDeferCard, gradeHistory.length, playWordAudio]);
 
   return (
     <div className="flex-1 overflow-y-auto bg-[#F5F5F7] px-4 sm:px-8 py-6 sm:py-10 h-full">
@@ -578,6 +604,16 @@ export function ReviewView({
                     ? ` / ${gradedCount} (${Math.round((rememberedCount / gradedCount) * 100)}%)`
                     : ""}
                 </span>
+                {canDefer && (
+                  <button
+                    type="button"
+                    onClick={handleDeferCard}
+                    className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 bg-white border border-black/[0.08] text-[#1d1d1f] hover:bg-black/[0.03] text-[11px] font-medium transition-colors cursor-pointer"
+                    title="将当前词卡移到本轮队尾稍后再看 (S)"
+                  >
+                    稍后再看 (S)
+                  </button>
+                )}
                 {gradeHistory.length > 0 && (
                   <button
                     type="button"
@@ -673,7 +709,8 @@ export function ReviewView({
                       onChange={(e) => setClozeInput(e.target.value)}
                       placeholder="听音输入拼写，按 Enter 核对"
                       autoComplete="off"
-                      autoCapitalize="off"
+                      autoCapitalize="none"
+                      autoCorrect="off"
                       spellCheck={false}
                       className="apple-input flex-1 !py-2 !text-[14px] text-center"
                     />
@@ -737,7 +774,8 @@ export function ReviewView({
                       onChange={(e) => setClozeInput(e.target.value)}
                       placeholder="输入拼写后按 Enter 核对（可选）"
                       autoComplete="off"
-                      autoCapitalize="off"
+                      autoCapitalize="none"
+                      autoCorrect="off"
                       spellCheck={false}
                       className="apple-input flex-1 !py-2 !text-[13.5px] text-center"
                     />
@@ -852,22 +890,22 @@ export function ReviewView({
                   </button>
                   <p className="text-center text-[11px] text-[#98989f]">
                     {isDictation
-                      ? "听音拼写后按 Enter 核对 · R 重播 · H 首字母提示 · 翻开后 1-4 评分 · Z 撤回"
+                      ? "Enter 核对 · R 重播 / Shift+R 慢读 · H 首字母 · S 稍后再看 · 1-4 评分 · Z 撤回"
                       : isActiveCloze
-                      ? "按空格翻面 · H 首字母提示 · R 听原句 · 翻开后 1-4 评分 · Z 撤回"
-                      : "按空格翻面 · R 重听发音 · 翻开后 1 重来 / 2 模糊 / 3 记得 / 4 秒懂 · Z 撤回"}
+                      ? "空格翻面 · H 首字母 · R / Shift+R 听原句 · S 稍后再看 · 1-4 评分 · Z 撤回"
+                      : "空格翻面 · R / Shift+R 听发音 · S 稍后再看 · 1 重来 / 2 模糊 / 3 记得 / 4 秒懂 · Z 撤回"}
                   </p>
                 </div>
               ) : (
                 <div className="space-y-5 border-t border-black/[0.07] pt-5">
                   {clozeCheck && (
                     <div
-                      className={`rounded-xl px-3.5 py-2.5 text-[12.5px] font-medium flex items-center justify-between gap-2 ${
+                      className={`rounded-xl px-3.5 py-2.5 text-[12.5px] font-medium flex items-center justify-between gap-2 bg-white border border-black/[0.07] border-l-2 ${
                         clozeCheck.status === "exact"
-                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200/70"
+                          ? "border-l-[#34C759] text-[#1d1d1f]"
                           : clozeCheck.status === "close"
-                          ? "bg-amber-50 text-amber-800 border border-amber-200/70"
-                          : "bg-rose-50 text-rose-700 border border-rose-200/70"
+                          ? "border-l-[#1d1d1f] text-[#3a3a3e]"
+                          : "border-l-[#FF3B30] text-[#D70015]"
                       }`}
                     >
                       <span>
@@ -956,15 +994,15 @@ export function ReviewView({
                           q: "again" as ReviewQuality,
                           keyHint: "1",
                           label: "重来",
-                          cls: "border border-rose-200/80 bg-white hover:bg-rose-50 text-rose-700",
-                          subCls: "text-rose-500/80",
+                          cls: "border border-black/[0.08] border-l-2 border-l-[#FF3B30] bg-white hover:bg-[#FF3B30]/[0.05] text-[#D70015]",
+                          subCls: "text-[#D70015]/75",
                         },
                         {
                           q: "hard" as ReviewQuality,
                           keyHint: "2",
                           label: "模糊",
-                          cls: "border border-amber-200/80 bg-white hover:bg-amber-50 text-amber-800",
-                          subCls: "text-amber-600/80",
+                          cls: "border border-black/[0.08] border-l-2 border-l-[#86868b] bg-white hover:bg-black/[0.03] text-[#1d1d1f]",
+                          subCls: "text-[#6e6e73]",
                         },
                         {
                           q: "good" as ReviewQuality,
@@ -977,8 +1015,8 @@ export function ReviewView({
                           q: "easy" as ReviewQuality,
                           keyHint: "4",
                           label: "秒懂",
-                          cls: "border border-emerald-200/80 bg-white hover:bg-emerald-50 text-emerald-700",
-                          subCls: "text-emerald-600/80",
+                          cls: "border border-black/[0.08] border-l-2 border-l-[#1d1d1f] bg-white hover:bg-black/[0.03] text-[#1d1d1f]",
+                          subCls: "text-[#6e6e73]",
                         },
                       ]
                     ).map(({ q, keyHint, label, cls, subCls }) => (
@@ -1043,12 +1081,12 @@ export function ReviewView({
                       key={card.id}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-black/[0.06] bg-white px-2.5 py-1 text-[12px]"
                     >
-                      <span className="font-semibold text-[#1d1d1f]">{card.word}</span>
+                      <span className="font-serif-reading font-semibold text-[#1d1d1f]">{card.word}</span>
                       <span
                         className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${
                           quality === "again"
-                            ? "bg-rose-500/10 text-rose-600"
-                            : "bg-amber-500/12 text-amber-700"
+                            ? "bg-[#FF3B30]/10 text-[#D70015]"
+                            : "bg-black/[0.06] text-[#6e6e73]"
                         }`}
                       >
                         {quality === "again" ? "重来" : "模糊"}

@@ -379,7 +379,7 @@ export function LandingPage() {
                 <div className="w-full md:w-[268px] shrink-0 border-t md:border-t-0 md:border-l border-black/[0.06] bg-white p-6 flex flex-col">
                   <div className="text-[11.5px] text-[#86868b]">单词卡</div>
                   <div className="mt-1.5 flex items-center gap-2">
-                    <h3 className="text-[26px] font-semibold tracking-[-0.02em] text-[#1d1d1f]">
+                    <h3 className="font-serif-reading text-[26px] font-semibold tracking-[-0.02em] text-[#1d1d1f]">
                       {currentWord.key}
                     </h3>
                     <button
@@ -399,7 +399,7 @@ export function LandingPage() {
                   <div className="my-4 h-px bg-black/[0.06]" />
 
                   <div className="text-[14px] leading-relaxed text-[#1d1d1f]">
-                    <span className="text-[#6e6e73] mr-1.5 italic">
+                    <span className="font-serif-reading text-[#6e6e73] mr-1.5 italic">
                       {currentWord.pos}
                     </span>
                     {currentWord.meaning}
@@ -504,7 +504,7 @@ export function LandingPage() {
 
         {/* Closing CTA */}
         <section className="bg-white py-20 sm:py-24 px-5 text-center">
-          <h2 className="text-[28px] sm:text-[36px] font-semibold tracking-[-0.025em] text-[#1d1d1f]">
+          <h2 className="text-[28px] sm:text-[36px] font-semibold tracking-[-0.025em] text-[#1d1d1f] text-balance">
             现在，读点好东西。
           </h2>
           <div className="mt-7 flex items-center justify-center gap-3 flex-wrap">
@@ -542,7 +542,7 @@ export function LandingPage() {
             </Link>
             <Link
               href="/whats-new"
-              className="hover:text-[#1d1d1f] transition-colors"
+              className="hover:text-[#1d1d1f] transition-colors tabular-nums"
             >
               v{APP_VERSION}
             </Link>

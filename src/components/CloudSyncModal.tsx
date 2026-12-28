@@ -427,7 +427,7 @@ export function CloudSyncModal({
                     <p
                       className={`text-[11.5px] mt-1.5 ${
                         usernameHint.kind === "error"
-                          ? "text-red-500"
+                          ? "text-[#D70015]"
                           : usernameHint.kind === "ok"
                           ? "text-[#0071E3]"
                           : "text-[#86868b]"
@@ -509,7 +509,7 @@ export function CloudSyncModal({
           )}
 
           {error && (
-            <div className="p-3 rounded-xl bg-red-50 text-[12.5px] text-red-600 leading-relaxed">
+            <div role="alert" className="apple-alert-error text-[12.5px]">
               {error}
             </div>
           )}

@@ -243,20 +243,20 @@ export function PdfOriginal({ doc, sourceKey, startPage, startIndex, highlights,
       if (file) setReplacement(file);
     }} />
     {pdf && <nav aria-label="原版分页" className="flex flex-wrap items-center justify-center gap-1.5 border-b border-current/10 px-3 py-2 text-xs tabular-nums">
-      <button type="button" disabled={page <= 1} className="rounded-lg px-2.5 py-1 hover:bg-current/[0.07] disabled:opacity-35 disabled:cursor-not-allowed transition-colors whitespace-nowrap" onClick={() => turn(page - 1)}>上一页</button>
+      <button type="button" disabled={page <= 1} className="rounded-lg px-2.5 py-1 hover:bg-current/[0.07] disabled:opacity-35 disabled:cursor-not-allowed transition-all active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 whitespace-nowrap" onClick={() => turn(page - 1)}>上一页</button>
       <form key={page} className="inline-flex items-center gap-1.5" onSubmit={e => { e.preventDefault(); turn(Number(new FormData(e.currentTarget).get("page"))); }}>
         <input name="page" aria-label="PDF 页码" type="number" min={1} max={pdf.numPages} required defaultValue={page}
           onFocus={e => e.target.select()} onBlur={e => { e.target.value = String(page); }}
-          className="w-14 rounded-lg border border-current/15 bg-transparent py-1 text-center focus:outline-none focus:border-[#0071E3] focus:ring-2 focus:ring-[#0071E3]/25 transition-colors" />
+          className="w-14 rounded-lg border border-current/15 bg-transparent py-1 text-center tabular-nums focus:outline-none focus:border-[#0071E3] focus:ring-2 focus:ring-[#0071E3]/25 transition-colors" />
         <span className="opacity-60">/ {pdf.numPages}</span>
       </form>
-      <button type="button" disabled={page >= pdf.numPages} className="rounded-lg px-2.5 py-1 hover:bg-current/[0.07] disabled:opacity-35 disabled:cursor-not-allowed transition-colors whitespace-nowrap" onClick={() => turn(page + 1)}>下一页</button>
+      <button type="button" disabled={page >= pdf.numPages} className="rounded-lg px-2.5 py-1 hover:bg-current/[0.07] disabled:opacity-35 disabled:cursor-not-allowed transition-all active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 whitespace-nowrap" onClick={() => turn(page + 1)}>下一页</button>
       <span aria-hidden="true" className="mx-1 h-3.5 w-px bg-current/15" />
-      <button type="button" aria-label="缩小" className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-sm hover:bg-current/[0.07] transition-colors" onClick={() => setZoom(Math.max(0.5, zoom - 0.25))}>−</button>
-      <button type="button" title="适应页宽" className="rounded-lg px-2 py-1 hover:bg-current/[0.07] transition-colors whitespace-nowrap" onClick={() => setZoom(1)}>{Math.round(zoom * 100)}%</button>
-      <button type="button" aria-label="放大" className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-sm hover:bg-current/[0.07] transition-colors" onClick={() => setZoom(Math.min(3, zoom + 0.25))}>＋</button>
+      <button type="button" aria-label="缩小" className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-sm hover:bg-current/[0.07] transition-all active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40" onClick={() => setZoom(Math.max(0.5, zoom - 0.25))}>−</button>
+      <button type="button" title="适应页宽" className="rounded-lg px-2 py-1 hover:bg-current/[0.07] transition-all active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 whitespace-nowrap" onClick={() => setZoom(1)}>{Math.round(zoom * 100)}%</button>
+      <button type="button" aria-label="放大" className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-sm hover:bg-current/[0.07] transition-all active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40" onClick={() => setZoom(Math.min(3, zoom + 0.25))}>＋</button>
       <span aria-hidden="true" className="mx-1 h-3.5 w-px bg-current/15" />
-      <button type="button" className="rounded-lg px-2.5 py-1 hover:bg-current/[0.07] transition-colors whitespace-nowrap" onClick={() => picker.current?.click()}>换文件</button>
+      <button type="button" className="rounded-lg px-2.5 py-1 hover:bg-current/[0.07] transition-all active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 whitespace-nowrap" onClick={() => picker.current?.click()}>换文件</button>
     </nav>}
     <div className="min-h-0 flex-1 overflow-auto bg-current/[0.04]" ref={pane}>
       {message && <div className="mx-auto max-w-md p-8 text-center text-sm leading-6">{message}

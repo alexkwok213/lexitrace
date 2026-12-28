@@ -310,7 +310,7 @@ export function useReaderSpeech(
           </button>
         </div>
         {dialogError && (
-          <p role="alert" className="mb-3 rounded-lg bg-red-500/10 text-red-500 px-3 py-2 text-xs">
+          <p role="alert" className="mb-3 rounded-xl border border-current/10 border-l-2 border-l-[#FF3B30] bg-current/[0.03] text-[#D70015] px-3 py-2 text-xs">
             {dialogError}
           </p>
         )}
@@ -357,7 +357,7 @@ export function useReaderSpeech(
             </div>
           );
         })}
-        <label className="block text-sm">
+        <label className="block text-sm tabular-nums">
           语速 · {prefs.rate}×
           <input
             type="range"

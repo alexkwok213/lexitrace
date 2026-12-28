@@ -3,7 +3,7 @@
 import React, { useDeferredValue, useEffect, useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { ArrowUpRight, Search, Square, Volume2, Trash2, Quote, Copy, Check, Pencil, Sparkles, Download, FileText, Loader2, Eye, EyeOff } from "lucide-react";
+import { ArrowUpRight, Search, Square, Volume2, Trash2, Quote, Copy, Check, Pencil, Sparkles, Download, FileText, Loader2, Eye, EyeOff, X } from "lucide-react";
 import type { AISettings, DocumentItem, HighlightItem, VocabCard } from "@/lib/types";
 import { MARK_COLORS, markColorLabel, markStyleLabel } from "@/lib/highlight-marks";
 import { downloadTextFile, exportSentencesToMarkdown, exportSingleSentenceCardMarkdown } from "@/lib/knowledge-export";
@@ -295,7 +295,7 @@ export function SentencesView({
                     setRevealedIds(new Set(sentences.map((s) => s.id)));
                   }
                 }}
-                className="apple-btn !py-1.5 !px-3 !text-[12px] shrink-0"
+                className="apple-btn !py-1.5 !px-3 !text-[12px] tabular-nums shrink-0"
                 title="一键揭示或重新遮盖当前筛选出的所有句子"
               >
                 {revealedIds.size >= sentences.length ? (
@@ -326,8 +326,18 @@ export function SentencesView({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="搜索句子、批注或文章…"
-                className="apple-input !pl-9 !py-1.5 !rounded-full !bg-white"
+                className="apple-input !pl-9 !pr-8 !py-1.5 !rounded-full !bg-white"
               />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  aria-label="清空搜索"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full flex items-center justify-center text-[#86868b] hover:text-[#1d1d1f] hover:bg-black/[0.06] transition-colors"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -426,7 +436,7 @@ export function SentencesView({
                     <button
                       type="button"
                       onClick={() => toggleSpeak(s, 0.7)}
-                      className={`px-1.5 h-7 rounded-full text-[11px] font-medium tabular-nums transition-colors ${
+                      className={`px-1.5 h-7 rounded-full text-[11px] font-medium tabular-nums transition-all active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${
                         playingId === `${s.id}:slow`
                           ? "bg-[#0071E3]/12 text-[#0071E3]"
                           : "text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f]"
@@ -519,7 +529,7 @@ export function SentencesView({
                         });
                         if (ok) onDeleteHighlight(s.id);
                       }}
-                      className="apple-icon-btn !w-7 !h-7 hover:!text-red-500"
+                      className="apple-icon-btn !w-7 !h-7 hover:!text-[#D70015] active:scale-[0.95]"
                       title="删除"
                       aria-label="删除句子"
                     >
@@ -532,9 +542,12 @@ export function SentencesView({
                   const maskEn = recallMode === "hide-en" && !revealedIds.has(s.id);
                   return (
                     <div
+                      role={maskEn ? "button" : undefined}
+                      tabIndex={maskEn ? 0 : undefined}
                       onClick={maskEn ? () => setRevealedIds((prev) => new Set(prev).add(s.id)) : undefined}
-                      className={maskEn ? "relative cursor-pointer group/mask" : undefined}
-                      title={maskEn ? "点击揭示英文原句" : undefined}
+                      onKeyDown={maskEn ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setRevealedIds((prev) => new Set(prev).add(s.id)); } } : undefined}
+                      className={maskEn ? "relative cursor-pointer group/mask rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40" : undefined}
+                      title={maskEn ? "点击或按回车揭示英文原句" : undefined}
                     >
                       <p
                         className={`font-serif-reading text-[17px] sm:text-[18px] text-[#1d1d1f] leading-[1.65] transition-all ${
@@ -614,9 +627,25 @@ export function SentencesView({
                   const maskZh = recallMode === "hide-zh" && !revealedIds.has(s.id);
                   return (
                     <div
+                      role={maskZh ? "button" : undefined}
+                      tabIndex={maskZh ? 0 : undefined}
                       onClick={maskZh ? () => setRevealedIds((prev) => new Set(prev).add(s.id)) : undefined}
-                      className={maskZh ? "relative mt-2.5 cursor-pointer group/mask" : "mt-2.5"}
-                      title={maskZh ? "点击揭示译文" : undefined}
+                      onKeyDown={
+                        maskZh
+                          ? (e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                setRevealedIds((prev) => new Set(prev).add(s.id));
+                              }
+                            }
+                          : undefined
+                      }
+                      className={
+                        maskZh
+                          ? "relative mt-2.5 cursor-pointer group/mask rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40"
+                          : "mt-2.5"
+                      }
+                      title={maskZh ? "点击或按回车揭示译文" : undefined}
                     >
                       <p
                         className={`text-[14px] text-[#424245] leading-relaxed transition-all ${
@@ -633,6 +662,22 @@ export function SentencesView({
                           </span>
                         </span>
                       )}
+                      {recallMode === "hide-zh" && !maskZh && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRevealedIds((prev) => {
+                              const next = new Set(prev);
+                              next.delete(s.id);
+                              return next;
+                            })
+                          }
+                          className="mt-1 inline-flex items-center gap-1 text-[11px] text-[#86868b] hover:text-[#1d1d1f]"
+                        >
+                          <EyeOff className="w-3 h-3" />
+                          重新遮盖
+                        </button>
+                      )}
                     </div>
                   );
                 })()}
@@ -644,7 +689,7 @@ export function SentencesView({
                 )}
 
                 {rowErr && (
-                  <div className="mt-3 rounded-xl bg-[#F5F5F7] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#3a3a3e]">
+                  <div role="alert" className="mt-3 apple-alert-error flex flex-wrap items-center justify-between gap-2 text-[12px]">
                     <span>{rowErr.message}</span>
                     {rowErr.aiMissing && onOpenSettings && (
                       <button

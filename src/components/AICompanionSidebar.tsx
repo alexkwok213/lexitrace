@@ -839,7 +839,10 @@ export function AICompanionSidebar({
             </div>
 
             {streamingContent && (
-              <div className="ai-markdown min-w-0 overflow-x-hidden text-[#1d1d1f] break-words [overflow-wrap:anywhere]">
+              <div
+                aria-live="polite"
+                className="ai-markdown min-w-0 overflow-x-hidden text-[#1d1d1f] break-words [overflow-wrap:anywhere]"
+              >
                 <ReactMarkdown remarkPlugins={[remarkGfm]}>{streamingContent}</ReactMarkdown>
               </div>
             )}
@@ -927,7 +930,7 @@ export function AICompanionSidebar({
                       </button>
                       <button
                         onClick={() => onDeleteCustomSkill(sk.id)}
-                        className="apple-icon-btn !w-7 !h-7 hover:!text-red-500"
+                        className="apple-icon-btn !w-7 !h-7 hover:!text-[#D70015] active:scale-[0.95]"
                         aria-label="删除技能"
                       >
                         <Trash2 className="w-3.5 h-3.5" />

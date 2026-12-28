@@ -3659,7 +3659,7 @@ export function ReaderView({
                         e.stopPropagation();
                         handleDeleteHighlightWithUndo(hl);
                       }}
-                      className={`p-1 rounded-md ${surface.muted} hover:text-red-500 hover:bg-red-500/10`}
+                      className={`p-1 rounded-md transition-colors active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${surface.muted} ${isDarkSurface ? "hover:text-[#FF453A] hover:bg-[#FF453A]/12" : "hover:text-[#D70015] hover:bg-[#FF3B30]/10"}`}
                       title="删除标注（可撤销）"
                       aria-label="删除这条标注"
                     >
@@ -3968,7 +3968,7 @@ export function ReaderView({
             <select
               value={activeDoc.id}
               onChange={(e) => { onSelectDoc(e.target.value); setShowReaderTools(false); }}
-              className={`apple-select text-[13px] font-medium rounded-lg !pl-2.5 !pr-7 py-1.5 h-8 flex-1 max-w-[380px] min-w-0 truncate focus:outline-none border ${
+              className={`apple-select text-[13px] font-medium rounded-lg !pl-2.5 !pr-7 py-1.5 h-8 flex-1 max-w-[380px] min-w-0 truncate focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 border ${
                 activeCustomPalette
                   ? `${ts.title} bg-transparent border-[var(--lexi-page-border)]`
                   : isDarkSurface
@@ -4439,11 +4439,11 @@ export function ReaderView({
                           placeholder="#C7EDCC"
                           spellCheck={false}
                           aria-label="自定义颜色 Hex 值"
-                          className={`flex-1 min-w-0 px-2.5 py-1 rounded-lg text-[11.5px] font-mono outline-none border ${
+                          className={`flex-1 min-w-0 px-2.5 py-1 rounded-lg text-[11.5px] font-mono outline-none border transition-all ${
                             isDarkSurface
                               ? "bg-white/[0.06] border-white/10 text-zinc-100"
                               : "bg-black/[0.03] border-black/10 text-[#1d1d1f]"
-                          } focus:border-[#0071E3]`}
+                          } focus:border-[#0071E3] focus-visible:ring-2 focus-visible:ring-[#0071E3]/25`}
                         />
                         <button
                           type="button"
@@ -4651,7 +4651,7 @@ export function ReaderView({
         {docSearchOpen && (
           <div className={`shrink-0 border-b px-3 sm:px-5 py-2 text-xs ${ts.border} ${ts.body}`}>
             <div className="max-w-3xl mx-auto space-y-2">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 rounded-lg px-2 py-1 -mx-2 transition-all focus-within:ring-2 focus-within:ring-[#0071E3]/25">
                 <Search className="w-3.5 h-3.5 opacity-60 shrink-0" />
                 <input
                   ref={docSearchInputRef}
@@ -4884,12 +4884,14 @@ export function ReaderView({
                 ) : (
                   <>
                     <h1
-                      className={`text-[clamp(24px,2vw,34px)] font-bold ${ts.title} tracking-[-0.02em] leading-[1.28]`}
+                      className={`${
+                        guide?.zhTitle ? "" : "font-serif-reading "
+                      }text-balance text-[clamp(24px,2vw,34px)] font-semibold ${ts.title} tracking-[-0.02em] leading-[1.26]`}
                     >
                       {guide?.zhTitle || activeDoc.title}
                     </h1>
                     {guide?.zhTitle && (
-                      <p className={`font-serif-reading text-[16px] ${ts.muted} mt-2.5 leading-snug`}>
+                      <p className={`font-serif-reading text-balance text-[16px] ${ts.muted} mt-2.5 leading-snug`}>
                         {activeDoc.title}
                       </p>
                     )}
@@ -6643,8 +6645,9 @@ export function ReaderView({
                             onDeleteHighlight(activeDrawerEntry.firstHighlight.id);
                             showToast("已移除该处高亮");
                           }}
-                          className={`inline-flex items-center ${ts.muted} hover:text-red-500`}
+                          className={`inline-flex items-center rounded transition-colors active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${ts.muted} ${isDarkSurface ? "hover:text-[#FF453A]" : "hover:text-[#D70015]"}`}
                           title="移除该处划线"
+                          aria-label="移除该处划线"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -6811,14 +6814,18 @@ export function ReaderView({
       {/* Image Lightbox Preview */}
       {lightboxImage && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightboxImage.alt || "图片预览"}
           onClick={() => setLightboxImage(null)}
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-6 cursor-zoom-out"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-[2px] flex items-center justify-center p-6 cursor-zoom-out"
         >
           <button
             type="button"
             onClick={() => setLightboxImage(null)}
-            className="absolute top-4 right-4 p-2 rounded-full bg-white/15 hover:bg-white/25 text-white transition-colors"
+            className="absolute top-4 right-4 p-2 rounded-full bg-white/15 hover:bg-white/25 text-white transition-all active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
             title="关闭预览"
+            aria-label="关闭预览"
           >
             <X className="w-5 h-5" />
           </button>

@@ -11,6 +11,7 @@ const TECH_SIGNAL_PATTERNS: RegExp[] = [
   /\bdatabase\b|\bschema\b|\bpipeline\b|\bworkflow\b|\btelemetry\b|\bobservability\b/i,
   /\bdocumentation\b|\bmarkdown\b|\btypescript\b|\bjavascript\b|\bpython\b|\brust\b|\bgolang\b/i,
   /\barchitecture\b|\babstraction\b|\bartifact\b|\bsandbox\b|\bbenchmark\b|\binference\b|\btoken\b/i,
+  /\bdistillation\b|\bquantization\b|\breranking\b|\bagentic\b|\borchestrator\b|\blatency\b|\bthroughput\b|\bembedding\b/i,
 ];
 
 const BUSINESS_SIGNAL_PATTERNS: RegExp[] = [
@@ -20,6 +21,7 @@ const BUSINESS_SIGNAL_PATTERNS: RegExp[] = [
   /\bportfolio\b|\bdividend\b|\byield\b|\bhedge\b|\barbitrage\b|\bliquidation\b/i,
   /\bstakeholder\b|\bquarterly\b|\bfiscal\b|\bacquisition\b|\bipo\b|\bmonetize\b/i,
   /\bpricing\b|\bsubscription\b|\benterprise\b|\bgrowth\b|\brunway\b|\bburn rate\b/i,
+  /\barr\b|\bmrr\b|\bcap table\b|\bterm sheet\b|\bliquidity\b|\bunit economics\b|\bmacro\b/i,
 ];
 
 const ACADEMIC_SIGNAL_PATTERNS: RegExp[] = [
@@ -28,6 +30,7 @@ const ACADEMIC_SIGNAL_PATTERNS: RegExp[] = [
   /\bpeer-reviewed\b|\bcitation\b|\bdissertation\b|\bmonograph\b|\bparadigm\b/i,
   /\bqualitative\b|\bquantitative\b|\bcontrol group\b|\bconfounding\b|\bmeta-analysis\b/i,
   /\bresearchers\b|\bscholars\b|\buniversity\b|\bjournal\b|\bexperiment\b|\bfindings\b/i,
+  /\bnull hypothesis\b|\bliterature review\b|\bconfounder\b|\boutlier\b|\breplicable\b|\bextrapolate\b/i,
 ];
 
 /**
@@ -172,6 +175,72 @@ const TECH_CONTEXT_GLOSSES: Record<string, string> = {
   "edge case": "边界情况",
   "trade-off": "权衡取舍",
   bottleneck: "瓶颈",
+  surface: "浮现；暴露",
+  friction: "阻力；摩擦成本",
+  signal: "有效信号",
+  ship: "发布上线",
+  shipping: "发布上线",
+  instrument: "埋点监控",
+  instrumentation: "埋点监控",
+  propagate: "传播；透传",
+  serialize: "序列化",
+  deserialize: "反序列化",
+  concurrency: "并发",
+  asynchronous: "异步的",
+  synchronous: "同步的",
+  "context window": "上下文窗口",
+  "zero-shot": "零样本",
+  "few-shot": "少样本",
+  eval: "模型评测",
+  evals: "模型评测集",
+  rollout: "灰度发布；上线推送",
+  backlog: "待办积压",
+  roadmap: "产品路线图",
+  drift: "偏移；漂移",
+  stale: "过期失效的",
+  flaky: "不稳定的；偶发失败的",
+  overhead: "系统开销",
+  footprint: "资源占用",
+  graceful: "优雅降级的",
+  resilient: "有韧性的；容错的",
+  ergonomic: "顺手易用的",
+  idiomatic: "地道的；符合惯例的",
+  opinionated: "有明确范式约束的",
+  composable: "可组合的",
+  immutable: "不可变的",
+  ephemeral: "临时的；阅后即焚的",
+  throttle: "限流；节流",
+  debounce: "防抖",
+  backoff: "退避重试",
+  sharding: "分片",
+  partition: "分区",
+  quorum: "法定人数；多数共识",
+  consensus: "共识机制",
+  deadlock: "死锁",
+  "race condition": "竞态条件",
+  "memory leak": "内存泄漏",
+  "cold start": "冷启动",
+  "hot reload": "热重载",
+  "dry run": "试运行；空跑演练",
+  "smoke test": "冒烟测试",
+  canary: "金丝雀发布",
+  "feature flag": "功能开关",
+  "tech debt": "技术债",
+  alignment: "模型对齐",
+  "fine-tuning": "模型微调",
+  distillation: "模型蒸馏",
+  quantization: "模型量化",
+  retrieval: "检索召回",
+  rerank: "重排精排",
+  reranking: "重排精排",
+  orchestrator: "编排调度器",
+  multimodal: "多模态的",
+  reasoning: "链式推理",
+  agentic: "智能体驱动的",
+  toolcall: "工具调用",
+  "tool use": "工具调用",
+  "function calling": "函数调用",
+  "prompt injection": "提示词注入",
 };
 
 /**
@@ -213,6 +282,16 @@ const BUSINESS_CONTEXT_GLOSSES: Record<string, string> = {
   "trade-off": "权衡取舍",
   "bottom line": "净利润；核心底线",
   "top line": "营业收入",
+  "cap table": "股权结构表",
+  "term sheet": "投资条款清单",
+  "unit economics": "单位经济模型",
+  liquidity: "流动性；变现能力",
+  dilute: "稀释股权",
+  dilution: "股权稀释",
+  vesting: "股权归属期",
+  cadence: "运营节奏",
+  headwind: "逆风；不利因素",
+  tailwind: "顺风；利好趋势",
 };
 
 /**
@@ -232,8 +311,15 @@ const ACADEMIC_CONTEXT_GLOSSES: Record<string, string> = {
   baseline: "基线；对照基准",
   confound: "混杂干扰",
   confounding: "混杂因素",
+  confounder: "混杂变量",
   "control group": "对照组",
   literature: "学术文献",
+  "literature review": "文献综述",
+  "null hypothesis": "零假设",
+  "p-value": "p 值（显著性概率）",
+  outlier: "异常值；离群点",
+  replicable: "可复现的",
+  extrapolate: "外推；推断",
   dissertation: "学位论文",
   qualitative: "定性的",
   quantitative: "定量的",
@@ -251,6 +337,7 @@ const ACADEMIC_CONTEXT_GLOSSES: Record<string, string> = {
 const GENERAL_CLEAN_GLOSSES: Record<string, string> = {
   "end up": "最终；结果成了",
   "ended up": "最终；结果成了",
+  "end up with": "最终落得；结果得到",
   "rather than": "而不是",
   "instead of": "代替；而不是",
   "for example": "例如",
@@ -262,6 +349,43 @@ const GENERAL_CLEAN_GLOSSES: Record<string, string> = {
   "in terms of": "在……方面；就……而言",
   "at scale": "大规模地",
   "by default": "默认情况下",
+  "by design": "刻意如此；设计使然",
+  "first principles": "第一性原理",
+  "double down": "加倍投入；坚持下去",
+  "lean into": "顺势投入；积极拥抱",
+  "fall short": "未达预期；有所欠缺",
+  "rule of thumb": "经验法则",
+  "in hindsight": "事后看来",
+  "on the fly": "动态地；即时处理",
+  "from scratch": "从零开始",
+  "at odds with": "与……相冲突",
+  "take for granted": "视作理所当然",
+  "in the long run": "从长远来看",
+  "on balance": "总体而言；权衡之下",
+  "bear in mind": "牢记；考虑到",
+  "carry out": "执行；实施",
+  "figure out": "弄清楚；想出办法",
+  "point out": "指出",
+  "roll out": "逐步推出；全面铺开",
+  "scale up": "扩大规模",
+  "wind up": "最终落得；收尾",
+  "boil down to": "归结为",
+  "come down to": "归根结底在于",
+  "make sense": "合理；说得通",
+  "pay off": "奏效；获得回报",
+  "set up": "建立；配置",
+  "stand out": "脱颖而出；显眼",
+  "trade off": "权衡取舍",
+  "work out": "解决；奏效；算出",
+  "status quo": "现状",
+  "up front": "预先；提前",
+  "by and large": "总体来说；大体上",
+  "par for the course": "意料之中；司空见惯",
+  "silver bullet": "万能银弹；灵丹妙药",
+  "table stakes": "入场门槛；基本要求",
+  "north star": "北极星指标；核心方向",
+  "low-hanging fruit": "易得成果；唾手可得的改进",
+  "diminishing returns": "边际效益递减",
 };
 
 const NON_RESIDENTIAL_LIVE_IN_OBJECTS =
@@ -280,7 +404,8 @@ export function cleanShortChineseGloss(raw: string): string {
 
   let cleaned = firstLine
     .replace(/^(?:[a-z]+\.\s*)+/i, "")
-    .replace(/^(?:[\[【(（][^\]】)）]{1,10}[\]】)）]\s*)+/, "")
+    .replace(/^(?:[\[【(（〈《][^\]】)）〉》]{1,10}[\]】)）〉》]\s*)+/, "")
+    .replace(/(?:\.{3,}|…+)$/, "")
     .trim();
 
   const beforeFullParen = cleaned.replace(/\s*[（(][^）)]*[）)]\s*$/g, "").trim();
@@ -291,11 +416,17 @@ export function cleanShortChineseGloss(raw: string): string {
   if (unclosedIdx >= 2 && !/[）)]/.test(cleaned.slice(unclosedIdx))) {
     cleaned = cleaned.slice(0, unclosedIdx).trim();
   }
+  cleaned = cleaned.replace(/(?:\.{3,}|…+)$/, "").trim();
 
+  const seen = new Set<string>();
   const clauses = cleaned
     .split(/[；;，,]/)
     .map((part) => part.trim())
-    .filter(Boolean);
+    .filter((part) => {
+      if (!part || seen.has(part)) return false;
+      seen.add(part);
+      return true;
+    });
   if (clauses.length === 0) return cleaned.slice(0, 16);
 
   let result = clauses[0];
@@ -341,12 +472,12 @@ export function resolveContextualGloss(
 }
 
 const CAUSATIVE_IT_FOLLOWERS =
-  /^\s+(?:both\s+|much\s+|more\s+|less\s+|so\s+|very\s+|too\s+|quite\s+|really\s+|increasingly\s+)?(?:easy|easier|hard|harder|difficult|possible|impossible|clear|clearer|legible|enforceable|simple|simpler|better|worse|faster|slower|safer|safe|tempting|obvious|accessible|available|reliable|usable|useful|work|happen|feel|look|seem|sound|appear|stand|run|scale|fit|tricky|explicit|visible|predictable|repeatable|maintainable|debuggable|testable|done|right|wrong|ready|working|running)\b/i;
+  /^\s+(?:both\s+|much\s+|more\s+|less\s+|so\s+|very\s+|too\s+|quite\s+|really\s+|increasingly\s+)?(?:easy|easier|hard|harder|difficult|possible|impossible|clear|clearer|legible|enforceable|simple|simpler|better|worse|faster|slower|safer|safe|tempting|obvious|accessible|available|reliable|usable|useful|work|happen|feel|look|seem|sound|appear|stand|run|scale|fit|tricky|explicit|visible|predictable|repeatable|maintainable|debuggable|testable|done|right|wrong|ready|working|running|clean|short|brief|light|fresh|open|closed|moving|going|together|apart|seriously|lightly|further|simply|bluntly|differently|mildly|succinctly)\b/i;
 
 /**
  * Rejects context-mismatched idiom hijacks, such as "make it easy / legible / work"
- * being misclassified as the idiom "make it" ("获得成功"), or "get it done / right"
- * being misclassified as "get it" ("明白").
+ * being misclassified as the idiom "make it" ("获得成功"), "get it done / right"
+ * as "get it" ("明白"), or "keep it simple / put it bluntly / take it seriously".
  */
 export function isFalsePositivePhraseInContext(
   phraseLemma: string,
@@ -355,9 +486,18 @@ export function isFalsePositivePhraseInContext(
   end: number
 ): boolean {
   const key = phraseLemma.trim().toLowerCase().replace(/\s+/g, " ");
-  if (key === "make it" || key === "get it") {
+  if (
+    key === "make it" ||
+    key === "get it" ||
+    key === "keep it" ||
+    key === "put it" ||
+    key === "take it" ||
+    key === "find it" ||
+    key === "leave it" ||
+    key === "give it"
+  ) {
     const after = paragraph.slice(end, Math.min(paragraph.length, end + 48));
-    if (CAUSATIVE_IT_FOLLOWERS.test(after)) {
+    if (CAUSATIVE_IT_FOLLOWERS.test(after) || /^\s+a\s+(?:try|shot|go|chance|rest|break)\b/i.test(after)) {
       return true;
     }
   }

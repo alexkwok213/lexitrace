@@ -143,7 +143,7 @@ export function WebImport({ mode, initialFile, onResetFile, onSave }: Props) {
         </button>
       </>
     )}
-    {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+    {error && <p role="alert" className="apple-alert-error text-[12.5px]">{error}</p>}
     {article && <>
       <div className="grid grid-cols-2 gap-3">
         <label className="col-span-2">标题<input className="apple-input mt-1" value={article.title}

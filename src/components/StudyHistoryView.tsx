@@ -10,6 +10,7 @@ import {
   History,
   Sparkles,
   Plus,
+  X,
 } from "lucide-react";
 import { findFrequentUnsavedLookups } from "@/lib/knowledge-links";
 import type {
@@ -248,9 +249,9 @@ export function StudyHistoryView({
                         showToast(`已将「${entry.latest.selectedText}」收入单词本`);
                       }}
                       title={entry.latest.translation || "点击加入单词本"}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white hover:bg-[#0071E3]/[0.08] border border-black/[0.08] hover:border-[#0071E3]/30 text-[12.5px] text-[#1d1d1f] transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white hover:bg-[#0071E3]/[0.08] border border-black/[0.08] hover:border-[#0071E3]/30 text-[12.5px] text-[#1d1d1f] transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40"
                     >
-                      <span className="font-medium">{entry.latest.selectedText}</span>
+                      <span className="font-serif-reading font-medium text-[13.5px]">{entry.latest.selectedText}</span>
                       <span className="text-[11px] text-[#86868b] tabular-nums">
                         ×{entry.count}
                       </span>
@@ -267,8 +268,18 @@ export function StudyHistoryView({
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="搜索查过的词、释义或原句…"
-                  className="apple-input !pl-9 !py-1.5 !rounded-full !bg-white"
+                  className="apple-input !pl-9 !pr-8 !py-1.5 !rounded-full !bg-white"
                 />
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => setQuery("")}
+                    aria-label="清空搜索"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full flex items-center justify-center text-[#86868b] hover:text-[#1d1d1f] hover:bg-black/[0.06] transition-colors"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
               </div>
               <div className="apple-segmented">
                 {(
@@ -306,7 +317,7 @@ export function StudyHistoryView({
                   <article key={item.id} className="apple-surface p-5 space-y-2.5">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
-                        <span className="font-semibold text-[16px] text-[#1d1d1f] break-words">
+                        <span className="font-serif-reading font-semibold text-[17px] text-[#1d1d1f] break-words">
                           {item.selectedText}
                         </span>
                         {item.pos && (
@@ -334,7 +345,7 @@ export function StudyHistoryView({
                       </div>
 
                       <div className="flex items-center gap-1.5 flex-wrap text-[12px]">
-                        <span className="text-[11px] text-[#98989f] mr-1">
+                        <span className="text-[11px] text-[#98989f] mr-1 tabular-nums">
                           {formatTime(item.createdAt)}
                         </span>
                         {item.mode === "word" ? (
@@ -389,7 +400,7 @@ export function StudyHistoryView({
                         )}
                         <button
                           onClick={() => onDeleteLookup(item.id)}
-                          className="apple-icon-btn !w-7 !h-7 hover:!text-red-500"
+                          className="apple-icon-btn !w-7 !h-7 hover:!text-[#D70015] active:scale-[0.95]"
                           title="删除记录"
                           aria-label="删除记录"
                         >

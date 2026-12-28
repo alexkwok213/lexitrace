@@ -215,6 +215,16 @@ export const BUILTIN_PHRASES: Record<string, BuiltinPhraseEntry> = {
   "low-hanging fruit": { meaning: "唾手可得的成果；容易摘取的目标", kind: "idiom" },
   "paradigm shift": { meaning: "范式转变；根本性变革", kind: "collocation" },
   "diminishing returns": { meaning: "边际收益递减", kind: "collocation" },
+  "on the contrary": { meaning: "相反；正相反", kind: "phrase" },
+  "in the wake of": { meaning: "紧随……之后；作为……的后果", kind: "phrase" },
+  "at the expense of": { meaning: "以……为代价", kind: "phrase" },
+  "on the grounds that": { meaning: "基于……理由；因为", kind: "phrase" },
+  "by the same token": { meaning: "同理；出于同样原因", kind: "idiom" },
+  "to that end": { meaning: "为此；为了达到该目的", kind: "phrase" },
+  "all else being equal": { meaning: "在其他条件相同的情况下", kind: "idiom" },
+  "in the same vein": { meaning: "本着同样思路；类似地", kind: "idiom" },
+  "to put it another way": { meaning: "换句话说；换言之", kind: "phrase" },
+  "for all intents and purposes": { meaning: "实际上；几乎在所有方面", kind: "idiom" },
 };
 
 /** Irregular English verb forms -> base lemma for phrasal verb matching */

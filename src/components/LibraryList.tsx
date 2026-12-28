@@ -56,11 +56,11 @@ export function LibraryList({ docs, categories, progress, marks, learningVocab, 
     dateField === "published" ? "发布日期" : dateField === "updated" ? "更新时间" : "导入时间";
   return <div className={styles.frame}>
     {selected.length > 0 && <div className={styles.batch}>
-      <span className="font-medium">已选 {selected.length} 项</span>
+      <span className="font-medium tabular-nums">已选 {selected.length} 项</span>
       <button onClick={() => { onBookmarkMany(selected.map(d => d.id), !allSaved); clear(); }}>
         <Bookmark size={14} />{allSaved ? "取消收藏" : "收藏"}
       </button>
-      <button className="text-red-600" onClick={async () => { if (await onRemove(selected)) clear(); }}><Trash2 size={14} />删除</button>
+      <button className="text-[#D70015] active:scale-[0.97]" onClick={async () => { if (await onRemove(selected)) clear(); }}><Trash2 size={14} />删除</button>
       <button aria-label="取消选择" className="ml-auto" onClick={clear}><X size={16} /></button>
     </div>}
     <table className={styles.table} aria-label="文库文件">
@@ -143,8 +143,8 @@ export function LibraryList({ docs, categories, progress, marks, learningVocab, 
               <button className="apple-icon-btn" title={doc.bookmarked ? "取消收藏" : "收藏"} aria-pressed={doc.bookmarked} onClick={() => onBookmark(doc.id)}>
                 <Bookmark size={16} className={doc.bookmarked ? "text-[#0071e3]" : ""} fill={doc.bookmarked ? "currentColor" : "none"} />
               </button>
-              <button className="apple-icon-btn" title="编辑标签与分类" onClick={() => onEdit(doc)}><Pencil size={15} /></button>
-              <button className="apple-icon-btn hover:!text-red-600" title="删除" onClick={() => void onRemove([doc])}><Trash2 size={15} /></button>
+              <button className="apple-icon-btn" title="编辑标签与分类" aria-label="编辑标签与分类" onClick={() => onEdit(doc)}><Pencil size={15} /></button>
+              <button className="apple-icon-btn hover:!text-[#D70015] active:scale-[0.95]" title="删除" aria-label="删除文章" onClick={() => void onRemove([doc])}><Trash2 size={15} /></button>
             </div>
           </td>
         </tr>;

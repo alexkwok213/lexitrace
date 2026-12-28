@@ -20,10 +20,55 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.15.4";
+export const APP_VERSION = "1.16.0";
 export const APP_RELEASE_DATE = "2026-12-28";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.16.0",
+    date: "2026-12-28",
+    dateLabel: "2026年12月28日",
+    summary: "Phase 55–85 语境词库深化、实用功能闭环与全站无障碍/零杂色收官：单张 Obsidian 词卡复制、复习页稍后再看（S）、导出全面接入语境消歧、5 大列表一键清空搜索及全站键盘/ARIA 统一。",
+    sections: [
+      {
+        category: "新增功能",
+        items: [
+          {
+            title: "单张 Obsidian 词卡复制 & 导出语境消歧全覆盖",
+            details: [
+              "单词本详情顶栏新增「复制 Obsidian 词卡 (.md)」按钮与 `C` 快捷键（含 `domain/*` 标签、语境释义与原文双链）。",
+              "Obsidian 文章导出、Anki TSV 与可打印双语讲义全面接入 `resolveContextualGloss` + `detectArticleDomain`，防长链接撑破版心。",
+            ],
+          },
+          {
+            title: "复习页「稍后再看 (S)」与听写慢速重播",
+            details: [
+              "复习页新增「稍后再看 (`S`)」队尾推迟（不中断连对与 SRS 记录）；听写/填空补 `Shift+R` 0.7× 慢读并禁用系统自动纠错。",
+              "SRS 四档评分去糖果色块，收敛为 Apple 单色底 + 2px 语义左竖线。",
+            ],
+          },
+        ],
+      },
+      {
+        category: "语境词库、无障碍与零杂色收官",
+        items: [
+          {
+            title: "AI/系统工程/商科/学术 70+ 高频多义词语境扩容",
+            details: [
+              "扩展 `contextual-gloss.ts` 领域识别与使役误判拦截，清洗 `〈美〉`/`〈口〉` 前缀；内置词组库新增议论文衔接词组。",
+            ],
+          },
+          {
+            title: "全站 5 大列表一键清空搜索、`.apple-alert-error` 与 ARIA 闭环",
+            details: [
+              "文库、单词本、句子库、查词记录、概念库统一支持一键清空搜索 `×` 与 `tabular-nums`。",
+              "全站错误提示收口至 `.apple-alert-error`（含暗夜弹窗隔离）；补齐灯箱/浮窗/设置弹窗 `role`/`aria-*`、盲测与首页卡片 `Enter/Space` 键盘操作，并通过全站零残留杂色自动化测试守卫。",
+            ],
+          },
+        ],
+      },
+    ],
+  },
   {
     version: "1.15.4",
     date: "2026-12-28",

@@ -25,8 +25,9 @@ import {
   BookOpen,
   Quote,
   Download,
+  FileText,
 } from "lucide-react";
-import { downloadTextFile, exportVocabToAnkiTsv } from "@/lib/knowledge-export";
+import { downloadTextFile, exportSingleVocabCardMarkdown, exportVocabToAnkiTsv } from "@/lib/knowledge-export";
 import { buildDocVocabIndex } from "@/lib/knowledge-links";
 import type { LocalDictResult } from "@/lib/local-dictionary";
 import type { OxfordEntry } from "@/lib/hkoup";
@@ -168,6 +169,7 @@ export function VocabView({
   const [draftMeaning, setDraftMeaning] = useState("");
   const [draftNote, setDraftNote] = useState("");
   const [saveFeedback, setSaveFeedback] = useState("");
+  const [copiedCardId, setCopiedCardId] = useState<string | null>(null);
   const noteInputRef = useRef<HTMLTextAreaElement | null>(null);
   const saveFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -572,7 +574,22 @@ export function VocabView({
     setBatchMode(false);
   };
 
-  // Keyboard navigation in VocabView: ↑/↓ or J/K step words, R pronounce, M toggle mastered, B bookmark
+  const handleCopyVocabCard = useCallback(
+    async (card: VocabCard) => {
+      try {
+        const md = exportSingleVocabCardMarkdown(card, highlights, documents);
+        await navigator.clipboard.writeText(md);
+        setCopiedCardId(card.id);
+        flashSaved("已复制 Obsidian 词卡");
+        setTimeout(() => setCopiedCardId((cur) => (cur === card.id ? null : cur)), 1600);
+      } catch {
+        // ignore clipboard denial
+      }
+    },
+    [highlights, documents, flashSaved]
+  );
+
+  // Keyboard navigation in VocabView: ↑/↓ or J/K step words, R pronounce, M toggle mastered, B bookmark, C copy Obsidian card
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -627,6 +644,11 @@ export function VocabView({
       if (key === "b" || key === "B") {
         e.preventDefault();
         onUpdateVocab(activeCard.id, { bookmarked: !activeCard.bookmarked });
+        return;
+      }
+      if (key === "c" || key === "C") {
+        e.preventDefault();
+        void handleCopyVocabCard(activeCard);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -642,6 +664,7 @@ export function VocabView({
     playOxfordAudio,
     speakWithAccent,
     flashSaved,
+    handleCopyVocabCard,
   ]);
 
   const openMemoryEditor = (focusNote = false) => {
@@ -803,8 +826,18 @@ export function VocabView({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="搜索单词、词组、释义或备注…"
-              className="apple-input !pl-8 !py-1.5 !text-[12.5px] !bg-[#F5F5F7] !border-transparent focus:!bg-white"
+              className="apple-input !pl-8 !pr-7 !py-1.5 !text-[12.5px] !bg-[#F5F5F7] !border-transparent focus:!bg-white"
             />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                aria-label="清空搜索"
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-4.5 h-4.5 rounded-full flex items-center justify-center text-[#86868b] hover:text-[#1d1d1f] hover:bg-black/[0.06] transition-colors"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
           </div>
           <div className="apple-segmented w-full !grid grid-cols-3">
             {(
@@ -925,7 +958,7 @@ export function VocabView({
                 type="button"
                 disabled={selectedIds.size === 0}
                 onClick={handleBatchDelete}
-                className="px-2 py-0.5 rounded-md bg-red-500/10 text-red-600 font-medium hover:bg-red-500/18 disabled:opacity-40 cursor-pointer"
+                className="px-2 py-0.5 rounded-md bg-[#FF3B30]/10 text-[#D70015] font-medium hover:bg-[#FF3B30]/16 active:scale-[0.98] disabled:opacity-40 transition-all cursor-pointer"
               >
                 删除
               </button>
@@ -1131,7 +1164,7 @@ export function VocabView({
                       </>
                     )}
                     {audioError && (
-                      <span className="text-[11.5px] text-red-500">{audioError}</span>
+                      <span role="alert" className="text-[11.5px] text-[#D70015]">{audioError}</span>
                     )}
                   </div>
 
@@ -1177,9 +1210,22 @@ export function VocabView({
                   )}
                 </div>
 
-                {/* Right column: Mastery toggle + Bookmark / Delete */}
+                {/* Right column: Mastery toggle + Copy / Bookmark / Delete */}
                 <div className="flex flex-col items-end gap-2 shrink-0">
                   <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyVocabCard(activeCard)}
+                      className="apple-icon-btn"
+                      title="复制 Obsidian 词卡 (.md) (C)"
+                      aria-label="复制 Obsidian 词卡"
+                    >
+                      {copiedCardId === activeCard.id ? (
+                        <Check className="w-4 h-4 text-[#0071E3]" />
+                      ) : (
+                        <FileText className="w-4 h-4 text-[#86868b]" />
+                      )}
+                    </button>
                     <button
                       onClick={() =>
                         onUpdateVocab(activeCard.id, { bookmarked: !activeCard.bookmarked })
@@ -1209,7 +1255,7 @@ export function VocabView({
                           setMobileShowDetail(false);
                         }
                       }}
-                      className="apple-icon-btn hover:!text-red-500"
+                      className="apple-icon-btn hover:!text-[#D70015] active:scale-[0.95]"
                       title="删除"
                       aria-label="删除单词卡"
                     >

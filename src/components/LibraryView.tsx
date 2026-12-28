@@ -1160,9 +1160,9 @@ export function LibraryView({
         )}
 
         {importError && !showImport && (
-          <div className="mb-4 px-4 py-2.5 rounded-2xl bg-red-50 text-red-600 text-[12.5px] flex items-center justify-between gap-2">
+          <div role="alert" className="mb-4 apple-alert-error !rounded-2xl !px-4 !py-2.5 text-[12.5px] flex items-center justify-between gap-2">
             <span>{importError}</span>
-            <button onClick={() => setImportError(null)} className="apple-icon-btn !w-6 !h-6">
+            <button onClick={() => setImportError(null)} className="apple-icon-btn !w-6 !h-6" aria-label="关闭错误提示">
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -1196,7 +1196,17 @@ export function LibraryView({
             <div className="relative flex-1 min-w-[210px] mr-auto">
               <Search className="w-4 h-4 text-[#86868b] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input type="search" aria-label="搜索文库" value={query} onChange={e => setQuery(e.target.value)}
-                placeholder="搜索名称、作者、网址或标签…" className="apple-input !h-9 !py-0 !pl-9" />
+                placeholder="搜索名称、作者、网址或标签…" className="apple-input !h-9 !py-0 !pl-9 !pr-8" />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  aria-label="清空搜索"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full flex items-center justify-center text-[#86868b] hover:text-[#1d1d1f] hover:bg-black/[0.06] transition-colors"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 [&>select]:!h-9 [&>select]:!py-0 [&>select]:!rounded-[10px] max-sm:[&>select]:!pl-2.5">
               <select aria-label="来源筛选" value={format} onChange={e => setFormat(e.target.value)} className="apple-input !w-auto !text-[12px]">
@@ -1363,7 +1373,7 @@ export function LibraryView({
                       </button>
                       <button
                         onClick={() => void removeDocs([doc])}
-                        className="apple-icon-btn !w-7 !h-7 opacity-60 hover:opacity-100 hover:!text-red-500"
+                        className="apple-icon-btn !w-7 !h-7 opacity-60 hover:opacity-100 hover:!text-[#D70015] active:scale-[0.95]"
                         title="删除"
                         aria-label="删除文章"
                       >
@@ -1706,7 +1716,7 @@ export function LibraryView({
                       </div>
 
                       {canSyncLocalFolder && (
-                        <div className="flex items-center gap-2 bg-[#F5F5F7] rounded-xl px-3 py-2 text-[12px]">
+                        <div className="flex items-center gap-2 bg-[#F5F5F7] rounded-xl px-3 py-2 text-[12px] border border-transparent focus-within:border-[#0071E3] focus-within:ring-2 focus-within:ring-[#0071E3]/20 transition-colors">
                           <FolderSync className="w-3.5 h-3.5 text-[#86868b] shrink-0" />
                           <input
                             value={folderPath}
@@ -1755,7 +1765,7 @@ export function LibraryView({
                     <div className="space-y-3.5">
                       {pdfBook.likelyScanned && (
                         <div className="p-3.5 rounded-xl bg-[#F5F5F7] text-[#3a3a3e] text-[12.5px] flex items-start gap-2">
-                          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+                          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#6e6e73]" />
                           <div>
                             这本 PDF 可能是纯图片扫描件（{pdfBook.totalPages} 页仅提取到{" "}
                             {pdfBook.totalChars} 个字符），建议先 OCR 转成文字版后再导入。
@@ -1886,7 +1896,7 @@ export function LibraryView({
                             className={`text-[11.5px] shrink-0 tabular-nums ${
                               pdfParsedRange && pdfParsedRange.size > 0
                                 ? "text-[#0071E3] font-medium"
-                                : "text-rose-500"
+                                : "text-[#D70015]"
                             }`}
                           >
                             {pdfParsedRange && pdfParsedRange.size > 0
@@ -2049,7 +2059,7 @@ export function LibraryView({
               )}
 
               {importError && (
-                <div className="p-3 rounded-xl bg-red-50 text-red-600 text-[12.5px] leading-relaxed">
+                <div role="alert" className="apple-alert-error text-[12.5px]">
                   {importError}
                 </div>
               )}

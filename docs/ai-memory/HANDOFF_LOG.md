@@ -3,15 +3,51 @@
 > 每次新会话开工先读顶部「当前状态」与「待推进事项」；每次发版或阶段收尾后更新顶部状态（只保留最近 ~10 条里程碑，防止噪音膨胀）。
 
 ## 当前生产基线
-- **线上版本**：`v1.15.4`（Phase 46–54 打印讲义排版、原生磨砂 `.apple-toast`、4 领域语境词义消歧与双栏细线词表、阅读器/复习页/单词本/雷达图单色收官，阿里云 ECS 主站与 Vercel 海外站同步发布）
-- **本地最新验证基线**：258 tests（256 pass / 0 fail / 2 skipped），`tsc --noEmit` 0 错误，`LEXITRACE_STANDALONE=1 npm run build` 通过，`/app` 首屏 `266 kB`（First Load JS `387 kB`，0 新增依赖）。
+- **线上版本**：`v1.16.0`（Phase 55–85 语境词库扩容、单张 Obsidian 词卡复制、复习页稍后再看 `S`、导出语境消歧全覆盖、`.apple-alert-error`、5 大列表一键清空搜索、全站无障碍与零残留杂色收官，阿里云 ECS 主站与 Vercel 海外站同步发布）
+- **本地最新验证基线**：277 tests（275 pass / 0 fail / 2 skipped），`tsc --noEmit` 0 错误，`LEXITRACE_STANDALONE=1 npm run build` 通过，`/app` 首屏 `271 kB`（First Load JS `392 kB`，0 新增依赖）。
 
 ## 待推进事项
-- 暂无阻塞项，双站运行在 `v1.15.4`。
+- 暂无阻塞项，双站运行在 `v1.16.0`。
 
 ---
 
 ## 最近里程碑交接记录（Codex & Gemini）
+- **2026-12-28 | `v1.16.0`（Phase 55–85，双站已上线）| Gemini**：统一发布 Phase 55–85（70+ 语境词库扩容、单张 Obsidian 词卡 `C`、复习页稍后再看 `S` 与 `Shift+R` 慢读、Anki/Obsidian/打印讲义全面消歧、5 大列表一键清空搜索、`.apple-alert-error`、全站 ARIA/键盘闭环与零残留杂色守卫）。
+- **2026-12-28 | Phase 85（并入 v1.16.0）| Gemini**：打通单张 Obsidian 词卡复制、导出语境释义消歧全覆盖、复习页「稍后再看」队尾推迟与键盘无障碍收口（5 个核心文件 + `tests/phase85-functional-upgrades.test.ts`，0 新增依赖）：① **`knowledge-export.ts`（3 项）**：新增 `exportSingleVocabCardMarkdown`（含 YAML frontmatter、`domain/*` 标签、语境消歧释义、记忆备注与原文双链）；Obsidian 文章导出「生词与地道表达」与可打印双语讲义「本篇生词表」全面接入 `resolveContextualGloss` + `detectArticleDomain`；打印讲义 `.meta` 与表格 `td` 升级 `overflow-wrap: anywhere` 防长链接/术语撑破版心。② **`VocabView.tsx`**：详情顶栏新增「复制 Obsidian 词卡 (.md)」按钮与 `C` 快捷键，一键复制到剪贴板。③ **`ReviewView.tsx`（2 项）**：新增 `handleDeferCard`（「稍后再看 (S)」按钮 + `S` 热键，不中断连对与 SRS 记录将当前词卡移至本轮队尾）；三模式底部快捷键提示同步补齐 `Shift+R 慢读` 与 `S 稍后再看`。④ **`SentencesView.tsx`**：`hide-zh` 遮译文模式补齐 `role="button"` / `tabIndex={0}` / `Enter`·`Space` 纯键盘揭示与揭示后「重新遮盖」按钮。⑤ **`HomeDashboardView.tsx`**：首页「最近在读」卡片补齐 `role="button"` / `tabIndex={0}` / `Enter`·`Space` 键盘打开、`active:scale-[0.99]` 按压反馈与焦点环。验收：277 tests（275 pass / 0 fail / 2 skipped）、`tsc --noEmit` 0 错误、`LEXITRACE_STANDALONE=1 npm run build` 通过（`/app` `271 kB / 392 kB`）。
+- **2026-12-28 | Phase 75–84（10 轮高密度迭代 · 50+ 项实质修复与升级，本地未提交）| Gemini**：全站残留杂色 100% 清零（单测强守卫）、语境消歧与词组引擎扩容、全站 5 大搜索列表一键清空、无障碍与键盘闭环、导出引擎贯通（19 个文件 + 1 个回归测试文件，0 新增依赖）：
+  - **Phase 75（`contextual-gloss.ts`、`guide-annotations.ts`）**：扩展商科/学术/AI 领域识别信号正则；新增 35+ 条 AI/商科/学术多义词语境释义（`distillation`、`quantization`、`reranking`、`cap table`、`term sheet`、`null hypothesis`、`p-value`、`outlier` 等）；净化 `〈美〉`/`〈口〉` 尖括号词典前缀；扩展 `find it`/`leave it`/`give it` 使役误判拦截；内置词组库新增 10 条高频英文议论文衔接词组。
+  - **Phase 76（`ReaderView.tsx`、`ReaderPopover.tsx`）**：修复阅读器图片灯箱缺少 `role="dialog"`/`aria-modal`/`aria-label` 与磨砂背景；清零 `ReaderView` 与 `ReaderPopover` 5 处残留 `red-500` 为暗夜自适应 `#FF453A`/`#D70015`；查词浮窗补齐 `role="dialog"`/`role="region"` 与 `aria-label="查词与释义"`。
+  - **Phase 77（`ReviewView.tsx`）**：彻底清除 SRS 四档评分残留 `rose-*`/`amber-*`/`emerald-*` 糖果色块，统一为 Apple 单色底 + 2px 语义左竖线；听写/填空新增 `Shift+R` 0.7× 慢速重播热键；输入框补齐 `autoCorrect="off"` + `autoCapitalize="none"` 防止系统自动纠错泄露拼写答案。
+  - **Phase 78（`SettingsModal.tsx`）**：补齐 `role="dialog"`/`aria-modal="true"`/`aria-label="设置"`，删除接口按钮统一为 `#D70015` + `active:scale-[0.95]`。
+  - **Phase 79（`LibraryView.tsx`、`LibraryList.tsx`、`WebImport.tsx`）**：文库搜索栏新增「一键清空搜索 `×`」；清零列表与卡片 3 处残留 `red-500/600`；列表批量已选数补 `tabular-nums`，编辑/删除图标补 `aria-label`；`WebImport` 报错升级为 `.apple-alert-error`。
+  - **Phase 80（`VocabView.tsx`、`OxfordEntryPanel.tsx`）**：单词本搜索栏新增「一键清空搜索 `×`」；删除按钮统一为 `#D70015` + 按压回弹；修复 `OxfordEntryPanel` 暗夜红字对比度。
+  - **Phase 81（`SentencesView.tsx`、`StudyHistoryView.tsx`、`ConceptsNotesView.tsx`）**：三视图搜索栏全部补齐「一键清空搜索 `×`」（全站 5 大列表搜索交互 100% 统一）；清零 4 处残留 `red-500`；句子库盲测遮盖卡片补齐 `role="button"`/`tabIndex={0}`/`Enter`/`Space` 纯键盘揭示，AI 报错升级为 `.apple-alert-error`；查词记录时间补齐 `tabular-nums`。
+  - **Phase 82（`AICompanionSidebar.tsx`、`GlobalSearchModal.tsx`）**：清除伴读栏残留 `red-500`；全局搜索结果项补齐 `role="option"`/`aria-selected`，AI 报错接入 `.apple-alert-error`。
+  - **Phase 83（`PdfOriginal.tsx`、`WhatsNewView.tsx`、`globals.css`）**：原版 PDF 工具栏全按钮补齐按压回弹与键盘焦点环；更新日志分类标题补齐 `text-balance`；`globals.css` 新增 `[data-dark="true"] .apple-modal .apple-alert-error` 暗夜弹窗浅色隔离保护。
+  - **Phase 84（`knowledge-export.ts`、`tests/phase75-84-fifty-upgrades.test.ts`）**：Obsidian 导出自动写入 `domain/tech|business|academic` 领域标签；Anki TSV 导出接入 `resolveContextualGloss` 净化旧词典直译；新增 4 组自动化测试（含全站组件零残留 Tailwind 杂色红线守卫）。验收：271 tests（269 pass / 0 fail / 2 skipped）、`tsc --noEmit` 0 错误、`LEXITRACE_STANDALONE=1 npm run build` 通过（`/app` `270 kB / 391 kB`）。
+- **2026-12-28 | Phase 65–74（10 轮连续精修，本地未提交）| Gemini**：AI/系统工程语境词库深化、全站 Apple 细线错误提示原语 `.apple-alert-error` 收口、衬线词卡排版与键盘聚焦微触感闭环（15 个核心文件 + 1 个回归测试文件，0 新增依赖）：
+  - **Phase 65（`contextual-gloss.ts`）**：新增 38 条高频 AI/LLM/系统工程术语语境释义（`context window`、`zero-shot`、`few-shot`、`eval`/`evals`、`rollout`、`flaky`、`backoff`、`sharding`、`deadlock`、`race condition`、`cold start`、`canary`、`feature flag`、`tech debt` 等）与 9 条刊物习语（`status quo`、`silver bullet`、`table stakes`、`north star`、`diminishing returns` 等）；扩展 `isFalsePositivePhraseInContext` 同步拦截 `keep it simple` / `put it bluntly` / `take it seriously` 等使役误判。
+  - **Phase 66（`AccountView.tsx`、`CloudSyncModal.tsx`）**：将饱和 `bg-red-50 text-red-600` 报错横幅统一为 `.apple-alert-error` + `role="alert"`，行内错误色收口至 `#D70015`，退出按钮补齐 `active:scale-[0.99]`。
+  - **Phase 67（`LibraryView.tsx`、`SettingsModal.tsx`）**：统一文库导入错误与设置页 API/同步/导入反馈为 `.apple-alert-error` + `role="status" | "alert"`；本地 Markdown 文件夹同步输入容器补齐 `focus-within` 品牌蓝聚焦环。
+  - **Phase 68（`ReaderChanges.tsx`、`ReaderSpeech.tsx`）**：修订历史恢复链接与错误提示补齐暗夜高对比 `#64D2FF` / `#FF453A` 及等宽数字 `tabular-nums`；朗读设置弹窗错误条收敛为 2px 左竖线细框提示，语速标签补齐 `tabular-nums`。
+  - **Phase 69（`ConfirmDialog.tsx`、`Sidebar.tsx`）**：确认弹窗标题补齐 `text-balance`，危险操作按钮补齐红色键盘焦点环；侧栏全局搜索入口与导航项补齐 `active:scale-[0.985]` 微按压回弹与 `focus-visible:ring-2`，版本号补齐 `tabular-nums`。
+  - **Phase 70（`SentencesView.tsx`）**：句子库「全部揭示」按钮补齐 `tabular-nums`，`0.7×` 慢速跟读按钮补齐 `active:scale-[0.96]` 与键盘焦点环。
+  - **Phase 71（`VocabView.tsx`、`StudyHistoryView.tsx`）**：单词本批量删除按钮与音频报错统一至 `#FF3B30/10` + `#D70015`；查词记录页「高频漏网生词」胶囊与查词历史词头全面升级 `font-serif-reading` 衬线词头并补齐按压与焦点环。
+  - **Phase 72（`LandingPage.tsx`）**：着陆页交互演示词卡词头与词性升级 `font-serif-reading` Apple Dictionary 衬线体，底部收尾大标题补齐 `text-balance`，页脚版本号补齐 `tabular-nums`。
+  - **Phase 73（`ReaderView.tsx`、`GlobalSearchModal.tsx`）**：阅读器顶栏文档切换 `<select>` 与自定义色值 Hex 输入框补齐 `focus-visible:ring-2`，页内搜索栏与 `⌘K` 全局搜索输入行补齐 `focus-within` 聚焦态，引用计数补齐 `tabular-nums`。
+  - **Phase 74（`globals.css`、`tests/phase65-74-editorial-closure.test.ts`）**：在 `@layer components` 正式沉淀 `.apple-alert-error` 与 `[data-dark="true"] .apple-alert-error` 原语，并新增 5 项回归测试。验收：267 tests（265 pass / 0 fail / 2 skipped）、`tsc --noEmit` 0 错误、`LEXITRACE_STANDALONE=1 npm run build` 通过（`/app` `269 kB / 390 kB`）。
+- **2026-12-28 | Phase 55–64（10 轮连续精修，本地未提交）| Gemini**：全站视觉减法、语境消歧深化与无障碍/导出闭环收官（10 个核心文件 + 1 个回归测试文件，0 新增依赖）：
+  - **Phase 55（`HomeDashboardView.tsx`）**：废除考试词表 7 色彩虹 `BAND_COLORS`（`#0EA5E9`/`#6366F1`/`#8B5CF6`/`#F59E0B`/`#EC4899`），统一为单色石墨 `EDITORIAL_BAND_STYLE` 并同步更新图例圆点；收敛「今日任务」已完成绿卡、「最近在读」进度条、「知识领域专精」技能条与 4 处区块图标为单色刊物体系，把 `#0071E3` 严格留给可点击操作与热力图。
+  - **Phase 56（`contextual-gloss.ts`）**：新增 40+ 条高频评论/产品/工程词块（`by design`、`first principles`、`double down`、`lean into`、`fall short`、`boil down to`、`ship`、`friction`、`surface`、`concurrency` 等）语境释义，升级 `cleanShortChineseGloss` 自动去重重复义项（`验证；验证` → `验证`）并清零截断省略号残尾。
+  - **Phase 57（`OxfordEntryPanel.tsx`、`ReaderPopover.tsx`）**：牛津词典英文释义与例句全面升级为 `font-serif-reading` Apple Dictionary 衬线体，清除遗留旧蓝 `#70baff` 并为暗夜 `设为释义`/`查看批注` 补齐 `#64D2FF` 高对比；查词浮窗音标 `英/美` 眉标降噪，发音按钮补齐 `active:scale-[0.96]` 微触感与焦点环。
+  - **Phase 58（`ReaderView.tsx`）**：讲解模式 `<h1>` 补齐 `text-balance` 均衡折行与 `font-semibold`，无中文译题时自动回落 `font-serif-reading` 衬线体。
+  - **Phase 59（`GuideAnnotationBlock.tsx`）**：微测验选项补齐 `focus-visible:ring-2` 键盘焦点环、`active:scale-[0.99]` 按压反馈与 `tabular-nums`，解析对勾补齐暗夜高对比 `#30d158`。
+  - **Phase 60（`GlobalSearchModal.tsx`、`AICompanionSidebar.tsx`）**：为全局「问知识库」与右侧伴读流式输出容器补齐 `aria-live="polite"` 无障碍播报，错误色统一为 Apple 系统红 `#D70015`。
+  - **Phase 61（`LibraryView.tsx`）**：PDF 扫描件提示图标去杂色改为中性墨灰，页码范围校验错误色统一为 `#D70015`。
+  - **Phase 62（`ReviewView.tsx`）**：填空/听写判定条由厚重糖果粉底（`bg-emerald-50`/`bg-amber-50`/`bg-rose-50`）收敛为白底细框 + 2px 语义左竖线；完成页生疏词卡片升级 `font-serif-reading` 词头与克制标签。
+  - **Phase 63（`WhatsNewView.tsx`）**：版本发布日期补齐 `tabular-nums`，摘要补齐 `text-balance` 均衡折行。
+  - **Phase 64（`knowledge-export.ts`）**：将 `detectArticleDomain` + `resolveContextualGloss` 正式接入 Obsidian Markdown 导出与可打印双语讲义 HTML 导出（彻底杜绝导出文件泄漏 `repository → 贮藏所` 等陈旧词典错译），并清理打印样式中重复的 `@page` 声明。
+  - 新增 `tests/phase55-64-editorial-craft-and-gloss.test.ts`（4 个单测）。验收：262 tests（260 pass / 0 fail / 2 skipped）、`tsc --noEmit` 0 错误、`LEXITRACE_STANDALONE=1 npm run build` 通过（`/app` `267 kB / 388 kB`）。
 - **2026-12-28 | `v1.15.4`（Phase 47–54，双站已上线）| Gemini**：统一发布 Phase 47–54（原生磨砂 `.apple-toast`、4 领域 `contextual-gloss.ts` 语境词义消歧、双栏细线热身/页脚词表、讲解流/尾栏/复习页/雷达图单色刊物收官）。
 - **2026-12-28 | Phase 54（并入 v1.15.4）| Gemini**：首页雷达图与单词本残余细节单色收官（2 个核心组件 + 1 个单测文件，0 新增依赖）：① **首页六维能力雷达图去紫蓝渐变（`HomeDashboardView.tsx`）**：彻底移除 `<linearGradient id="lexiRadarFill">` 中的 `#5E5CE6` 紫蓝渐变，收敛为 Apple 刊物风单色石墨填充（`rgba(29,29,31,0.08)`）、`1.75px` 石墨描边（`#1d1d1f`）与静默分数刻度（`#6e6e73`）。② **单词本词组标签与词性对齐（`VocabView.tsx`）**：将列表与详情页 `词组` 标签收敛为中性灰单色胶囊（`bg-black/[0.05] text-[#6e6e73]`），词性（`pos`）升级为与牛津词典一致的 Apple Dictionary 衬线斜体（`font-serif-reading italic`）。③ 新增 `tests/phase53-54-review-home-vocab-craft.test.ts`（2 个单测，覆盖 Phase 53–54）。验收：258 tests（256 pass / 0 fail / 2 skipped）、`tsc --noEmit` 0 错误、`LEXITRACE_STANDALONE=1 npm run build` 通过（`/app` `266 kB / 387 kB`）。
 - **2026-12-28 | Phase 53（本地未提交）| Gemini**：复习页 Apple Dictionary 级排版与四档 SRS 触感精修（`src/components/ReviewView.tsx`，0 新增依赖）：① 将复习卡词性（`currentCard.pos`）由蓝字无衬线升级为衬线斜体（`font-serif-reading italic text-[#6e6e73]`），并将翻面前/后的英文语境原句统一升级为 `font-serif-reading` 衬线阅读体。② 为四档间隔复习评分按钮补齐 `active:scale-[0.985]` 轻按回弹、`focus-visible:ring-2` 键盘焦点环与 `tabular-nums` 等宽间隔数字。

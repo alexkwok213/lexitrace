@@ -433,6 +433,29 @@ button:disabled {
     border-color: rgba(255, 255, 255, 0.14);
     box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
   }
+
+  /* Quiet hairline Apple error alert surface (replaces saturated red-50 banners) */
+  .apple-alert-error {
+    background: #ffffff;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    border-left: 2px solid #ff3b30;
+    border-radius: 12px;
+    padding: 10px 12px;
+    color: #d70015;
+    line-height: 1.5;
+  }
+  [data-dark="true"] .apple-alert-error {
+    background: rgba(255, 69, 58, 0.1);
+    border-color: rgba(255, 255, 255, 0.1);
+    border-left-color: #ff453a;
+    color: #ff6961;
+  }
+  [data-dark="true"] .apple-modal .apple-alert-error {
+    background: #ffffff;
+    border-color: rgba(0, 0, 0, 0.08);
+    border-left-color: #ff3b30;
+    color: #d70015;
+  }
   /* Always keep light-surface .apple-modal insulated when rendered inside [data-dark="true"] */
   [data-dark="true"] .apple-modal .apple-icon-btn {
     color: #5e5e63;

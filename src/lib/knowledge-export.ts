@@ -7,6 +7,7 @@ import type {
   ParagraphGuideAnnotation,
   VocabCard,
 } from "./types";
+import { detectArticleDomain, resolveContextualGloss } from "./contextual-gloss";
 
 function yamlEscape(val: string): string {
   const clean = val.replace(/\r?\n/g, " ").trim();
@@ -68,9 +69,14 @@ export function exportArticleToObsidianMarkdown(opts: {
   if (typeof doc.meta?.wordCount === "number" && doc.meta.wordCount > 0) {
     lines.push(`word_count: ${doc.meta.wordCount}`);
   }
-  if (doc.tags && doc.tags.length > 0) {
+  const docDomain = detectArticleDomain(doc.paragraphs || []);
+  const exportTags = [...(doc.tags || [])];
+  if (docDomain !== "general" && !exportTags.includes(`domain/${docDomain}`)) {
+    exportTags.push(`domain/${docDomain}`);
+  }
+  if (exportTags.length > 0) {
     lines.push("tags:");
-    for (const tag of doc.tags) {
+    for (const tag of exportTags) {
       lines.push(`  - ${yamlEscape(tag)}`);
     }
   }
@@ -113,11 +119,23 @@ export function exportArticleToObsidianMarkdown(opts: {
   }
 
   if (relatedVocab.length > 0) {
+    const wordContextByKey = new Map<string, string>();
+    for (const h of docHighlights) {
+      if (h.type !== "word" || !h.contextSentence) continue;
+      const key = (h.lemma || h.selectedText).toLowerCase();
+      if (!wordContextByKey.has(key)) wordContextByKey.set(key, h.contextSentence);
+    }
     lines.push("## 生词与地道表达", "");
     for (const v of relatedVocab) {
       const phon = v.phonetic ? ` \`/${v.phonetic.replace(/^\/|\/$/g, "")}/\`` : "";
       const pos = v.pos ? ` *${v.pos}*` : "";
-      const meaning = v.meaning.replace(/\r?\n+/g, "；").trim();
+      const ctx =
+        wordContextByKey.get((v.lemma || v.word).toLowerCase()) ||
+        wordContextByKey.get(v.word.toLowerCase());
+      const rawMeaning = v.meaning.replace(/\r?\n+/g, "；").trim();
+      const meaning = rawMeaning
+        ? resolveContextualGloss(v.lemma || v.word, rawMeaning, docDomain, ctx) || rawMeaning
+        : "";
       const note = v.personalNote?.trim() ? ` —— 备注：${v.personalNote.trim()}` : "";
       lines.push(`- [[${v.word}]]${phon}${pos}：${meaning}${note}`);
     }
@@ -149,6 +167,7 @@ export function exportArticleToObsidianMarkdown(opts: {
   }
 
   if (guideAnnotations && Object.keys(guideAnnotations).length > 0) {
+    const articleDomain = detectArticleDomain(doc.paragraphs || []);
     const orderedKeys = Object.keys(guideAnnotations).sort((a, b) => Number(a) - Number(b));
     const guideLines: string[] = [];
     for (const key of orderedKeys) {
@@ -162,12 +181,14 @@ export function exportArticleToObsidianMarkdown(opts: {
         Boolean(ann.subtext);
       if (!hasAny) continue;
       const pNum = Number.isFinite(Number(key)) ? Number(key) + 1 : key;
+      const paraCtx = Number.isFinite(Number(key)) ? doc.paragraphs?.[Number(key)] : undefined;
       guideLines.push(`### 第 ${pNum} 段${ann.discourseRole ? ` · ${ann.discourseRole}` : ""}`, "");
       if (ann.phrases && ann.phrases.length > 0) {
         guideLines.push("**词组与固定搭配：**");
         for (const p of ann.phrases) {
           const srcTag = p.source === "oxford" ? "牛津" : p.source === "ai" ? "AI" : "核心";
-          guideLines.push(`- **[[${p.text}]]**（${srcTag}）：${p.meaning || "—"}`);
+          const resolved = resolveContextualGloss(p.lemma || p.text, p.meaning || "", articleDomain, paraCtx);
+          guideLines.push(`- **[[${p.text}]]**（${srcTag}）：${resolved || "—"}`);
         }
         guideLines.push("");
       }
@@ -237,6 +258,10 @@ export function exportVocabToAnkiTsv(
   for (const card of vocabCards) {
     const key = (card.lemma || card.word).toLowerCase();
     const sentence = sentenceByLemma.get(key) || "";
+    const cardDomain = sentence ? detectArticleDomain([sentence]) : "general";
+    const cleanedMeaning = card.meaning
+      ? resolveContextualGloss(card.lemma || card.word, card.meaning, cardDomain, sentence)
+      : "";
     const tags = [
       "lexitrace",
       card.word.includes(" ") || (card.lemma && card.lemma.includes(" ")) ? "phrase" : "word",
@@ -247,7 +272,7 @@ export function exportVocabToAnkiTsv(
         escapeTsvField(card.word),
         escapeTsvField(card.phonetic ? `/${card.phonetic.replace(/^\/|\/$/g, "")}/` : ""),
         escapeTsvField(card.pos),
-        escapeTsvField(card.meaning),
+        escapeTsvField(cleanedMeaning || card.meaning),
         escapeTsvField(card.personalNote),
         escapeTsvField(sentence),
         escapeTsvField(tags),
@@ -619,6 +644,102 @@ export function exportSingleSentenceCardMarkdown(
   }
   if (sentence.userNote?.trim()) {
     lines.push("", "### 我的批注", sentence.userNote.trim());
+  }
+  return lines.join("\n").trimEnd() + "\n";
+}
+
+/**
+ * Exports a single vocabulary card as a standalone Obsidian Markdown card
+ * with YAML frontmatter, contextual gloss, personal note, and source sentences.
+ */
+export function exportSingleVocabCardMarkdown(
+  card: VocabCard,
+  highlights: HighlightItem[],
+  documents: DocumentItem[],
+  exportedAt = new Date().toISOString().slice(0, 10)
+): string {
+  const lemmaKey = (card.lemma || card.word).trim().toLowerCase();
+  const wordKey = card.word.trim().toLowerCase();
+  const docMap = new Map<string, DocumentItem>(documents.map((d) => [d.id, d]));
+  const occs = highlights
+    .filter(
+      (h) =>
+        h.type === "word" &&
+        ((h.lemma && h.lemma.trim().toLowerCase() === lemmaKey) ||
+          h.selectedText.trim().toLowerCase() === wordKey)
+    )
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  const primaryOcc = occs[0];
+  const primaryDoc = primaryOcc ? docMap.get(primaryOcc.documentId) : undefined;
+  const domain = primaryDoc?.paragraphs?.length
+    ? detectArticleDomain(primaryDoc.paragraphs)
+    : primaryOcc?.contextSentence
+    ? detectArticleDomain([primaryOcc.contextSentence])
+    : "general";
+
+  const rawMeaning = (card.meaning || "").replace(/\r?\n+/g, "；").trim();
+  const meaning = rawMeaning
+    ? resolveContextualGloss(card.lemma || card.word, rawMeaning, domain, primaryOcc?.contextSentence) || rawMeaning
+    : "";
+  const isPhrase = card.word.includes(" ") || Boolean(card.lemma && card.lemma.includes(" "));
+  const tags = ["lexitrace", isPhrase ? "词组卡片" : "生词卡片"];
+  if (domain !== "general") tags.push(`domain/${domain}`);
+
+  const lines: string[] = [
+    "---",
+    "type: vocab-card",
+    `word: ${yamlEscape(card.word)}`,
+  ];
+  if (card.lemma && card.lemma.toLowerCase() !== card.word.toLowerCase()) {
+    lines.push(`lemma: ${yamlEscape(card.lemma)}`);
+  }
+  if (card.phonetic?.trim()) {
+    lines.push(`phonetic: ${yamlEscape(`/${card.phonetic.replace(/^\/|\/$/g, "")}/`)}`);
+  }
+  if (card.pos?.trim()) {
+    lines.push(`pos: ${yamlEscape(card.pos.trim())}`);
+  }
+  lines.push(
+    `status: ${card.status}`,
+    `created_at: ${(card.createdAt || exportedAt).slice(0, 10)}`,
+    `exported_at: ${exportedAt}`,
+    "tags:",
+    ...tags.map((t) => `  - ${yamlEscape(t)}`),
+    "---",
+    "",
+    `# ${card.word}`
+  );
+  const metaBits = [
+    card.phonetic?.trim() ? `\`/${card.phonetic.replace(/^\/|\/$/g, "")}/\`` : "",
+    card.pos?.trim() ? `*${card.pos.trim()}*` : "",
+  ].filter(Boolean);
+  if (metaBits.length > 0) {
+    lines.push("", metaBits.join(" · "));
+  }
+  if (meaning) {
+    lines.push("", `- **核心释义**：${meaning}`);
+  }
+  if (card.personalNote?.trim()) {
+    lines.push(`- **记忆备注**：${card.personalNote.trim()}`);
+  }
+  if (card.collocations && card.collocations.length > 0) {
+    lines.push(`- **常见搭配**：${card.collocations.join(" · ")}`);
+  }
+  if (occs.length > 0) {
+    lines.push("", "## 原文语境", "");
+    for (const occ of occs.slice(0, 5)) {
+      const doc = docMap.get(occ.documentId);
+      const safeTitle = (doc?.title || "未知文章").replace(/[[\]]/g, "");
+      if (occ.contextSentence?.trim()) {
+        lines.push(`> ${occ.contextSentence.trim()}`);
+      }
+      lines.push(`- 出处：[[${safeTitle}]]（第 ${occ.paragraphIndex + 1} 段）`);
+      if (occ.translation?.trim()) {
+        lines.push(`- 译文：${occ.translation.trim()}`);
+      }
+      lines.push("");
+    }
   }
   return lines.join("\n").trimEnd() + "\n";
 }
@@ -1076,6 +1197,14 @@ export function exportArticleToPrintableHtml(opts: {
     })
     .join("\n");
 
+  const docDomain = detectArticleDomain(doc.paragraphs || []);
+  const vocabCtxByKey = new Map<string, string>();
+  for (const h of docHighlights) {
+    if (h.type !== "word" || !h.contextSentence) continue;
+    const key = (h.lemma || h.selectedText).trim().toLowerCase();
+    if (key && !vocabCtxByKey.has(key)) vocabCtxByKey.set(key, h.contextSentence);
+  }
+
   const vocabHtml =
     docVocab.length > 0
       ? `<section class="section">
@@ -1084,21 +1213,27 @@ export function exportArticleToPrintableHtml(opts: {
             <thead><tr><th>词条</th><th>音标 / 词性</th><th>释义与备注</th></tr></thead>
             <tbody>
               ${docVocab
-                .map(
-                  (v) => `<tr>
+                .map((v) => {
+                  const ctx =
+                    vocabCtxByKey.get((v.lemma || v.word).trim().toLowerCase()) ||
+                    vocabCtxByKey.get(v.word.trim().toLowerCase());
+                  const resolvedMeaning = v.meaning
+                    ? resolveContextualGloss(v.lemma || v.word, v.meaning, docDomain, ctx) || v.meaning
+                    : "";
+                  return `<tr>
                     <td class="word-cell">${escapeHtml(v.word)}</td>
                     <td class="meta-cell">${escapeHtml(
                       [v.phonetic ? `/${v.phonetic.replace(/^\/|\/$/g, "")}/` : "", v.pos || ""]
                         .filter(Boolean)
                         .join(" ")
                     )}</td>
-                    <td>${escapeHtml(v.meaning)}${
+                    <td>${escapeHtml(resolvedMeaning)}${
                       v.personalNote
                         ? `<div class="note-sub">备注：${escapeHtml(v.personalNote)}</div>`
                         : ""
                     }</td>
-                  </tr>`
-                )
+                  </tr>`;
+                })
                 .join("\n")}
             </tbody>
           </table>
@@ -1172,7 +1307,7 @@ export function exportArticleToPrintableHtml(opts: {
   <meta charset="utf-8" />
   <title>${escapeHtml(doc.title)} — LexiTrace 精读讲义</title>
   <style>
-    @page { margin: 16mm; size: A4; }
+    @page { size: A4; margin: 18mm 16mm; }
     * { box-sizing: border-box; }
     body {
       margin: 0;
@@ -1187,7 +1322,6 @@ export function exportArticleToPrintableHtml(opts: {
       -webkit-font-smoothing: antialiased;
       text-rendering: optimizeLegibility;
     }
-    @page { size: A4; margin: 18mm 16mm; }
     .print-bar {
       display: flex;
       justify-content: space-between;
@@ -1231,7 +1365,7 @@ export function exportArticleToPrintableHtml(opts: {
       text-wrap: balance;
       margin: 0 0 10px;
     }
-    .meta { font-size: 12px; color: #6e6e73; word-break: break-all; font-variant-numeric: tabular-nums; }
+    .meta { font-size: 12px; color: #6e6e73; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
     .summary { margin-top: 14px; padding: 10px 14px; background: #f8f8fa; border-left: 2px solid #1d1d1f; font-size: 13.5px; color: #3a3a3e; }
     h2 { font-size: 16.5px; letter-spacing: -0.01em; margin: 30px 0 12px; padding-bottom: 6px; border-bottom: 1px solid rgba(0, 0, 0, 0.08); break-after: avoid; }
     .para-row { margin-bottom: 15px; break-inside: avoid; orphans: 3; widows: 3; }
@@ -1257,7 +1391,7 @@ export function exportArticleToPrintableHtml(opts: {
     .section { margin-top: 28px; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     thead { display: table-header-group; }
-    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid rgba(0, 0, 0, 0.07); vertical-align: top; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid rgba(0, 0, 0, 0.07); vertical-align: top; overflow-wrap: anywhere; }
     th { background: #f5f5f7; font-weight: 600; color: #3a3a3e; font-size: 12px; }
     .word-cell { font-family: "New York", "Iowan Old Style", Palatino, Georgia, serif; font-weight: 600; white-space: nowrap; }
     .meta-cell { color: #6e6e73; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -1292,6 +1426,7 @@ export function exportArticleToPrintableHtml(opts: {
   ${conceptsHtml}
   ${(() => {
     if (!guideAnnotations || Object.keys(guideAnnotations).length === 0) return "";
+    const articleDomain = detectArticleDomain(doc.paragraphs || []);
     const orderedKeys = Object.keys(guideAnnotations).sort((a, b) => Number(a) - Number(b));
     const blocks = orderedKeys
       .map((key) => {
@@ -1303,10 +1438,14 @@ export function exportArticleToPrintableHtml(opts: {
           (ann.nuancedWords?.length ?? 0) > 0;
         if (!hasAny) return "";
         const pNum = Number.isFinite(Number(key)) ? Number(key) + 1 : key;
+        const paraCtx = Number.isFinite(Number(key)) ? doc.paragraphs?.[Number(key)] : undefined;
         const phrasesPart =
           ann.phrases && ann.phrases.length > 0
             ? `<p class="quote-meta"><strong>词组：</strong>${ann.phrases
-                .map((p) => `<span><strong>${escapeHtml(p.text)}</strong>${p.meaning ? `（${escapeHtml(p.meaning)}）` : ""}</span>`)
+                .map((p) => {
+                  const resolved = resolveContextualGloss(p.lemma || p.text, p.meaning || "", articleDomain, paraCtx);
+                  return `<span><strong>${escapeHtml(p.text)}</strong>${resolved ? `（${escapeHtml(resolved)}）` : ""}</span>`;
+                })
                 .join(" · ")}</p>`
             : "";
         const nuancedPart =

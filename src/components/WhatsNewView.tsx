@@ -107,9 +107,9 @@ export function WhatsNewView() {
                   <h1 className="text-[32px] font-semibold tracking-[-0.03em] tabular-nums">
                     v{activeRelease.version}
                   </h1>
-                  <span className="text-[13px] text-[#86868b]">{activeRelease.dateLabel}</span>
+                  <span className="text-[13px] text-[#86868b] tabular-nums">{activeRelease.dateLabel}</span>
                 </div>
-                <p className="text-[15px] text-[#3a3a3e] leading-relaxed mt-3 max-w-2xl">
+                <p className="text-[15px] text-[#3a3a3e] text-balance leading-relaxed mt-3 max-w-2xl">
                   {activeRelease.summary}
                 </p>
               </div>
@@ -133,7 +133,7 @@ export function WhatsNewView() {
             <div className="mt-8 space-y-9">
               {activeRelease.sections.map((section) => (
                 <section key={section.category} className="space-y-4">
-                  <h2 className="text-[17px] font-semibold tracking-[-0.015em]">
+                  <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-balance">
                     {section.category}
                   </h2>
                   <ul className="space-y-4">

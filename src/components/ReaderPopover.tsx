@@ -589,6 +589,8 @@ export function ReaderPopover({
               width: `min(${POPOVER_MAX_WIDTH}px, calc(100vw - 24px))`,
             }
       }
+      role={variant === "docked" ? "region" : "dialog"}
+      aria-label="查词与释义"
       onClick={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
       className={
@@ -839,7 +841,7 @@ export function ReaderPopover({
                 }}
                 title="删除此标注"
                 aria-label="删除此标注"
-                className="w-6 h-6 ml-0.5 rounded-md flex items-center justify-center text-red-500/80 hover:text-red-500 hover:bg-red-500/10 transition-colors"
+                className={`w-6 h-6 ml-0.5 rounded-md flex items-center justify-center transition-all active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${isDark ? "text-[#FF453A]/85 hover:text-[#FF453A] hover:bg-[#FF453A]/14" : "text-[#D70015]/85 hover:text-[#D70015] hover:bg-[#FF3B30]/10"}`}
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -892,7 +894,7 @@ export function ReaderPopover({
                     setNoteDirty(false);
                     onSaveNote("");
                   }}
-                  className="text-[11.5px] text-red-500 hover:underline px-1.5 py-0.5"
+                  className={`text-[11.5px] hover:underline px-1.5 py-0.5 ${isDark ? "text-[#FF453A]" : "text-[#D70015]"}`}
                 >
                   清空
                 </button>
@@ -975,23 +977,35 @@ export function ReaderPopover({
               !isPhraseTarget &&
               (displayBrPhonetic || displayAmPhonetic || popup.result?.phonetic) && (
                 <div
-                  className={`flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-0.5 text-[12px] select-text ${ts.muted}`}
+                  className={`flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-0.5 text-[12px] tracking-[0.01em] select-text ${ts.muted}`}
                 >
-                  {displayBrPhonetic && <span>英 {displayBrPhonetic}</span>}
-                  {displayAmPhonetic && <span>美 {displayAmPhonetic}</span>}
+                  {displayBrPhonetic && (
+                    <span>
+                      <span className="opacity-60 mr-0.5">英</span>
+                      {displayBrPhonetic}
+                    </span>
+                  )}
+                  {displayAmPhonetic && (
+                    <span>
+                      <span className="opacity-60 mr-0.5">美</span>
+                      {displayAmPhonetic}
+                    </span>
+                  )}
                   {!displayBrPhonetic && !displayAmPhonetic && popup.result?.phonetic && (
                     <span>{popup.result.phonetic}</span>
                   )}
                 </div>
               )
             ) : (
-              <div className={`text-[11.5px] ${ts.muted} mt-0.5`}>
+              <div className={`text-[11.5px] tabular-nums ${ts.muted} mt-0.5`}>
                 第 {popup.paragraphIndex + 1} 段
                 {hasNote && !showNoteEditor && (
                   <button
                     type="button"
                     onClick={() => setShowNoteEditor(true)}
-                    className="ml-2 text-[#0071E3] hover:underline"
+                    className={`ml-2 hover:underline ${
+                      isDark ? "text-[#64D2FF]" : "text-[#0071E3]"
+                    }`}
                   >
                     查看批注
                   </button>
@@ -1016,7 +1030,7 @@ export function ReaderPopover({
                     aria-label={label}
                     title={label}
                     aria-pressed={active}
-                    className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11.5px] font-medium transition-colors ${
+                    className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11.5px] font-medium transition-all active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/30 ${
                       active
                         ? "bg-[#0071E3] text-white"
                         : isDark
@@ -1066,7 +1080,7 @@ export function ReaderPopover({
         </div>
 
         {audioError && (
-          <p role="alert" className="text-[11.5px] text-red-500">
+          <p role="alert" className={`text-[11.5px] ${isDark ? "text-[#FF453A]" : "text-[#D70015]"}`}>
             {audioError}
           </p>
         )}

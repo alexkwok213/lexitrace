@@ -274,7 +274,7 @@ export function Sidebar({
                   onOpenGlobalSearch();
                   onCloseMobile?.();
                 }}
-                className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-[9px] bg-black/[0.035] hover:bg-black/[0.06] text-[13px] text-[#6e6e73] transition-colors"
+                className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-[9px] bg-black/[0.035] hover:bg-black/[0.06] active:scale-[0.985] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 text-[13px] text-[#6e6e73] transition-all"
                 title="搜索全库 (⌘K)"
               >
                 <span className="flex items-center gap-2 min-w-0">
@@ -295,7 +295,7 @@ export function Sidebar({
               <button
               key={item.id}
               onClick={() => handleNav(item.id)}
-              className={`w-full flex items-center justify-between px-3 py-2 rounded-[9px] text-[14.5px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${
+              className={`w-full flex items-center justify-between px-3 py-2 rounded-[9px] text-[14.5px] active:scale-[0.985] transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${
                 active
                   ? "bg-black/[0.06] text-[#1d1d1f] font-medium"
                   : "text-[#3a3a3e] hover:bg-black/[0.035]"
@@ -392,7 +392,7 @@ export function Sidebar({
           <Link
             href="/whats-new"
             onClick={onMarkChangelogRead}
-            className="inline-flex items-center gap-1.5 hover:text-[#0071E3] transition-colors"
+            className="inline-flex items-center gap-1.5 tabular-nums hover:text-[#0071E3] transition-colors"
           >
             <span>版本 {APP_VERSION}</span>
             {hasUnreadChangelog && (

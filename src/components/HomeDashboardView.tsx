@@ -67,53 +67,12 @@ let cachedVocabProfileEntry: {
   data: VocabProfileResponse;
 } | null = null;
 
-const BAND_COLORS: Record<
-  string,
-  { bar: string; learning: string; badgeBg: string; badgeText: string }
-> = {
-  oxford3000: {
-    bar: "#0071E3",
-    learning: "rgba(0, 113, 227, 0.24)",
-    badgeBg: "rgba(0, 113, 227, 0.1)",
-    badgeText: "#0071E3",
-  },
-  cet4: {
-    bar: "#34C759",
-    learning: "rgba(52, 199, 89, 0.25)",
-    badgeBg: "rgba(52, 199, 89, 0.12)",
-    badgeText: "#1f8e3d",
-  },
-  cet6: {
-    bar: "#0EA5E9",
-    learning: "rgba(14, 165, 233, 0.25)",
-    badgeBg: "rgba(14, 165, 233, 0.12)",
-    badgeText: "#0369a1",
-  },
-  ky: {
-    bar: "#6366F1",
-    learning: "rgba(99, 102, 241, 0.25)",
-    badgeBg: "rgba(99, 102, 241, 0.12)",
-    badgeText: "#4f46e5",
-  },
-  ielts: {
-    bar: "#8B5CF6",
-    learning: "rgba(139, 92, 246, 0.25)",
-    badgeBg: "rgba(139, 92, 246, 0.12)",
-    badgeText: "#7c3aed",
-  },
-  toefl: {
-    bar: "#F59E0B",
-    learning: "rgba(245, 158, 11, 0.26)",
-    badgeBg: "rgba(245, 158, 11, 0.14)",
-    badgeText: "#b45309",
-  },
-  gre: {
-    bar: "#EC4899",
-    learning: "rgba(236, 72, 153, 0.24)",
-    badgeBg: "rgba(236, 72, 153, 0.12)",
-    badgeText: "#be185d",
-  },
-};
+const EDITORIAL_BAND_STYLE = {
+  bar: "#1d1d1f",
+  learning: "rgba(29, 29, 31, 0.18)",
+  badgeBg: "rgba(0, 0, 0, 0.05)",
+  badgeText: "#3a3a3e",
+} as const;
 
 function RadarChart({ attributes }: { attributes: RadarAttribute[] }) {
   const size = 236;
@@ -483,7 +442,7 @@ export function HomeDashboardView({
               <div className="flex items-center justify-between gap-2 mb-3">
                 <div>
                   <h2 className="text-[15.5px] font-semibold text-[#1d1d1f] tracking-[-0.01em] flex items-center gap-1.5">
-                    <Compass className="w-4 h-4 text-[#0071E3]" />
+                    <Compass className="w-4 h-4 text-[#6e6e73]" />
                     精读六维属性
                   </h2>
                   <p className="text-[12px] text-[#86868b] mt-0.5">
@@ -569,7 +528,7 @@ export function HomeDashboardView({
               <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-black/[0.06]">
                 <div>
                   <h2 className="text-[15.5px] font-semibold text-[#1d1d1f] tracking-[-0.01em] flex items-center gap-1.5">
-                    <Award className="w-4 h-4 text-[#0071E3]" />
+                    <Award className="w-4 h-4 text-[#6e6e73]" />
                     词汇量评估与考试词表攻略
                   </h2>
                   <p className="text-[12px] text-[#86868b] mt-0.5">
@@ -619,7 +578,7 @@ export function HomeDashboardView({
               {/* Exam Band Progress Bars */}
               <div className="mt-4 space-y-3">
                 {(vocabProfile?.bands || []).map((band) => {
-                  const style = BAND_COLORS[band.id] || BAND_COLORS.oxford3000;
+                  const style = EDITORIAL_BAND_STYLE;
                   return (
                     <button
                       key={band.id}
@@ -703,11 +662,11 @@ export function HomeDashboardView({
             <div className="pt-3 border-t border-black/[0.06] flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[#86868b]">
               <div className="flex items-center gap-4">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#0071E3]" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#1d1d1f]" />
                   已掌握 / 精读无障碍识别
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#0071E3]/25" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-black/20" />
                   生词本攻克中
                 </span>
               </div>
@@ -758,13 +717,13 @@ export function HomeDashboardView({
                   }}
                   className={`w-full text-left p-3.5 rounded-2xl border transition-all flex items-start gap-3 ${
                     q.done
-                      ? "bg-[#34C759]/[0.06] border-[#34C759]/20"
+                      ? "bg-[#F5F5F7]/75 border-black/[0.06]"
                       : "bg-[#F9F9FB] border-black/[0.05] hover:border-[#0071E3]/35 hover:bg-white"
                   }`}
                 >
                   <span className="mt-0.5 shrink-0">
                     {q.done ? (
-                      <CheckCircle2 className="w-4 h-4 text-[#34C759]" />
+                      <CheckCircle2 className="w-4 h-4 text-[#1d1d1f]" />
                     ) : (
                       <Circle className="w-4 h-4 text-[#c7c7cc]" />
                     )}
@@ -773,12 +732,12 @@ export function HomeDashboardView({
                     <div className="flex items-center justify-between gap-2">
                       <span
                         className={`text-[13px] font-medium leading-snug ${
-                          q.done ? "text-[#3a3a3e] line-through opacity-75" : "text-[#1d1d1f]"
+                          q.done ? "text-[#6e6e73] line-through" : "text-[#1d1d1f]"
                         }`}
                       >
                         {q.title}
                       </span>
-                      <span className="text-[10.5px] font-semibold text-[#0071E3] bg-[#0071E3]/10 px-1.5 py-0.5 rounded-md shrink-0 tabular-nums">
+                      <span className="text-[10.5px] font-semibold text-[#6e6e73] bg-black/[0.05] px-1.5 py-0.5 rounded-md shrink-0 tabular-nums">
                         +{q.xpReward} XP
                       </span>
                     </div>
@@ -786,7 +745,7 @@ export function HomeDashboardView({
                       {q.subtitle}
                     </p>
                     <div className="mt-2 flex items-center justify-between text-[11px]">
-                      <span className={q.done ? "text-[#1f8e3d] font-medium" : "text-[#6e6e73]"}>
+                      <span className={q.done ? "text-[#1d1d1f] font-medium" : "text-[#6e6e73]"}>
                         {q.progressText}
                       </span>
                       {!q.done && (
@@ -807,7 +766,7 @@ export function HomeDashboardView({
             <div className="flex items-center justify-between gap-2 mb-4">
               <div>
                 <h2 className="text-[15.5px] font-semibold text-[#1d1d1f] tracking-[-0.01em] flex items-center gap-1.5">
-                  <BookOpen className="w-4 h-4 text-[#0071E3]" />
+                  <BookOpen className="w-4 h-4 text-[#6e6e73]" />
                   最近在读
                 </h2>
                 <p className="text-[12px] text-[#86868b] mt-0.5">
@@ -829,8 +788,16 @@ export function HomeDashboardView({
                 {stats.recentDocs.map((item) => (
                   <article
                     key={item.doc.id}
+                    role="button"
+                    tabIndex={0}
                     onClick={() => onOpenDoc(item.doc.id)}
-                    className="group rounded-2xl bg-[#F9F9FB] hover:bg-white border border-black/[0.06] hover:border-[#0071E3]/35 hover:shadow-[0_6px_22px_rgba(0,0,0,0.05)] p-4 flex flex-col justify-between gap-3 cursor-pointer transition-all"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onOpenDoc(item.doc.id);
+                      }
+                    }}
+                    className="group rounded-2xl bg-[#F9F9FB] hover:bg-white border border-black/[0.06] hover:border-[#0071E3]/35 hover:shadow-[0_6px_22px_rgba(0,0,0,0.05)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 p-4 flex flex-col justify-between gap-3 cursor-pointer transition-all"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-1.5 text-[11px] text-[#86868b] mb-2">
@@ -866,7 +833,7 @@ export function HomeDashboardView({
                       <div className="h-1.5 rounded-full bg-black/[0.06] overflow-hidden">
                         <div
                           className={`h-full rounded-full transition-all ${
-                            item.progressPercent >= 98 ? "bg-[#34C759]" : "bg-[#0071E3]"
+                            item.progressPercent >= 98 ? "bg-[#1d1d1f]" : "bg-[#1d1d1f]/70"
                           }`}
                           style={{ width: `${Math.max(4, item.progressPercent)}%` }}
                         />
@@ -903,7 +870,7 @@ export function HomeDashboardView({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-[15.5px] font-semibold text-[#1d1d1f] tracking-[-0.01em] flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-[#0071E3]" />
+                  <Sparkles className="w-4 h-4 text-[#6e6e73]" />
                   温故知新 · 今日知识回响
                 </h2>
                 <p className="text-[12px] text-[#86868b] mt-0.5">
@@ -1101,7 +1068,7 @@ export function HomeDashboardView({
                           <span className="font-medium text-[#1d1d1f] truncate group-hover:text-[#0071E3] transition-colors">
                             {d.category}
                           </span>
-                          <span className="px-1.5 py-0.5 rounded bg-[#F5F5F7] text-[10.5px] font-semibold text-[#0071E3] tabular-nums">
+                          <span className="px-1.5 py-0.5 rounded bg-[#F5F5F7] text-[10.5px] font-semibold text-[#6e6e73] tabular-nums">
                             Lv.{d.skillLevel}
                           </span>
                         </div>
@@ -1111,7 +1078,7 @@ export function HomeDashboardView({
                       </div>
                       <div className="h-1.5 rounded-full bg-black/[0.055] overflow-hidden">
                         <div
-                          className="h-full rounded-full bg-[#0071E3]"
+                          className="h-full rounded-full bg-[#1d1d1f]"
                           style={{ width: `${Math.max(6, d.sharePercent)}%` }}
                         />
                       </div>

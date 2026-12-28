@@ -316,9 +316,9 @@ export function GuideAnnotationBlock({
                   type="button"
                   disabled={quizPicked}
                   onClick={() => handleSelectQuiz(oIdx)}
-                  className={`text-left px-2.5 py-1.5 rounded-lg border text-[12px] leading-snug transition-colors ${btnStyle}`}
+                  className={`text-left px-2.5 py-1.5 rounded-lg border text-[12px] leading-snug transition-all active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/35 ${btnStyle}`}
                 >
-                  <span className="font-medium mr-1.5">
+                  <span className="font-medium mr-1.5 tabular-nums">
                     {String.fromCharCode(65 + oIdx)}.
                   </span>
                   {opt}
@@ -328,7 +328,11 @@ export function GuideAnnotationBlock({
           </div>
           {quizPicked && (
             <div className="flex items-start gap-1.5 pt-1 text-[12px] text-[var(--text-secondary)]">
-              <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[#34c759]" />
+              <CheckCircle2
+                className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${
+                  isDarkSurface ? "text-[#30d158]" : "text-[#34c759]"
+                }`}
+              />
               <span>{quiz.explanation}</span>
             </div>
           )}

@@ -154,8 +154,18 @@ export function ConceptsView({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="搜索概念…"
-                className="apple-input !pl-9 !py-1.5 !rounded-full !bg-white"
+                className="apple-input !pl-9 !pr-8 !py-1.5 !rounded-full !bg-white"
               />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  aria-label="清空搜索"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full flex items-center justify-center text-[#86868b] hover:text-[#1d1d1f] hover:bg-black/[0.06] transition-colors"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
             </div>
             {filtered.length > 0 && (
               <button
@@ -293,7 +303,7 @@ export function ConceptsView({
                           });
                           if (ok) onDeleteConcept(c.id);
                         }}
-                        className="apple-icon-btn !w-7 !h-7 opacity-0 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100 focus:opacity-100 hover:!text-red-500 shrink-0"
+                        className="apple-icon-btn !w-7 !h-7 opacity-0 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100 focus:opacity-100 hover:!text-[#D70015] active:scale-[0.95] shrink-0"
                         title="删除概念"
                         aria-label="删除概念"
                       >
@@ -798,7 +808,7 @@ export function CornellNotesView({
                             updatedAt: new Date().toISOString(),
                           });
                         }}
-                        className="apple-icon-btn !w-6 !h-6 opacity-0 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100 focus:opacity-100 hover:!text-red-500 shrink-0"
+                        className="apple-icon-btn !w-6 !h-6 opacity-0 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100 focus:opacity-100 hover:!text-[#D70015] active:scale-[0.95] shrink-0"
                         title="删除线索"
                         aria-label="删除线索"
                       >

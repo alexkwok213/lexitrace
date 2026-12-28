@@ -562,7 +562,7 @@ export function SettingsModal({
           if (e.target === e.currentTarget) onClose();
         }}
       >
-        <div className="apple-modal w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+        <div role="dialog" aria-modal="true" aria-label="设置" className="apple-modal w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
           <div className="px-6 pt-5 pb-4 flex items-center justify-between shrink-0">
             <h2 className="text-[17px] font-semibold text-[#1d1d1f]">设置</h2>
             <button onClick={onClose} className="apple-icon-btn" aria-label="关闭设置">
@@ -654,7 +654,7 @@ export function SettingsModal({
                               <button
                                 type="button"
                                 onClick={() => handleDeleteProfile(p)}
-                                className="apple-icon-btn !w-7 !h-7 text-[#86868b] hover:text-red-500"
+                                className="apple-icon-btn !w-7 !h-7 text-[#86868b] hover:!text-[#D70015] active:scale-[0.95]"
                                 aria-label={`删除接口 ${p.name}`}
                                 title="删除此接口"
                               >
@@ -817,8 +817,9 @@ export function SettingsModal({
                     </button>
                     {apiTestResult && (
                       <span
+                        role={apiTestResult.ok ? "status" : "alert"}
                         className={`text-[12px] ${
-                          apiTestResult.ok ? "text-[#0071E3]" : "text-red-500"
+                          apiTestResult.ok ? "text-[#0071E3]" : "text-[#D70015]"
                         }`}
                       >
                         {apiTestResult.text}
@@ -1016,7 +1017,8 @@ export function SettingsModal({
                       </button>
                       {testResult && (
                         <span
-                          className={`text-[12px] ${testResult.ok ? "text-[#0071E3]" : "text-red-500"}`}
+                          role={testResult.ok ? "status" : "alert"}
+                          className={`text-[12px] ${testResult.ok ? "text-[#0071E3]" : "text-[#D70015]"}`}
                         >
                           {testResult.text}
                         </span>
@@ -1078,11 +1080,10 @@ export function SettingsModal({
                 </div>
                 {importFeedback && (
                   <div
-                    className={`rounded-xl px-3.5 py-2.5 text-[12px] ${
-                      importFeedback.ok
-                        ? "bg-[#0071E3]/[0.06] text-[#0071E3]"
-                        : "bg-red-50 text-red-600"
-                    }`}
+                    role={importFeedback.ok ? "status" : "alert"}
+                    className={importFeedback.ok
+                      ? "rounded-xl px-3.5 py-2.5 text-[12px] bg-[#0071E3]/[0.06] text-[#0071E3]"
+                      : "apple-alert-error text-[12px]"}
                   >
                     {importFeedback.text}
                   </div>

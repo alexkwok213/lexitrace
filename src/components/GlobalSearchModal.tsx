@@ -333,7 +333,7 @@ export function GlobalSearchModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 -mx-1 transition-all focus-within:bg-black/[0.025] focus-within:ring-2 focus-within:ring-[#0071E3]/20">
             {mode === "search" ? (
               <Search className="w-4.5 h-4.5 text-[#86868b] shrink-0" />
             ) : (
@@ -423,6 +423,8 @@ export function GlobalSearchModal({
                     <button
                       key={item.id}
                       type="button"
+                      role="option"
+                      aria-selected={active}
                       onMouseEnter={() => setActiveIndex(idx)}
                       onClick={() => {
                         onSelectResult(item);
@@ -512,9 +514,9 @@ export function GlobalSearchModal({
                           {turn.question}
                         </div>
                       </div>
-                      <div className="rounded-2xl bg-[#F5F5F7] border border-black/[0.05] p-3.5 space-y-3">
+                      <div className="rounded-2xl bg-[#F5F5F7] border border-black/[0.05] p-3.5 space-y-3" role="status" aria-live="polite">
                         {turn.error ? (
-                          <div className="text-[12.5px] text-rose-600 flex items-center justify-between gap-3">
+                          <div role="alert" className="apple-alert-error text-[12.5px] flex items-center justify-between gap-3">
                             <span>{turn.error}</span>
                             {turn.needsConfig && onOpenSettings && (
                               <button
@@ -535,7 +537,7 @@ export function GlobalSearchModal({
                               </ReactMarkdown>
                             </div>
                             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-black/[0.06]">
-                              <span className="text-[11px] text-[#86868b]">
+                              <span className="text-[11px] text-[#86868b] tabular-nums">
                                 引用 {turn.citations.length} 条知识库素材
                                 {turn.matchedByQuery > 0 ? `（直接命中 ${turn.matchedByQuery} 条）` : "（按最近阅读综合）"}
                               </span>

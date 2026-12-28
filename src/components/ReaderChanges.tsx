@@ -71,13 +71,13 @@ export function ReaderChanges({
             {history.map((entry, index) => (
               <div className="py-4 border-b border-current/10 last:border-0" key={entry.at}>
                 <div className="flex justify-between gap-2 items-center text-xs mb-2">
-                  <span className="opacity-70">
+                  <span className="opacity-70 tabular-nums">
                     {new Date(entry.at).toLocaleString("zh-CN")} ·{" "}
                     {entry.restored ? "恢复" : "编辑"}
                   </span>
                   <button
                     type="button"
-                    className="text-[#0071E3]"
+                    className={dark ? "text-[#64D2FF]" : "text-[#0071E3]"}
                     onClick={() => {
                       setTarget(target === index ? null : index);
                       setError("");
@@ -88,15 +88,15 @@ export function ReaderChanges({
                 </div>
                 {entry.changes.map((c, i) => (
                   <div key={i} className="mb-1 break-words leading-relaxed">
-                    <span className="text-xs opacity-60 mr-2">第 {c.index + 1} 段</span>
-                    <del className="decoration-red-400 opacity-70">{c.before}</del>
+                    <span className="text-xs opacity-60 mr-2 tabular-nums">第 {c.index + 1} 段</span>
+                    <del className="decoration-[#FF3B30]/70 opacity-70">{c.before}</del>
                     <ArrowRight size={14} className="inline mx-2 opacity-50" />
                     <span className="bg-[#0071E3]/12 rounded px-1 font-medium">{c.after}</span>
                   </div>
                 ))}
                 {target === index && (
                   <div className="mt-3 rounded-xl p-3 bg-current/[0.05] border border-current/10 text-xs">
-                    撤回本次及之后共 {index + 1} 次正文修改。恢复会生成一条新记录。
+                    撤回本次及之后共 <span className="tabular-nums">{index + 1}</span> 次正文修改。恢复会生成一条新记录。
                     <button
                       type="button"
                       className="apple-btn-primary mt-3"
@@ -105,7 +105,7 @@ export function ReaderChanges({
                       确认恢复
                     </button>
                     {error && (
-                      <p role="alert" className="text-red-500 mt-2">
+                      <p role="alert" className={`mt-2 ${dark ? "text-[#FF453A]" : "text-[#D70015]"}`}>
                         {error}
                       </p>
                     )}
@@ -132,7 +132,7 @@ export function ReaderChanges({
               }}
             />
             {error && (
-              <p role="alert" className="text-red-500 text-xs mt-2">
+              <p role="alert" className={`text-xs mt-2 ${dark ? "text-[#FF453A]" : "text-[#D70015]"}`}>
                 {error}
               </p>
             )}

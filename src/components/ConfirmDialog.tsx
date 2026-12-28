@@ -51,7 +51,7 @@ export function ConfirmDialog({
       <div className="absolute inset-0 apple-modal-backdrop" onClick={onCancel} />
       <div className="relative apple-modal w-full max-w-[340px] p-6 space-y-4">
         <div className="space-y-1.5">
-          <h3 className="text-[15px] font-semibold text-[#1d1d1f] leading-snug">{title}</h3>
+          <h3 className="text-[15px] font-semibold text-[#1d1d1f] leading-snug text-balance">{title}</h3>
           {message && (
             <p className="text-[12.5px] leading-relaxed text-[#6e6e73]">{message}</p>
           )}
@@ -66,7 +66,7 @@ export function ConfirmDialog({
             onClick={onConfirm}
             className={
               destructive
-                ? "inline-flex items-center justify-center whitespace-nowrap rounded-full bg-[#FF3B30] hover:bg-[#E83228] active:scale-[0.985] text-white text-[13px] font-medium px-4 py-2 transition-all"
+                ? "inline-flex items-center justify-center whitespace-nowrap rounded-full bg-[#FF3B30] hover:bg-[#E83228] active:scale-[0.985] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF3B30]/40 focus-visible:ring-offset-1 text-white text-[13px] font-medium px-4 py-2 transition-all"
                 : "apple-btn-primary"
             }
           >

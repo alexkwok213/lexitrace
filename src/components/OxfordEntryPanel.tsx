@@ -224,7 +224,7 @@ export function OxfordEntryPanel({
       )}
 
       {error && (
-        <p role="alert" className="text-[12px] text-red-500">
+        <p role="alert" className={`text-[12px] ${isDark ? "text-[#FF453A]" : "text-[#D70015]"}`}>
           {error}
         </p>
       )}
@@ -267,7 +267,9 @@ export function OxfordEntryPanel({
                       <button
                         type="button"
                         onClick={() => onPickSenseMeaning(senseMeaning)}
-                        className="shrink-0 text-[11px] font-medium text-[#0071E3] hover:underline opacity-70 sm:opacity-0 sm:group-hover/sense:opacity-100 focus:opacity-100 transition-opacity cursor-pointer pt-0.5"
+                        className={`shrink-0 text-[11px] font-medium hover:underline opacity-70 sm:opacity-0 sm:group-hover/sense:opacity-100 focus:opacity-100 transition-opacity cursor-pointer pt-0.5 ${
+                          isDark ? "text-[#64D2FF]" : "text-[#0071E3]"
+                        }`}
                         title="将此义项设为我的释义"
                       >
                         设为释义
@@ -275,19 +277,19 @@ export function OxfordEntryPanel({
                     )}
                   </div>
                   {sense.zh && sense.en && (
-                    <p className="pl-4 text-[12.5px] opacity-75 leading-snug">{sense.en}</p>
+                    <p className="pl-4 font-serif-reading text-[13px] opacity-75 leading-snug">{sense.en}</p>
                   )}
                   {sense.examples.length > 0 && (
                     <div className="pl-4 space-y-1.5 pt-0.5">
                       {sense.examples.map((ex, j) => (
                         <div
                           key={j}
-                          className={`border-l-2 pl-2.5 text-[12.5px] leading-snug space-y-0.5 ${
-                            isDark ? "border-white/15" : "border-black/[0.1]"
+                          className={`border-l pl-2.5 text-[12.5px] leading-snug space-y-0.5 ${
+                            isDark ? "border-white/15" : "border-black/[0.12]"
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
-                            <p className="flex-1 min-w-0">{ex.en}</p>
+                            <p className="flex-1 min-w-0 font-serif-reading text-[13px]">{ex.en}</p>
                             {ex.audio.length > 0 ? (
                               <div className="flex items-center gap-0.5 shrink-0 pt-0.5">
                                 {ex.audio.map((key) => {
@@ -303,7 +305,7 @@ export function OxfordEntryPanel({
                                       aria-label={name}
                                       title={name}
                                       aria-pressed={active}
-                                      className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                                      className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-medium transition-all active:scale-[0.96] cursor-pointer ${
                                         active
                                           ? "bg-[#0071E3] text-white"
                                           : isDark
@@ -323,9 +325,9 @@ export function OxfordEntryPanel({
                                 onClick={() => onSpeakText(ex.en)}
                                 aria-label="朗读例句"
                                 title="系统朗读例句"
-                                className={`shrink-0 mt-0.5 p-1 rounded transition-colors cursor-pointer ${
+                                className={`shrink-0 mt-0.5 p-1 rounded transition-all active:scale-[0.96] cursor-pointer ${
                                   isDark
-                                    ? "text-zinc-400 hover:bg-white/10 hover:text-[#70baff]"
+                                    ? "text-zinc-400 hover:bg-white/10 hover:text-[#64D2FF]"
                                     : "text-[#86868b] hover:bg-current/[0.07] hover:text-[#0071E3]"
                                 }`}
                               >

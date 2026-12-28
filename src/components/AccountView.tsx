@@ -455,7 +455,7 @@ export function AccountView({
                         <p
                           className={`text-[11.5px] ${
                             usernameHint.kind === "error"
-                              ? "text-red-500"
+                              ? "text-[#D70015]"
                               : usernameHint.kind === "ok"
                               ? "text-[#0071E3]"
                               : "text-[#86868b]"
@@ -469,7 +469,7 @@ export function AccountView({
                         </p>
                       )}
                       {usernameError && (
-                        <div className="rounded-xl bg-red-50 text-[12px] text-red-600 px-3 py-2 leading-relaxed" role="alert">
+                        <div className="apple-alert-error text-[12px]" role="alert">
                           {usernameError}
                         </div>
                       )}
@@ -506,7 +506,7 @@ export function AccountView({
                     </p>
                   )}
                   {usernameError && !editingUsername && (
-                    <p className="text-[12px] text-red-600 mt-2">{usernameError}</p>
+                    <p role="alert" className="text-[12px] text-[#D70015] mt-2">{usernameError}</p>
                   )}
                 </div>
 
@@ -603,13 +603,13 @@ export function AccountView({
                         </p>
                       )}
                       {passwordMismatch && (
-                        <p className="text-[11.5px] text-red-500">
+                        <p role="alert" className="text-[11.5px] text-[#D70015]">
                           两次输入的新密码不一致
                         </p>
                       )}
                       {passwordError && (
                         <div
-                          className="rounded-xl bg-red-50 text-[12px] text-red-600 px-3 py-2.5 leading-relaxed"
+                          className="apple-alert-error text-[12px]"
                           role="alert"
                           data-testid="pw-error"
                         >
@@ -719,7 +719,7 @@ export function AccountView({
                 <p className="text-[12px] text-[#0071E3] px-4 mt-2">{migrateNotice}</p>
               )}
               {migrateError && (
-                <p className="text-[12px] text-red-600 px-4 mt-2">{migrateError}</p>
+                <p role="alert" className="text-[12px] text-[#D70015] px-4 mt-2">{migrateError}</p>
               )}
             </div>
 
@@ -728,7 +728,7 @@ export function AccountView({
               <button
                 onClick={handleSignOut}
                 disabled={signingOut}
-                className="w-full px-4 py-3.5 flex items-center justify-center gap-2 text-[13.5px] font-medium text-[#FF3B30] hover:bg-black/[0.02] transition-colors disabled:opacity-50"
+                className="w-full px-4 py-3.5 flex items-center justify-center gap-2 text-[13.5px] font-medium text-[#D70015] hover:bg-black/[0.02] active:scale-[0.99] transition-all disabled:opacity-50"
                 data-testid="account-signout-btn"
               >
                 {signingOut ? (
@@ -739,7 +739,7 @@ export function AccountView({
                 退出登录
               </button>
               {signOutError && (
-                <div className="px-4 pb-3 text-center text-[12px] text-red-600">
+                <div role="alert" className="px-4 pb-3 text-center text-[12px] text-[#D70015]">
                   {signOutError}
                 </div>
               )}
