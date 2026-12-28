@@ -61,15 +61,28 @@ export function primeOxfordEditionCache(word: string, edition: string, entry: Ox
   editionCache.set(key, entry);
 }
 
+let cacheHits = 0;
+let cacheMisses = 0;
+let coalescedHits = 0;
+export const DICT_CACHE_REVISION = "2026.12.28-p115";
+
 export function getDictionaryCacheStats(): {
   entries: number;
   editions: number;
   inFlight: number;
+  hits: number;
+  misses: number;
+  coalesced: number;
+  activeRevision: string;
 } {
   return {
     entries: cache.size,
     editions: editionCache.size,
     inFlight: inFlight.size + editionInFlight.size,
+    hits: cacheHits,
+    misses: cacheMisses,
+    coalesced: coalescedHits,
+    activeRevision: DICT_CACHE_REVISION,
   };
 }
 
@@ -78,6 +91,9 @@ export function clearDictionaryCache(): void {
   inFlight.clear();
   editionCache.clear();
   editionInFlight.clear();
+  cacheHits = 0;
+  cacheMisses = 0;
+  coalescedHits = 0;
 }
 
 export async function fetchDictionaryCached(
@@ -86,11 +102,18 @@ export async function fetchDictionaryCached(
 ): Promise<LocalDictResult> {
   const key = normalizeKey(word);
   const cached = peekDictionaryCache(key);
-  if (cached) return cached;
+  if (cached) {
+    cacheHits += 1;
+    return cached;
+  }
 
   const existing = inFlight.get(key);
-  if (existing) return existing;
+  if (existing) {
+    coalescedHits += 1;
+    return existing;
+  }
 
+  cacheMisses += 1;
   const promise = (async () => {
     const res = await fetcher(`/api/dictionary?word=${encodeURIComponent(word)}&full=1`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);

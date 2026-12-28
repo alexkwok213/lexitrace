@@ -54,6 +54,7 @@ export function ConceptsView({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [copiedConceptId, setCopiedConceptId] = useState<string | null>(null);
   const [query, setQuery] = useState(() => initialQuery?.q || "");
+  const [unthoughtOnly, setUnthoughtOnly] = useState(false);
 
   useEffect(() => {
     if (initialQuery) {
@@ -74,10 +75,16 @@ export function ConceptsView({
   );
 
   const deferredQuery = useDeferredValue(query);
+  const unthoughtCount = useMemo(
+    () => concepts.filter((c) => !c.summary.trim()).length,
+    [concepts]
+  );
+
   const filtered = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();
     return concepts
       .filter((c) => {
+        if (unthoughtOnly && c.summary.trim()) return false;
         if (!q) return true;
         return (
           c.title.toLowerCase().includes(q) ||
@@ -86,7 +93,7 @@ export function ConceptsView({
         );
       })
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }, [concepts, deferredQuery]);
+  }, [concepts, deferredQuery, unthoughtOnly]);
 
   const resetForm = () => {
     setTitle("");
@@ -190,6 +197,20 @@ export function ConceptsView({
                 </button>
               )}
             </div>
+            {unthoughtCount > 0 && (
+              <button
+                type="button"
+                aria-pressed={unthoughtOnly}
+                onClick={() => setUnthoughtOnly((v) => !v)}
+                className={`px-2.5 py-1.5 rounded-full text-[12px] font-medium tabular-nums transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${
+                  unthoughtOnly
+                    ? "bg-[#1d1d1f] text-white"
+                    : "bg-white text-[#6e6e73] border border-black/[0.08] hover:bg-black/[0.03]"
+                }`}
+              >
+                待思考 {unthoughtCount}
+              </button>
+            )}
             {filtered.length > 0 && (
               <button
                 type="button"

@@ -283,6 +283,7 @@ cues 给 2-3 条；concept 仅当文中确有核心概念时给出，否则填 n
             .slice(0, 24)
         : [];
       const paragraphs = Array.isArray(body?.paragraphs) ? (body.paragraphs as string[]) : [];
+      const includeOverview = body?.includeOverview !== false;
       const slices =
         rawSlices.length > 0
           ? rawSlices
@@ -297,15 +298,19 @@ cues 给 2-3 条；concept 仅当文中确有核心概念时给出，否则填 n
           ? `当前为【速读视角】：优先给出忠实流畅的逐段译文、每段简明段落功能（discourseRole，2-6字）与核心词组（每段0-2个），structures/nuancedWords/quiz 可省略以保持轻快。`
           : guideStyle === "writing"
           ? `当前为【写作仿写视角】：除了译文与地道表达 phrases，重点在 structures 中为高价值句式提供可直接套用的英文仿写模板（imitation），并在 subtext 中点评作者遣词造句技巧。`
-          : `当前为【深度精读视角】：提供逐段译文、段落功能（discourseRole）、高价值词组（phrases）、熟词僻义（nuancedWords，仅当段内确有常见词以非常见义出现时填写）、指代消解（references，仅当段内有容易看混的 this/that/it/the former 时填写）、长难句 X-Ray 拆解（structures，含 segments 按原文顺序切分 core 主干 / modifier 修饰 / connector 连接），并在全篇挑 2-3 个最有价值的段落附 1 道先猜后讲微互动快问（quiz）。`;
+          : `当前为【深度精读视角】：提供逐段译文、段落功能（discourseRole）、高价值词组（phrases）、熟词僻义（nuancedWords，仅当段内确有常见词以非常见义出现时填写）、指代消解（references，仅当段内有容易看混的 this/that/it/the former 时填写）、长难句 X-Ray 拆解（structures，含 segments 按原文顺序切分 core 主干 / modifier 修饰 / connector 连接），并在本批挑 1-2 个最有价值的段落附 1 道先猜后讲微互动快问（quiz）。`;
+
+      const overviewSchema = includeOverview
+        ? `  "zhTitle": "忠实自然的中文标题（不要标题党）",
+  "intro": "100字左右的背景与核心内容说明，客观陈述",
+  "questions": [{"question": "有助于理解主旨的问题", "hint": "简短阅读提示"}],
+`
+        : "";
 
       const systemPrompt = `你是英文外刊精读教练。${styleInstruction}
 严格输出 JSON，不要代码块：
 {
-  "zhTitle": "忠实自然的中文标题（不要标题党）",
-  "intro": "100字左右的背景与核心内容说明，客观陈述",
-  "questions": [{"question": "有助于理解主旨的问题", "hint": "简短阅读提示"}],
-  "paragraphTranslations": {"0": "对应编号段落的准确中文译文"},
+${overviewSchema}  "paragraphTranslations": {"0": "对应编号段落的准确中文译文"},
   "paragraphAnnotations": {
     "0": {
       "discourseRole": "段落功能短标签，如 立论 / 抛反例 / 机制拆解 / 举证 / 转折收束",
@@ -364,10 +369,13 @@ cues 给 2-3 条；concept 仅当文中确有核心概念时给出，否则填 n
 
     if (action === "guide-paragraph") {
       const docTitle = String(body?.docTitle || "").slice(0, 200);
-      const index = Number(body?.index);
-      const paraText = typeof body?.text === "string" ? body.text.trim().slice(0, 4000) : "";
-      const prevText = typeof body?.prevText === "string" ? body.prevText.trim().slice(0, 800) : "";
-      const nextText = typeof body?.nextText === "string" ? body.nextText.trim().slice(0, 800) : "";
+      const index = Number(body?.index ?? body?.paragraphIndex);
+      const rawParaText = typeof body?.text === "string" ? body.text : typeof body?.paragraphText === "string" ? body.paragraphText : "";
+      const rawPrevText = typeof body?.prevText === "string" ? body.prevText : typeof body?.prevParagraph === "string" ? body.prevParagraph : "";
+      const rawNextText = typeof body?.nextText === "string" ? body.nextText : typeof body?.nextParagraph === "string" ? body.nextParagraph : "";
+      const paraText = rawParaText.trim().slice(0, 4000);
+      const prevText = rawPrevText.trim().slice(0, 800);
+      const nextText = rawNextText.trim().slice(0, 800);
       const rawStyle = typeof body?.guideStyle === "string" ? body.guideStyle : "intensive";
       const guideStyle: "intensive" | "skim" | "writing" =
         rawStyle === "skim" || rawStyle === "writing" ? rawStyle : "intensive";

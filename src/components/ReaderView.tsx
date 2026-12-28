@@ -494,6 +494,14 @@ export function ReaderView({
   const [revealedParaTrans, setRevealedParaTrans] = useState<Record<number, boolean>>({});
   const [expandedQuestionIdx, setExpandedQuestionIdx] = useState<Record<number, boolean>>({});
   const [generatingGuide, setGeneratingGuide] = useState(false);
+  const [guideProgress, setGuideProgress] = useState<{
+    batch: number;
+    totalBatches: number;
+    doneParagraphs: number;
+    totalParagraphs: number;
+  } | null>(null);
+  const [guideError, setGuideError] = useState<string | null>(null);
+  const guideAbortRef = useRef<AbortController | null>(null);
 
   // 底部滑出式「本篇生词」抽屉（仅由底栏生词按钮主动打开）
   const [vocabDrawerOpen, setVocabDrawerOpen] = useState(false);
@@ -2448,14 +2456,20 @@ export function ReaderView({
 
   const handleGenerateStudyGuide = async () => {
     if (!activeDoc || generatingGuide) return;
+    if (!aiReady) {
+      setGuideError("尚未连接 AI 服务，请先在设置中填写 API Key（网页版请使用 HTTP API）。");
+      onOpenSettings();
+      return;
+    }
     const styleChanged = Boolean(activeDoc.studyGuide?.guideStyle && activeDoc.studyGuide.guideStyle !== guideStyle);
+    const missingOverview = !activeDoc.studyGuide?.intro || !activeDoc.studyGuide?.questions?.length;
     let slices = selectParagraphsForGuide({
       paragraphs: activeDoc.paragraphs,
       existingTranslations: styleChanged ? undefined : activeDoc.studyGuide?.paragraphTranslations,
       startIndex: pageStart,
       limit: 24,
     });
-    if (slices.length === 0 && (pageMissingAnnotations || styleChanged)) {
+    if (slices.length === 0 && (pageMissingAnnotations || styleChanged || missingOverview)) {
       slices = activeDoc.paragraphs
         .slice(pageStart, pageEnd)
         .map((text, off) => ({ index: pageStart + off, text }))
@@ -2466,58 +2480,152 @@ export function ReaderView({
       showToast("当前页及全文均已生成双语讲解与句式标注");
       return;
     }
-    setGeneratingGuide(true);
-    try {
-      const res = await fetch("/api/ai", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "generate-guide",
-          docTitle: activeDoc.title,
-          guideStyle,
-          paragraphSlices: slices,
-          paragraphs: slices.length === 0 ? activeDoc.paragraphs.slice(pageStart, pageStart + 24) : undefined,
-          settings,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "生成讲解失败");
-      onUpdateStudyGuide(activeDoc.id, {
-        ...activeDoc.studyGuide,
-        guideStyle,
-        zhTitle: data.zhTitle || activeDoc.studyGuide?.zhTitle,
-        intro: data.intro || activeDoc.studyGuide?.intro,
-        questions: data.questions || activeDoc.studyGuide?.questions,
-        paragraphTranslations: {
-          ...(activeDoc.studyGuide?.paragraphTranslations || {}),
-          ...(data.paragraphTranslations || {}),
-        },
-        paragraphAnnotations: {
-          ...(activeDoc.studyGuide?.paragraphAnnotations || {}),
-          ...(data.paragraphAnnotations || {}),
-        },
-      });
-      const transCount = Object.keys(data.paragraphTranslations || {}).length;
-      const annCount = Object.keys(data.paragraphAnnotations || {}).length;
-      showToast(
-        annCount > 0
-          ? `已按「${guideStyleLabel(guideStyle)}」生成 ${Math.max(transCount, annCount)} 段讲解（含 ${annCount} 段精讲）`
-          : transCount > 0
-          ? `已生成本批 ${transCount} 段双语讲解`
-          : "讲解已生成"
+
+    // Chunk into safe 6-paragraph batches so LLM output never hits token truncation or 55s timeout,
+    // and overview (zhTitle / intro / questions) + first batch render immediately.
+    const BATCH_SIZE = 6;
+    const batches: { index: number; text: string }[][] = [];
+    if (slices.length > 0) {
+      for (let i = 0; i < slices.length; i += BATCH_SIZE) {
+        batches.push(slices.slice(i, i + BATCH_SIZE));
+      }
+    } else {
+      batches.push(
+        activeDoc.paragraphs
+          .slice(pageStart, pageStart + BATCH_SIZE)
+          .map((text, off) => ({ index: pageStart + off, text }))
+          .filter(({ text }) => Boolean(text?.trim()) && !isNonTextParagraph(text))
       );
+    }
+    if (batches.length === 0 || batches[0].length === 0) {
+      setGuideError("当前文章没有可解析的正文段落。");
+      return;
+    }
+
+    const controller = new AbortController();
+    guideAbortRef.current = controller;
+    setGuideError(null);
+    setGeneratingGuide(true);
+    setGuideProgress({
+      batch: 1,
+      totalBatches: batches.length,
+      doneParagraphs: 0,
+      totalParagraphs: batches.reduce((acc, b) => acc + b.length, 0),
+    });
+
+    let accGuide: ArticleStudyGuide = {
+      ...(activeDoc.studyGuide || {}),
+      guideStyle,
+      paragraphTranslations: { ...(activeDoc.studyGuide?.paragraphTranslations || {}) },
+      paragraphAnnotations: { ...(activeDoc.studyGuide?.paragraphAnnotations || {}) },
+    };
+    let totalTrans = 0;
+    let totalAnn = 0;
+    let completedParas = 0;
+    const totalParas = batches.reduce((acc, b) => acc + b.length, 0);
+
+    try {
+      for (let bIdx = 0; bIdx < batches.length; bIdx += 1) {
+        if (controller.signal.aborted) break;
+        const batchSlices = batches[bIdx];
+        setGuideProgress({
+          batch: bIdx + 1,
+          totalBatches: batches.length,
+          doneParagraphs: completedParas,
+          totalParagraphs: totalParas,
+        });
+        const needOverview = bIdx === 0 && (missingOverview || styleChanged || !accGuide.intro);
+        const res = await fetch("/api/ai", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            action: "generate-guide",
+            docTitle: activeDoc.title,
+            guideStyle,
+            includeOverview: needOverview,
+            paragraphSlices: batchSlices,
+            settings,
+          }),
+        });
+        const rawText = await res.text();
+        let data: Record<string, unknown> = {};
+        try {
+          data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
+        } catch {
+          throw new Error(
+            res.ok
+              ? "AI 返回格式异常，请重试"
+              : `AI 服务响应异常（HTTP ${res.status}），可能是超时或网关中断，请重试`
+          );
+        }
+        if (!res.ok) {
+          throw new Error(
+            typeof data.error === "string" && data.error.trim()
+              ? data.error
+              : `生成讲解失败（HTTP ${res.status}）`
+          );
+        }
+        const batchTrans = (data.paragraphTranslations || {}) as Record<string, string>;
+        const batchAnn = (data.paragraphAnnotations || {}) as Record<string, ParagraphGuideAnnotation>;
+        accGuide = {
+          ...accGuide,
+          guideStyle,
+          zhTitle: (typeof data.zhTitle === "string" && data.zhTitle) || accGuide.zhTitle,
+          intro: (typeof data.intro === "string" && data.intro) || accGuide.intro,
+          questions:
+            Array.isArray(data.questions) && data.questions.length > 0
+              ? (data.questions as ArticleStudyGuide["questions"])
+              : accGuide.questions,
+          paragraphTranslations: {
+            ...(accGuide.paragraphTranslations || {}),
+            ...batchTrans,
+          },
+          paragraphAnnotations: {
+            ...(accGuide.paragraphAnnotations || {}),
+            ...batchAnn,
+          },
+        };
+        onUpdateStudyGuide(activeDoc.id, accGuide);
+        totalTrans += Object.keys(batchTrans).length;
+        totalAnn += Object.keys(batchAnn).length;
+        completedParas += batchSlices.length;
+      }
+      if (!controller.signal.aborted) {
+        showToast(
+          totalAnn > 0
+            ? `已按「${guideStyleLabel(guideStyle)}」生成 ${Math.max(totalTrans, totalAnn)} 段讲解（含 ${totalAnn} 段精讲）`
+            : totalTrans > 0
+            ? `已生成 ${totalTrans} 段双语讲解`
+            : "讲解已生成"
+        );
+      }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "生成失败");
+      if (err instanceof DOMException && err.name === "AbortError") {
+        showToast(completedParas > 0 ? `已停止，保留已生成的 ${completedParas} 段讲解` : "已取消 AI 精讲");
+      } else {
+        const msg = err instanceof Error ? err.message : "生成讲解失败，请检查 AI 设置或稍后重试";
+        setGuideError(msg);
+        showToast(msg);
+      }
     } finally {
+      guideAbortRef.current = null;
       setGeneratingGuide(false);
+      setGuideProgress(null);
     }
   };
 
   const handleGenerateParagraphGuide = async (paragraphIndex: number) => {
-    if (!activeDoc || generatingParaIdx !== null || !aiReady) return;
+    if (!activeDoc || generatingParaIdx !== null) return;
+    if (!aiReady) {
+      setGuideError("尚未连接 AI 服务，请先在设置中配置 API Key。");
+      onOpenSettings();
+      return;
+    }
     const paragraphText = activeDoc.paragraphs[paragraphIndex];
     if (!paragraphText?.trim()) return;
     setGeneratingParaIdx(paragraphIndex);
+    setGuideError(null);
     try {
       const res = await fetch("/api/ai", {
         method: "POST",
@@ -2526,34 +2634,46 @@ export function ReaderView({
           action: "guide-paragraph",
           docTitle: activeDoc.title,
           guideStyle,
-          paragraphIndex,
-          paragraphText,
-          prevParagraph: paragraphIndex > 0 ? activeDoc.paragraphs[paragraphIndex - 1] : undefined,
-          nextParagraph:
+          index: paragraphIndex,
+          text: paragraphText,
+          prevText: paragraphIndex > 0 ? activeDoc.paragraphs[paragraphIndex - 1] : undefined,
+          nextText:
             paragraphIndex + 1 < activeDoc.paragraphs.length
               ? activeDoc.paragraphs[paragraphIndex + 1]
               : undefined,
           settings,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "单段精讲失败");
+      const rawText = await res.text();
+      let data: Record<string, unknown> = {};
+      try {
+        data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
+      } catch {
+        throw new Error(`单段精讲响应异常（HTTP ${res.status}）`);
+      }
+      if (!res.ok) {
+        throw new Error(typeof data.error === "string" ? data.error : "单段精讲失败");
+      }
       const key = String(paragraphIndex);
+      const translation = typeof data.translation === "string" ? data.translation : undefined;
+      const annotation = data.annotation as ParagraphGuideAnnotation | undefined;
       onUpdateStudyGuide(activeDoc.id, {
         ...activeDoc.studyGuide,
         guideStyle,
         paragraphTranslations: {
           ...(activeDoc.studyGuide?.paragraphTranslations || {}),
-          ...(data.translation ? { [key]: data.translation } : {}),
+          ...(translation ? { [key]: translation } : {}),
         },
         paragraphAnnotations: {
           ...(activeDoc.studyGuide?.paragraphAnnotations || {}),
-          ...(data.annotation ? { [key]: data.annotation } : {}),
+          ...(annotation ? { [key]: annotation } : {}),
         },
       });
       showToast(`第 ${paragraphIndex + 1} 段已生成「${guideStyleLabel(guideStyle)}」精讲`);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "单段精讲失败");
+      const msg = err instanceof Error ? err.message : "单段精讲失败";
+      setGuideError(msg);
+      showToast(msg);
     } finally {
       setGeneratingParaIdx(null);
     }
@@ -5310,36 +5430,98 @@ export function ReaderView({
                       <button
                         type="button"
                         onClick={handleGenerateStudyGuide}
-                        disabled={generatingGuide || !aiReady}
+                        disabled={generatingGuide}
+                        aria-busy={generatingGuide}
                         className={
                           !guide
-                            ? "apple-btn-primary !h-7 !py-0 !px-3 !text-[12px] disabled:opacity-40"
-                            : `inline-flex items-center gap-1.5 h-7 px-3 rounded-full border ${ts.border} text-[12px] font-medium transition-colors disabled:opacity-40 ${ts.title} hover:bg-current/[0.06]`
+                            ? "apple-btn-primary !h-7 !py-0 !px-3 !text-[12px] disabled:opacity-60"
+                            : `inline-flex items-center gap-1.5 h-7 px-3 rounded-full border ${ts.border} text-[12px] font-medium transition-colors disabled:opacity-60 ${ts.title} hover:bg-current/[0.06]`
                         }
                         title={
                           aiReady
                             ? `按「${guideStyleLabel(guideStyle)}」生成导读、译文、X-Ray 句式与微测验`
-                            : "请先连接 AI"
+                            : "点击前往设置连接 AI"
                         }
                       >
                         {generatingGuide ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                         ) : (
-                          <Sparkles className="w-3.5 h-3.5 opacity-75" />
+                          <Sparkles className="w-3.5 h-3.5 opacity-75" aria-hidden="true" />
                         )}
-                        <span>
-                          {!guide ? "AI 精讲" : pageMissingAnnotations ? "补全精讲" : "重新精讲"}
+                        <span className="tabular-nums">
+                          {generatingGuide && guideProgress
+                            ? `精讲中 ${guideProgress.batch}/${guideProgress.totalBatches}…`
+                            : generatingGuide
+                            ? "生成中…"
+                            : !guide
+                            ? "AI 精讲"
+                            : pageMissingAnnotations
+                            ? "补全精讲"
+                            : "重新精讲"}
                         </span>
                       </button>
                     </div>
                   </div>
 
-                  {!aiReady && !guide && (
+                  {generatingGuide && guideProgress && (
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      className={`pt-2.5 flex items-center justify-between gap-3 text-[12px] ${ts.muted}`}
+                    >
+                      <span className="tabular-nums">
+                        正在按「{guideStyleLabel(guideStyle)}」分批生成导读、思考题与逐段精讲（第 {guideProgress.batch}/{guideProgress.totalBatches} 批，已完成 {guideProgress.doneParagraphs}/{guideProgress.totalParagraphs} 段）…
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => guideAbortRef.current?.abort()}
+                        className="shrink-0 text-[#6e6e73] hover:text-current underline underline-offset-2"
+                      >
+                        停止
+                      </button>
+                    </div>
+                  )}
+
+                  {guideError && !generatingGuide && (
+                    <div
+                      role="alert"
+                      className="mt-2.5 rounded-xl border border-[#FF3B30]/20 bg-[#FF3B30]/[0.05] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[12px]"
+                    >
+                      <span className="text-[#D70015] leading-snug">{guideError}</span>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <button
+                          type="button"
+                          onClick={handleGenerateStudyGuide}
+                          className="text-[#0071E3] font-medium hover:underline"
+                        >
+                          重试
+                        </button>
+                        <button
+                          type="button"
+                          onClick={onOpenSettings}
+                          className={`${ts.muted} hover:text-current`}
+                        >
+                          检查 AI 设置
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setGuideError(null)}
+                          aria-label="关闭错误提示"
+                          className={`${ts.muted} hover:text-current`}
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {!aiReady && !guide && !guideError && (
                     <div className="pt-2 flex flex-wrap items-center justify-between gap-2 text-[12px]">
                       <span className={ts.muted}>
                         词典词组已自动标注；连接 AI 后可补充导读、译文与长难句结构拆解。
                       </span>
                       <button
+                        type="button"
                         onClick={onOpenSettings}
                         className="text-[#0071E3] font-medium hover:underline"
                       >

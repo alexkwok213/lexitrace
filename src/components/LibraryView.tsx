@@ -1483,17 +1483,30 @@ export function LibraryView({
         </div>}
 
         {filtered.length === 0 && (
-          <div className="apple-surface p-14 text-center space-y-3">
-            <BookOpen className="w-7 h-7 text-[#c7c7cc] mx-auto" />
+          <div role="status" aria-live="polite" className="apple-surface p-14 text-center space-y-3">
+            <BookOpen className="w-7 h-7 text-[#c7c7cc] mx-auto" aria-hidden="true" />
             <p className="text-[14px] text-[#6e6e73]">
-              {documents.length === 0 ? "文库还是空的" : "没有匹配的内容"}
+              {documents.length === 0
+                ? "文库还是空的"
+                : query.trim()
+                ? `没有找到与「${query.trim()}」匹配的文章`
+                : "当前筛选条件下没有匹配的内容"}
             </p>
-            {documents.length === 0 && (
+            {documents.length === 0 ? (
               <button
+                type="button"
                 onClick={() => openImport("url")}
                 className="apple-btn-primary mt-1"
               >
                 导入第一篇文章
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={clearAllFilters}
+                className="apple-btn mt-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40"
+              >
+                清空筛选条件
               </button>
             )}
           </div>

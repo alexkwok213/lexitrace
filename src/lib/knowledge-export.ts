@@ -1629,3 +1629,32 @@ export function openPrintableHtmlWindow(html: string): boolean {
   }, 250);
   return true;
 }
+
+/**
+ * Phase 114 (Paul Graham): Escape a string safely for double-quoted YAML frontmatter values.
+ */
+export function escapeYamlString(value: string): string {
+  return value
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, '\\"')
+    .replace(/\r?\n/g, " ")
+    .trim();
+}
+
+/**
+ * Phase 114: Format a clean plain-text quotation (zero YAML frontmatter) for instant copying
+ * into notes, essays, or chats.
+ */
+export function formatPlainQuote(
+  sentence: string,
+  sourceTitle: string,
+  note?: string
+): string {
+  const cleanSentence = sentence.replace(/\s+/g, " ").trim();
+  const cleanSource = sourceTitle.replace(/\s+/g, " ").trim();
+  const parts = [`“${cleanSentence}”`];
+  if (cleanSource) parts.push(`—— ${cleanSource}`);
+  const cleanNote = note?.replace(/\s+/g, " ").trim();
+  if (cleanNote) parts.push(`批注：${cleanNote}`);
+  return parts.join("\n");
+}

@@ -973,7 +973,7 @@ export function ReaderPopover({
             <div className="flex items-baseline gap-2 flex-wrap">
               <span
                 className={`font-semibold leading-snug break-words select-text ${
-                  popup.mode === "word" ? "text-[20px] tracking-[-0.025em] tabular-nums" : "text-[13.5px] line-clamp-2"
+                  popup.mode === "word" ? "text-[20px] tracking-[-0.02em] tabular-nums" : "text-[13.5px] line-clamp-2"
                 } ${ts.title}`}
               >
                 {displayHeadword}

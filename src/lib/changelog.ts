@@ -20,10 +20,37 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.17.0";
+export const APP_VERSION = "1.18.0";
 export const APP_RELEASE_DATE = "2026-12-28";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.18.0",
+    date: "2026-12-28",
+    dateLabel: "2026年12月28日",
+    summary: "Phase 106–115 十位大师评审迭代：GPU `scaleX` 阅读进度条与 `⌘/` 侧栏快捷键、文库零匹配回显、句子「未批注」/概念「待思考」筛选、语境消歧置信度与 YAML 导出转义。",
+    sections: [
+      {
+        category: "阅读、筛选与无障碍",
+        items: [
+          {
+            title: "GPU `scaleX` 进度条、`⌘/` 快捷键与零匹配体验",
+            details: [
+              "阅读器顶部与底部进度条改用 GPU `scaleX` 合成动画并补齐 `aria-valuetext`，新增 `⌘/` / `Ctrl+/` 切换侧栏。",
+              "文库零匹配支持关键词回显与一键清空；句子库新增互斥「未批注 N」筛选；概念库新增「待思考 N」空摘要筛选。",
+            ],
+          },
+          {
+            title: "语境消歧置信度、缓存可观测与导出转义",
+            details: [
+              "`contextual-gloss.ts` 导出 `GLOSS_REVISION`、`confidence` 与 `shouldEscalateToAI`；`dict-client-cache.ts` 扩展命中率与版本指标。",
+              "`knowledge-export.ts` 新增 `escapeYamlString` 与 `formatPlainQuote`，确保 Obsidian Frontmatter 与引文格式稳定安全。",
+            ],
+          },
+        ],
+      },
+    ],
+  },
   {
     version: "1.17.0",
     date: "2026-12-28",

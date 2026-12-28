@@ -3,15 +3,27 @@
 > 每次新会话开工先读顶部「当前状态」与「待推进事项」；每次发版或阶段收尾后更新顶部状态（只保留最近 ~10 条里程碑，防止噪音膨胀）。
 
 ## 当前生产基线
-- **线上版本**：`v1.17.0`（Phase 86–105 牛津版本级 LRU 缓存、`0.7×` 慢速跟读、顽固词专项复习、长难句筛选、今日精读脉搏、概念卡/查词记录导出及全站无障碍收口，阿里云 ECS 主站与 Vercel 海外站同步发布）
-- **本地最新验证基线**：290 tests（288 pass / 0 fail / 2 skipped），`tsc --noEmit` 0 错误，`LEXITRACE_STANDALONE=1 npm run build` 通过，`/app` 首屏 `280 kB`（First Load JS `401 kB`，0 新增依赖）。
+- **线上版本**：`v1.18.0`（Phase 106–115 十位大师评审迭代：GPU `scaleX` 进度条、`⌘/` 侧栏快捷键、文库零匹配回显、句子未批注/概念待思考筛选、语境消歧置信度、缓存可观测与导出 YAML 转义，阿里云 ECS 主站与 Vercel 海外站同步发布）
+- **本地最新验证基线**：299 tests（297 pass / 0 fail / 2 skipped），`tsc --noEmit` 0 错误，`LEXITRACE_STANDALONE=1 npm run build` 通过，`/app` 首屏 `283 kB`（First Load JS `405 kB`，0 新增依赖）。
 
 ## 待推进事项
-- 暂无阻塞项，双站运行在 `v1.17.0`。
+- 暂无阻塞项，双站运行在 `v1.18.0`。
 
 ---
 
 ## 最近里程碑交接记录（Codex & Gemini）
+- **2026-12-28 | `v1.18.0`（Phase 106–115，双站已上线）| Gemini**：统一发布 Phase 106–115（GPU `scaleX` 进度条、`⌘/` 侧栏快捷键、文库零匹配回显、句子未批注与概念待思考筛选、`GLOSS_REVISION`/`confidence`、缓存命中指标与 YAML 安全导出）。
+- **2026-12-28 | Phase 106–115（并入 v1.18.0）| Gemini**：邀请 10 位大师视角子代理（Steve Jobs / Jony Ive / Dieter Rams / Don Norman / Edward Tufte / Andy Matuschak / Bret Victor / Julie Zhuo / Paul Graham / Marty Cagan）完成全量评审并落地 10 轮迭代（24 个组件 + 5 个核心 lib + `globals.css` + 回归单测 `tests/phase106-115-masters-council.test.ts`，0 新增依赖）：
+  - **Phase 106（Jony Ive）**：`globals.css` 补充 `--lt-hairline` / `--lt-rim` / `--lt-focus-ring` / `--lt-ease-out` / `--lt-ease-press` 令牌；`ReaderPopover` 增加 `scroll-pt-3` 与 `tabular-nums`；`OxfordEntryPanel` 补齐焦点环与光学字距。
+  - **Phase 107（Steve Jobs）**：`ReaderView` 顶部与底部进度条改为 GPU `scaleX` 合成动画并补齐 `aria-valuetext`，热身条折叠按钮补 `aria-expanded` / `aria-controls`，新增 `⌘/` / `Ctrl+/` 侧栏快捷键；`Sidebar` 更新快捷键提示。
+  - **Phase 108（Dieter Rams）**：`SettingsModal` / `CloudSyncModal` 升级 `aria-labelledby` 关联与 `aria-busy` / `role="status"`；`AccountView` 同步状态指示收敛为单色/单强调色并补 `aria-live="polite"`。
+  - **Phase 109（Don Norman）**：`ConfirmDialog` 破坏性操作默认聚焦「取消」防误触；`GlobalSearchModal` 增加动态 `Esc 清空` / `Esc 关闭` `<kbd>` 提示与实时匹配数播报；`WebImport` 增加 `aria-busy` 与 `https://` 自动补全预览；`LibraryList` 补齐焦点环。
+  - **Phase 110（Edward Tufte）**：`HomeDashboardView` 雷达图增加 `sr-only` 可访问数据表、经验条改用 GPU `scaleX` 与 `aria-valuetext`、顽固词显示 `N/due` 分母比例；`StudyHistoryView` 新增内联比例微进度条与 `aria-live="polite"`。
+  - **Phase 111（Andy Matuschak）**：`srs.ts` 新增 `applyIntervalFuzz`、`clampEaseFactor`、`computeCardHintLadder`；`ReviewView` 为顽固词增加助记修复引导横幅；`VocabView` 增加筛选结果实时播报。
+  - **Phase 112（Bret Victor）**：`learner-flow.ts` 新增 `matchSkeletonAnchors`；`GuideAnnotationBlock` 仿写框实现 0ms 句式骨架实时匹配提示；`ReaderSpeech` 单段循环跟读显示实时遍数徽标。
+  - **Phase 113（Julie Zhuo）**：`LibraryView` 零匹配状态支持关键词回显并复用 `clearAllFilters` 一键清空；`LandingPage` 与 `WhatsNewView` 补齐键盘焦点环、`motion-reduce:transition-none` 与复制状态 `aria-live`。
+  - **Phase 114（Paul Graham）**：`knowledge-export.ts` 新增 `escapeYamlString` 与 `formatPlainQuote`；`SentencesView` 新增与「有批注」互斥的「未批注 N」筛选；`ConceptsNotesView` 新增「待思考 N」空摘要筛选胶囊。
+  - **Phase 115（Marty Cagan）**：`contextual-gloss.ts` 导出 `GLOSS_REVISION`、`confidence` 与 `shouldEscalateToAI`；`dict-client-cache.ts` 扩展 `hits` / `misses` / `coalesced` / `activeRevision` 可观测指标；`AICompanionSidebar` 与 `ReaderChanges` 补齐无障碍播报与焦点细节。
 - **2026-12-28 | `v1.17.0`（Phase 86–105，双站已上线）| Gemini**：统一发布 Phase 86–105（牛津版本级 LRU 缓存、`0.7×` 慢速跟读与查词频次徽章、跟读循环持久化与无缝变速、顽固词专项复习/筛选、长难句筛选与今日精读脉搏、80+ 语境词库扩容与全站无障碍收口）。
 - **2026-12-28 | Phase 96–105（并入 v1.17.0）| Gemini**：覆盖精读节奏与脉搏引擎、查词浮窗与牛津词典深度增强、语境释义扩容、跟读朗读闭环、长难句精讲互动、顽固词专项复习/词本筛选、长难句筛选排序与今日精读脉搏（14 个源码文件 + 1 个回归测试文件，0 新增依赖）：
   - **Phase 96（`learner-flow.ts`、`reader-stats.ts`）**：升级 `isExpressionUsedInText` 支持 `y -> ies/ied/ying` 与辅音双写词形匹配；新增 `countHardParagraphBreakdown`、`computeReadingRhythmSnapshot`、`computeVocabRetentionHint`、`computeDailyStudyPulse`（含 `readingProgress` 空值防御）与 `estimateRemainingMinutes`。

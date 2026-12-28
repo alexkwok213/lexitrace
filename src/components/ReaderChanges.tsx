@@ -52,12 +52,12 @@ export function ReaderChanges({
       }`}
     >
       <div className="sticky top-0 flex items-center gap-2 border-b border-current/10 px-5 py-3.5 bg-inherit">
-        <Icon size={16} className="opacity-70" />
+        <Icon size={16} className="opacity-70" aria-hidden="true" />
         <strong className="flex-1 text-[15px] font-semibold tracking-[-0.01em]">
           {action.mode === "history" ? "版本历史" : "编辑原文"}
         </strong>
         <button type="button" aria-label="关闭" onClick={close} className="apple-icon-btn !w-7 !h-7">
-          <X size={16} />
+          <X size={16} aria-hidden="true" />
         </button>
       </div>
       <div className="p-5 text-sm">

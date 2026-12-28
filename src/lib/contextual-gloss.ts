@@ -529,35 +529,82 @@ export function cleanShortChineseGloss(raw: string): string {
  * Resolves the most accurate, concise Chinese gloss for a word or phrase given
  * the article domain and optional surrounding sentence/paragraph context.
  */
+export const GLOSS_REVISION = "2026.12.28-p115";
+
+export type GlossConfidence = "domain" | "general" | "fallback";
+
 export function resolveContextualGlossWithMeta(
   term: string,
   rawGloss: string,
   domain: ArticleDomain = "general",
   contextText?: string
-): { gloss: string; overridden: boolean; domain: ArticleDomain } {
+): {
+  gloss: string;
+  overridden: boolean;
+  domain: ArticleDomain;
+  confidence: GlossConfidence;
+  shouldEscalateToAI: boolean;
+} {
   const key = term.trim().toLowerCase().replace(/\s+/g, " ");
   if (key) {
     if (domain === "tech" && TECH_CONTEXT_GLOSSES[key]) {
-      return { gloss: TECH_CONTEXT_GLOSSES[key], overridden: true, domain: "tech" };
+      return {
+        gloss: TECH_CONTEXT_GLOSSES[key],
+        overridden: true,
+        domain: "tech",
+        confidence: "domain",
+        shouldEscalateToAI: false,
+      };
     }
     if (domain === "business" && BUSINESS_CONTEXT_GLOSSES[key]) {
-      return { gloss: BUSINESS_CONTEXT_GLOSSES[key], overridden: true, domain: "business" };
+      return {
+        gloss: BUSINESS_CONTEXT_GLOSSES[key],
+        overridden: true,
+        domain: "business",
+        confidence: "domain",
+        shouldEscalateToAI: false,
+      };
     }
     if (domain === "academic" && ACADEMIC_CONTEXT_GLOSSES[key]) {
-      return { gloss: ACADEMIC_CONTEXT_GLOSSES[key], overridden: true, domain: "academic" };
+      return {
+        gloss: ACADEMIC_CONTEXT_GLOSSES[key],
+        overridden: true,
+        domain: "academic",
+        confidence: "domain",
+        shouldEscalateToAI: false,
+      };
     }
     if (
       (key === "live in" || key === "lives in" || key === "lived in" || key === "living in") &&
       contextText &&
       NON_RESIDENTIAL_LIVE_IN_OBJECTS.test(contextText)
     ) {
-      return { gloss: "位于；存放在", overridden: true, domain };
+      return {
+        gloss: "位于；存放在",
+        overridden: true,
+        domain,
+        confidence: "domain",
+        shouldEscalateToAI: false,
+      };
     }
     if (GENERAL_CLEAN_GLOSSES[key]) {
-      return { gloss: GENERAL_CLEAN_GLOSSES[key], overridden: true, domain: "general" };
+      return {
+        gloss: GENERAL_CLEAN_GLOSSES[key],
+        overridden: true,
+        domain: "general",
+        confidence: "general",
+        shouldEscalateToAI: false,
+      };
     }
   }
-  return { gloss: cleanShortChineseGloss(rawGloss), overridden: false, domain };
+  const cleaned = cleanShortChineseGloss(rawGloss);
+  return {
+    gloss: cleaned,
+    overridden: false,
+    domain,
+    confidence: "fallback",
+    shouldEscalateToAI: !cleaned || cleaned.length > 24,
+  };
 }
 
 export function resolveContextualGloss(

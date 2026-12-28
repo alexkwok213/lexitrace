@@ -842,14 +842,14 @@ export function AICompanionSidebar({
         {chatLoading && (
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2 text-[11.5px] text-[#86868b]">
-              <div className="flex items-center gap-2">
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0071E3]" />
+              <div role="status" aria-live="polite" className="flex items-center gap-2">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0071E3]" aria-hidden="true" />
                 <span className="tabular-nums">正在思考 · {elapsedSec}s</span>
               </div>
               <button
                 type="button"
                 onClick={stopGeneration}
-                className="text-[11.5px] text-[#6e6e73] hover:text-[#1d1d1f]"
+                className="text-[11.5px] text-[#6e6e73] hover:text-[#1d1d1f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 rounded px-1"
               >
                 停止
               </button>

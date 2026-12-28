@@ -49,6 +49,7 @@ export function SentencesView({
   const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
   const [colorFilter, setColorFilter] = useState<string | null>(null);
   const [notesOnly, setNotesOnly] = useState(false);
+  const [unnotedOnly, setUnnotedOnly] = useState(false);
   const [longOnly, setLongOnly] = useState(false);
   const [sortBy, setSortBy] = useState<"recent" | "longest" | "doc">("recent");
   const [playingId, setPlayingId] = useState<string | null>(null);
@@ -129,6 +130,7 @@ export function SentencesView({
         if (filterMode === "marks" && !isMark) return false;
         if (filterMode === "saved" && isMark) return false;
         if (notesOnly && !h.userNote?.trim()) return false;
+        if (unnotedOnly && h.userNote?.trim()) return false;
         if (longOnly && countSentenceWords(h.selectedText) < 20) return false;
         if (colorFilter && (mark?.color || "").toLowerCase() !== colorFilter.toLowerCase()) {
           return false;
@@ -160,7 +162,7 @@ export function SentencesView({
         return b.createdAt.localeCompare(a.createdAt);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allSentenceItems, deferredQuery, filterMode, colorFilter, notesOnly, longOnly, sortBy, docFilter, docMap]);
+  }, [allSentenceItems, deferredQuery, filterMode, colorFilter, notesOnly, unnotedOnly, longOnly, sortBy, docFilter, docMap]);
 
   const handleCopy = async (s: HighlightItem) => {
     try {
@@ -402,14 +404,34 @@ export function SentencesView({
               <button
                 type="button"
                 aria-pressed={notesOnly}
-                onClick={() => setNotesOnly((v) => !v)}
-                className={`px-2.5 py-1 rounded-full text-[12px] font-medium tabular-nums transition-colors cursor-pointer ${
+                onClick={() => {
+                  setNotesOnly((v) => !v);
+                  setUnnotedOnly(false);
+                }}
+                className={`px-2.5 py-1 rounded-full text-[12px] font-medium tabular-nums transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${
                   notesOnly
                     ? "bg-[#1d1d1f] text-white"
                     : "bg-white text-[#6e6e73] border border-black/[0.07] hover:bg-black/[0.03]"
                 }`}
               >
                 有批注 {notedCount}
+              </button>
+            )}
+            {allSentenceItems.length - notedCount > 0 && (
+              <button
+                type="button"
+                aria-pressed={unnotedOnly}
+                onClick={() => {
+                  setUnnotedOnly((v) => !v);
+                  setNotesOnly(false);
+                }}
+                className={`px-2.5 py-1 rounded-full text-[12px] font-medium tabular-nums transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${
+                  unnotedOnly
+                    ? "bg-[#1d1d1f] text-white"
+                    : "bg-white text-[#6e6e73] border border-black/[0.07] hover:bg-black/[0.03]"
+                }`}
+              >
+                未批注 {allSentenceItems.length - notedCount}
               </button>
             )}
             {longSentenceCount > 0 && (
