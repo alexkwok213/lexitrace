@@ -274,11 +274,11 @@ export function Sidebar({
                   onOpenGlobalSearch();
                   onCloseMobile?.();
                 }}
-                className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-[9px] bg-black/[0.045] hover:bg-black/[0.075] text-[13px] text-[#6e6e73] transition-colors"
+                className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-[9px] bg-black/[0.035] hover:bg-black/[0.06] text-[13px] text-[#6e6e73] transition-colors"
                 title="搜索全库 (⌘K)"
               >
                 <span className="flex items-center gap-2 min-w-0">
-                  <Search className="w-3.5 h-3.5 shrink-0" />
+                  <Search className="w-3.5 h-3.5 shrink-0 opacity-75" />
                   <span className="truncate">搜索知识库…</span>
                 </span>
                 <kbd className="apple-kbd !bg-white/80">
@@ -297,19 +297,19 @@ export function Sidebar({
               onClick={() => handleNav(item.id)}
               className={`w-full flex items-center justify-between px-3 py-2 rounded-[9px] text-[14.5px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${
                 active
-                  ? "bg-black/[0.065] text-[#1d1d1f] font-medium"
-                  : "text-[#3a3a3e] hover:bg-black/[0.04]"
+                  ? "bg-black/[0.06] text-[#1d1d1f] font-medium"
+                  : "text-[#3a3a3e] hover:bg-black/[0.035]"
               }`}
             >
               <span className="flex items-center gap-2.5">
-                <span className={active ? "text-[#0071E3]" : "text-[#6e6e73]"}>
+                <span className={active ? "text-[#1d1d1f]" : "text-[#86868b]"}>
                   {item.icon}
                 </span>
                 {item.label}
               </span>
               {item.count !== undefined && item.count > 0 && (
                 item.showPill ? (
-                  <span className="min-w-[20px] px-1.5 py-0.5 rounded-full bg-[#0071E3] text-white text-[11px] font-semibold text-center leading-none">
+                  <span className="min-w-[20px] px-1.5 py-0.5 rounded-full bg-[#0071E3] text-white text-[11px] font-semibold text-center leading-none tabular-nums">
                     {item.count > 99 ? "99+" : item.count}
                   </span>
                 ) : (
@@ -324,7 +324,7 @@ export function Sidebar({
       </nav>
 
       {/* Footer */}
-      <div className="px-2.5 pb-3 pt-2 border-t border-black/[0.06] space-y-0.5">
+      <div className="px-2.5 pb-3 pt-2 border-t border-black/[0.05] space-y-0.5">
         {isCloudUser ? (
           <button
             onClick={() => handleNav("account")}
@@ -333,11 +333,11 @@ export function Sidebar({
             data-testid="sidebar-account-btn"
             className={`w-full flex items-center gap-1.5 px-3 py-2 rounded-[9px] transition-colors ${
               activeTab === "account"
-                ? "bg-black/[0.065]"
-                : "hover:bg-black/[0.04]"
+                ? "bg-black/[0.06]"
+                : "hover:bg-black/[0.035]"
             }`}
           >
-            <span className="-ml-1 w-6 h-6 rounded-full bg-[#0071E3] text-white text-[11.5px] font-semibold flex items-center justify-center shrink-0 select-none">
+            <span className="-ml-1 w-6 h-6 rounded-full bg-[#1d1d1f] text-white text-[11px] font-semibold flex items-center justify-center shrink-0 select-none">
               {avatarChar}
             </span>
             <span className="flex-1 min-w-0 text-left">

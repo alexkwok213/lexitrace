@@ -1166,11 +1166,11 @@ export function VocabView({
                           key={c.id}
                           type="button"
                           onClick={() => onOpenConcept?.(c.title)}
-                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-purple-500/10 text-purple-700 hover:bg-purple-500/18 text-[11.5px] font-medium transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/[0.045] text-[#1d1d1f] hover:bg-[#0071E3]/10 hover:text-[#0071E3] text-[11.5px] font-medium transition-colors cursor-pointer"
                           title={`跳转到概念卡「${c.title}」`}
                         >
                           <span>{c.title}</span>
-                          {onOpenConcept && <ArrowUpRight className="w-3 h-3 opacity-70" />}
+                          {onOpenConcept && <ArrowUpRight className="w-3 h-3 opacity-65" />}
                         </button>
                       ))}
                     </div>
@@ -1232,7 +1232,7 @@ export function VocabView({
                         className={`px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer ${
                           activeCard.status === st
                             ? st === "mastered"
-                              ? "bg-emerald-600 text-white shadow-xs"
+                              ? "bg-[#1d1d1f] text-white shadow-xs"
                               : "bg-white text-[#1d1d1f] shadow-xs"
                             : "text-[#6e6e73] hover:text-[#1d1d1f]"
                         }`}
@@ -1259,7 +1259,7 @@ export function VocabView({
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     {saveFeedback && (
-                      <span className="inline-flex items-center gap-1 text-[11.5px] text-emerald-600 font-medium">
+                      <span className="inline-flex items-center gap-1 text-[11.5px] text-[#0071E3] font-medium">
                         <Check className="w-3 h-3" /> {saveFeedback}
                       </span>
                     )}
@@ -1306,7 +1306,7 @@ export function VocabView({
                     {activeCard.personalNote ? (
                       <div
                         onDoubleClick={() => openMemoryEditor(true)}
-                        className="rounded-xl bg-amber-50/80 border border-amber-200/70 px-3.5 py-2.5 text-[13px] text-[#5c4813] leading-relaxed whitespace-pre-line"
+                        className="rounded-xl bg-white border border-black/[0.06] border-l-2 border-l-[#1d1d1f]/30 px-3.5 py-2.5 text-[13px] text-[#3a3a3e] leading-relaxed whitespace-pre-line"
                       >
                         <span className="font-semibold text-amber-800 mr-1.5">记忆备注</span>
                         {activeCard.personalNote}

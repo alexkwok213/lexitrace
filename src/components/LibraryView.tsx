@@ -1245,12 +1245,16 @@ export function LibraryView({
                   aria-pressed={reinforceOnly}
                   onClick={() => setReinforceOnly((v) => !v)}
                   title="筛选未读完且包含你在学生词的文章，边读边复现记忆"
-                  className={`px-2.5 py-1 rounded-full transition-colors whitespace-nowrap font-medium ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full transition-colors whitespace-nowrap font-medium ${
                     reinforceOnly
-                      ? "bg-emerald-600 text-white"
-                      : "bg-emerald-50 text-emerald-700 border border-emerald-200/80 hover:bg-emerald-100"
+                      ? "bg-[#0071E3] text-white"
+                      : "bg-white text-[#1d1d1f] border border-black/[0.08] hover:border-[#0071E3]/40 hover:text-[#0071E3]"
                   }`}
                 >
+                  <span
+                    aria-hidden="true"
+                    className={`w-1.5 h-1.5 rounded-full ${reinforceOnly ? "bg-white" : "bg-[#0071E3]"}`}
+                  />
                   以读代背 · 含在学生词 ({reinforceDocCount})
                 </button>
               )}
@@ -1429,7 +1433,7 @@ export function LibraryView({
                       {lv && lv.total > 0 && (
                         <span
                           title={`以读代背 · 含在学生词：${lv.words.join(", ")}`}
-                          className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium text-[11px] whitespace-nowrap"
+                          className="px-2 py-0.5 rounded-full bg-[#0071E3]/[0.08] text-[#0071E3] font-medium text-[11px] whitespace-nowrap"
                         >
                           含 {lv.total} 个在学生词
                         </span>

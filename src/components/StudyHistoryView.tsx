@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useDeferredValue, useMemo, useState } from "react";
 import {
   Search,
   Volume2,
@@ -131,8 +131,9 @@ export function StudyHistoryView({
       .sort((a, b) => new Date(b.lastReadAt).getTime() - new Date(a.lastReadAt).getTime());
   }, [readingProgress, docMap]);
 
+  const deferredQuery = useDeferredValue(query);
   const filteredLookups = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     return lookupHistory.filter((item) => {
       const key = (item.lemma || item.selectedText).toLowerCase();
       const freq = lookupFreqMap.get(key) || 1;
@@ -147,7 +148,7 @@ export function StudyHistoryView({
         item.contextSentence.toLowerCase().includes(q)
       );
     });
-  }, [lookupHistory, filter, query, lookupFreqMap]);
+  }, [lookupHistory, filter, deferredQuery, lookupFreqMap]);
 
   const showToast = (msg: string) => {
     setToast(msg);

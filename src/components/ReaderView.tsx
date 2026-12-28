@@ -44,6 +44,7 @@ import {
   Printer,
   Plus,
   BookMarked,
+  SlidersHorizontal,
 } from "lucide-react";
 import { AICompanionSidebar } from "@/components/AICompanionSidebar";
 import { selectParagraphsForGuide } from "@/lib/ai-context";
@@ -75,7 +76,11 @@ import {
   loadKnownWords,
   saveKnownWords,
 } from "@/lib/learner-flow";
-import { fetchDictionaryCached, peekDictionaryCache } from "@/lib/dict-client-cache";
+import {
+  fetchDictionaryCached,
+  peekDictionaryCache,
+  prefetchDictionaryWords,
+} from "@/lib/dict-client-cache";
 import {
   getPdfTotalPages,
   paragraphForPdfPage,
@@ -415,6 +420,7 @@ export function ReaderView({
   const [lineSpacing, setLineSpacing] = useState<"compact" | "normal" | "relaxed">("normal");
   const [showReaderTools, setShowReaderTools] = useState(false);
   const [showAppearanceMenu, setShowAppearanceMenu] = useState(false);
+  const [showGuideOptions, setShowGuideOptions] = useState(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [tapLookupEnabled, setTapLookupEnabled] = useState(true);
   const [autoSpeakOnLookup, setAutoSpeakOnLookup] = useState(false);
@@ -1109,6 +1115,14 @@ export function ReaderView({
     guideVocabLevel,
   ]);
 
+  useEffect(() => {
+    if (readerMode !== "guide" || !showGuideAnnotations || preReadWarmupItems.length === 0) return;
+    return prefetchDictionaryWords(
+      preReadWarmupItems.map((item) => item.label),
+      { maxItems: 6, maxConcurrent: 2 }
+    );
+  }, [readerMode, showGuideAnnotations, preReadWarmupItems]);
+
   const savedSentenceSet = useMemo(() => {
     const set = new Set<string>();
     for (const h of docHighlights) {
@@ -1391,9 +1405,10 @@ export function ReaderView({
           clearPopup({ stopAudio: true });
           return;
         }
-        if (showAppearanceMenu || showReaderTools) {
+        if (showAppearanceMenu || showReaderTools || showGuideOptions) {
           setShowAppearanceMenu(false);
           setShowReaderTools(false);
+          setShowGuideOptions(false);
           return;
         }
         if (vocabDrawerOpen) {
@@ -1571,6 +1586,12 @@ export function ReaderView({
       ) {
         setShowAppearanceMenu(false);
       }
+      if (
+        !target.closest("[data-guide-options-popover]") &&
+        !target.closest("[data-guide-options-btn]")
+      ) {
+        setShowGuideOptions(false);
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     document.addEventListener("pointerdown", onPointerDown);
@@ -1584,6 +1605,7 @@ export function ReaderView({
     action,
     showAppearanceMenu,
     showReaderTools,
+    showGuideOptions,
     docSearchOpen,
     showShortcutsModal,
     vocabDrawerOpen,
@@ -3877,10 +3899,10 @@ export function ReaderView({
       )}
 
       {/* Main Editorial Reading Column */}
-      <div className={`flex-1 flex flex-col h-full overflow-hidden ${ts.bg} relative`}>
+      <div className={`flex-1 min-w-0 flex flex-col h-full overflow-hidden ${ts.bg} relative`}>
         {/* Top Bar: Apple toolbar (aligned to 52px with sidebar brand & companion header) */}
         <header
-          className={`@container h-[52px] relative shrink-0 border-b ${ts.border} px-2 sm:px-4 flex items-center justify-between gap-1 ${ts.headerBg} ${
+          className={`@container h-[52px] relative shrink-0 border-b ${ts.border} px-2 sm:px-4 flex items-center justify-between gap-2 ${ts.headerBg} ${
             showReaderTools ? "z-40" : "z-20"
           }`}
         >
@@ -3917,207 +3939,258 @@ export function ReaderView({
               <Home className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">主页</span>
             </button>
-            <div data-reader-tools className="min-w-0 flex-1"
-              onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setShowReaderTools(false); }}
+
+            <select
+              value={activeDoc.id}
+              onChange={(e) => { onSelectDoc(e.target.value); setShowReaderTools(false); }}
+              className={`apple-select text-[13px] font-medium rounded-lg !pl-2.5 !pr-7 py-1.5 h-8 flex-1 max-w-[380px] min-w-0 truncate focus:outline-none border ${
+                activeCustomPalette
+                  ? `${ts.title} bg-transparent border-[var(--lexi-page-border)]`
+                  : isDarkSurface
+                    ? "text-zinc-200 bg-white/[0.06] border-white/10 hover:bg-white/[0.1]"
+                    : "text-[#1d1d1f] bg-transparent hover:bg-black/[0.045] border-transparent"
+              }`}
+              aria-label="切换文章"
             >
+              {documents.map((d) => (
+                <option className="bg-white text-zinc-900" key={d.id} value={d.id}>
+                  {d.title}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              title="全文搜索当前文章 / 整本 PDF (/)"
+              aria-label="全文搜索"
+              aria-pressed={docSearchOpen}
+              onClick={() => {
+                setShowReaderTools(false);
+                setDocSearchOpen((v) => {
+                  const next = !v;
+                  if (next) setTimeout(() => docSearchInputRef.current?.focus(), 20);
+                  return next;
+                });
+              }}
+              className={`shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${
+                docSearchOpen
+                  ? "bg-[#0071E3]/10 text-[#0071E3]"
+                  : `${ts.muted} hover:bg-current/[0.07]`
+              }`}
+            >
+              <Search size={15} />
+            </button>
+
+            {tocItems.length >= 2 && (
               <button
-                aria-label="阅读工具"
+                onClick={() => handleToggleReaderLeftTab("toc")}
+                aria-label="章节目录"
+                aria-pressed={(!leftSidebarCollapsed && leftPanelTab === "toc") || (mobileTocOpen && mobileLeftTab === "toc")}
+                title="章节目录"
+                className={`h-8 px-2 rounded-lg items-center gap-1 text-[12px] font-medium shrink-0 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${ts.muted} hover:bg-current/[0.07] ${
+                  renderUnifiedLeftSidebar && !leftSidebarCollapsed ? "hidden" : "hidden sm:inline-flex"
+                } ${
+                  !leftSidebarCollapsed && leftPanelTab === "toc"
+                    ? "lg:!bg-[#0071E3]/10 lg:!text-[#0071E3]"
+                    : ""
+                } ${
+                  mobileTocOpen && mobileLeftTab === "toc"
+                    ? "max-lg:!bg-[#0071E3]/10 max-lg:!text-[#0071E3]"
+                    : ""
+                }`}
+              >
+                <List className="w-4 h-4" />
+              </button>
+            )}
+
+            <div data-reader-tools className="relative shrink-0">
+              <button
+                type="button"
+                title="更多阅读工具"
+                aria-label="更多阅读工具"
                 aria-expanded={showReaderTools}
                 onClick={() => {
                   const next = !showReaderTools;
                   if (next) {
                     setShowAppearanceMenu(false);
+                    setShowGuideOptions(false);
                     clearPopup();
                   }
                   setShowReaderTools(next);
                 }}
-                className={`flex @[600px]:hidden items-center justify-center size-8 rounded-lg ${ts.muted} hover:bg-current/[0.07]`}
+                className={`relative flex items-center justify-center w-8 h-8 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${
+                  showReaderTools
+                    ? "bg-[#0071E3]/10 text-[#0071E3]"
+                    : `${ts.muted} hover:bg-current/[0.07]`
+                }`}
               >
-                <Ellipsis size={19} />
+                <Ellipsis size={17} />
+                {focusMode && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#0071E3]"
+                  />
+                )}
               </button>
-              <div
-                onClick={e => { if ((e.target as Element).closest("button, a")) setShowReaderTools(false); }}
-                className={`flex items-center gap-1 @max-[600px]:absolute @max-[600px]:left-2 @max-[600px]:top-12
-                  @max-[600px]:w-56 @max-[600px]:flex-col @max-[600px]:items-stretch @max-[600px]:p-2
-                  @max-[600px]:rounded-2xl @max-[600px]:border @max-[600px]:shadow-xl ${ts.border} ${ts.headerBg}
-                  @max-[600px]:[&>button]:h-10 @max-[600px]:[&>button]:gap-3 @max-[600px]:[&>button]:text-sm
-                  ${showReaderTools ? "" : "@max-[600px]:hidden"}`}
-              >
-                <select
-                  value={activeDoc.id}
-                  onChange={(e) => { onSelectDoc(e.target.value); setShowReaderTools(false); }}
-                  className={`apple-select text-[13px] font-medium rounded-lg !pl-2.5 !pr-7 py-1.5 h-8 w-full max-w-[340px] min-w-0 truncate focus:outline-none border ${
-                    activeCustomPalette
-                      ? `${ts.title} bg-transparent border-[var(--lexi-page-border)]`
-                      : isDarkSurface
-                        ? "text-zinc-200 bg-white/[0.06] border-white/10 hover:bg-white/[0.1]"
-                        : "text-[#1d1d1f] bg-transparent hover:bg-black/[0.045] border-transparent"
-                  }`}
-                  aria-label="切换文章"
-                >
-                  {documents.map((d) => (
-                    <option className="bg-white text-zinc-900" key={d.id} value={d.id}>
-                      {d.title}
-                    </option>
-                  ))}
-                </select>
-                <button title="版本历史" aria-label="版本历史" onClick={() => setAction({ mode: "history" })}
-                  className={`shrink-0 inline-flex items-center gap-1 px-2 h-8 rounded-lg text-xs hover:bg-current/[0.07] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${ts.muted}`}>
-                  <History size={16}/><span className="@[600px]:hidden">版本历史</span>
-                </button>
-                <button
-                  title="导出 Obsidian Markdown 笔记"
-                  aria-label="导出 Obsidian Markdown 笔记"
-                  onClick={() => {
-                    const md = exportArticleToObsidianMarkdown({
-                      doc: activeDoc,
-                      highlights,
-                      vocabCards,
-                      cornellNote,
-                      concepts,
-                      guideAnnotations: buildMergedGuideAnnotationsForExport(),
-                    });
-                    downloadTextFile(buildObsidianFilename(activeDoc.title), md);
-                    showToast("已导出 Obsidian Markdown 笔记（含讲解拆解）");
+
+              {showReaderTools && (
+                <div
+                  role="menu"
+                  aria-label="更多阅读工具"
+                  onClick={(e) => {
+                    if ((e.target as Element).closest("button, a")) setShowReaderTools(false);
                   }}
-                  className={`shrink-0 inline-flex items-center gap-1 px-2 h-8 rounded-lg text-xs hover:bg-current/[0.07] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${ts.muted}`}
-                >
-                  <Download size={16} /><span className="@[600px]:hidden">导出 Obsidian</span>
-                </button>
-                <button
-                  title="打印 / 另存双语精读讲义 (PDF)"
-                  aria-label="打印双语精读讲义"
-                  onClick={() => {
-                    const html = exportArticleToPrintableHtml({
-                      doc: activeDoc,
-                      highlights,
-                      vocabCards,
-                      cornellNote,
-                      concepts,
-                      translations,
-                      guideAnnotations: buildMergedGuideAnnotationsForExport(),
-                    });
-                    if (!openPrintableHtmlWindow(html)) {
-                      downloadTextFile(
-                        buildObsidianFilename(activeDoc.title).replace(/\.md$/i, ".html"),
-                        html,
-                        "text/html;charset=utf-8"
-                      );
-                      showToast("浏览器拦截了打印窗口，已下载精读讲义 HTML");
-                    }
-                  }}
-                  className={`shrink-0 inline-flex items-center gap-1 px-2 h-8 rounded-lg text-xs hover:bg-current/[0.07] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${ts.muted}`}
-                >
-                  <Printer size={16} /><span className="@[600px]:hidden">精读讲义</span>
-                </button>
-                <button
-                  type="button"
-                  title="全文搜索当前文章 / 整本 PDF (/)"
-                  aria-label="全文搜索"
-                  aria-pressed={docSearchOpen}
-                  onClick={() => {
-                    setShowReaderTools(false);
-                    setDocSearchOpen((v) => {
-                      const next = !v;
-                      if (next) setTimeout(() => docSearchInputRef.current?.focus(), 20);
-                      return next;
-                    });
-                  }}
-                  className={`shrink-0 inline-flex items-center gap-1 px-2 h-8 rounded-lg text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${
-                    docSearchOpen
-                      ? "bg-[#0071E3]/10 text-[#0071E3] font-medium"
-                      : `${ts.muted} hover:bg-current/[0.07]`
+                  className={`absolute left-0 top-10 w-56 rounded-2xl p-1.5 z-50 space-y-0.5 ${
+                    isDarkSurface
+                      ? "bg-[#242427] text-zinc-100 border border-white/10 shadow-2xl"
+                      : "apple-popover"
                   }`}
                 >
-                  <Search size={16} /><span className="@[600px]:hidden">全文搜索</span>
-                </button>
-                <button
-                  type="button"
-                  title={focusMode ? "退出专注逐段模式 (F)" : "开启专注逐段模式 (F)"}
-                  aria-label="专注逐段模式"
-                  aria-pressed={focusMode}
-                  onClick={() => {
-                    const next = !focusMode;
-                    updateFocusMode(next);
-                    showToast(next ? "已开启专注逐段模式 (F)" : "已关闭专注模式");
-                  }}
-                  className={`shrink-0 inline-flex items-center gap-1 px-2 h-8 rounded-lg text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${
-                    focusMode
-                      ? "bg-[#0071E3]/10 text-[#0071E3] font-medium"
-                      : `${ts.muted} hover:bg-current/[0.07]`
-                  }`}
-                >
-                  <Focus size={16} /><span className="@[600px]:hidden">专注模式</span>
-                </button>
-                <button
-                  type="button"
-                  title="快捷键速查 (?)"
-                  aria-label="快捷键速查"
-                  onClick={() => {
-                    setShowReaderTools(false);
-                    setShowShortcutsModal(true);
-                  }}
-                  className={`shrink-0 inline-flex items-center gap-1 px-2 h-8 rounded-lg text-xs hover:bg-current/[0.07] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${ts.muted}`}
-                >
-                  <Keyboard size={16} /><span className="@[600px]:hidden">快捷键</span>
-                </button>
-                {tocItems.length >= 2 && (
                   <button
-                    onClick={() => handleToggleReaderLeftTab("toc")}
-                    aria-label="章节目录"
-                    aria-pressed={(!leftSidebarCollapsed && leftPanelTab === "toc") || (mobileTocOpen && mobileLeftTab === "toc")}
-                    title="章节目录"
-                    className={`h-8 px-2 rounded-lg items-center gap-1 text-[12px] font-medium shrink-0 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${ts.muted} hover:bg-current/[0.07] ${
-                      renderUnifiedLeftSidebar && !leftSidebarCollapsed ? "inline-flex lg:hidden" : "inline-flex"
-                    } ${
-                      !leftSidebarCollapsed && leftPanelTab === "toc"
-                        ? "lg:!bg-[#0071E3]/10 lg:!text-[#0071E3]"
-                        : ""
-                    } ${
-                      mobileTocOpen && mobileLeftTab === "toc"
-                        ? "max-lg:!bg-[#0071E3]/10 max-lg:!text-[#0071E3]"
-                        : ""
+                    type="button"
+                    role="menuitem"
+                    aria-pressed={focusMode}
+                    onClick={() => {
+                      const next = !focusMode;
+                      updateFocusMode(next);
+                      showToast(next ? "已开启专注逐段模式 (F)" : "已关闭专注模式");
+                    }}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] transition-colors ${
+                      focusMode
+                        ? isDarkSurface
+                          ? "bg-[#64D2FF]/15 text-[#64D2FF] font-medium"
+                          : "bg-[#0071E3]/10 text-[#0071E3] font-medium"
+                        : "hover:bg-current/[0.07]"
                     }`}
                   >
-                    <List className="w-4 h-4" />
-                    <span className="@[600px]:hidden">章节目录</span>
+                    <span className="inline-flex items-center gap-2.5">
+                      <Focus size={15} className="opacity-75" />
+                      <span>专注逐段模式</span>
+                    </span>
+                    <kbd className="text-[11px] opacity-55 font-sans">F</kbd>
                   </button>
-                )}
-                <button
-                  onClick={() => handleToggleReaderLeftTab("marks")}
-                  aria-label="划线与批注列表"
-                  aria-pressed={(!leftSidebarCollapsed && leftPanelTab === "marks") || (mobileTocOpen && mobileLeftTab === "marks")}
-                  title="划线与批注"
-                  className={`h-8 px-2 rounded-lg items-center gap-1 text-[12px] font-medium shrink-0 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 ${ts.muted} hover:bg-current/[0.07] ${
-                    renderUnifiedLeftSidebar && !leftSidebarCollapsed ? "inline-flex lg:hidden" : "inline-flex"
-                  } ${
-                    !leftSidebarCollapsed && leftPanelTab === "marks"
-                      ? "lg:!bg-[#0071E3]/10 lg:!text-[#0071E3]"
-                      : ""
-                  } ${
-                    mobileTocOpen && mobileLeftTab === "marks"
-                      ? "max-lg:!bg-[#0071E3]/10 max-lg:!text-[#0071E3]"
-                      : ""
-                  }`}
-                >
-                  <MarkStyleGlyph style="highlight" className="w-4 h-4" />
-                  <span className="@[600px]:hidden">划线与批注</span>
-                  {docSentences.length > 0 && (
-                    <span className="text-[11px] tabular-nums opacity-75">{docSentences.length}</span>
+
+                  {tocItems.length >= 2 && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleToggleReaderLeftTab("toc")}
+                      className="w-full sm:hidden flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] hover:bg-current/[0.07] transition-colors"
+                    >
+                      <span className="inline-flex items-center gap-2.5">
+                        <List size={15} className="opacity-75" />
+                        <span>章节目录</span>
+                      </span>
+                    </button>
                   )}
-                </button>
-                {activeDoc.sourceUrl && /^https?:\/\//i.test(activeDoc.sourceUrl) && (
-                  <a
-                    href={activeDoc.sourceUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={`hidden @max-[600px]:inline-flex items-center gap-3 px-2 h-10 rounded-lg text-sm hover:bg-current/[0.07] ${ts.muted}`}
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleToggleReaderLeftTab("marks")}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] hover:bg-current/[0.07] transition-colors ${
+                      renderUnifiedLeftSidebar && !leftSidebarCollapsed ? "lg:hidden" : ""
+                    }`}
                   >
-                    <ExternalLink className="w-4 h-4" />
-                    <span>打开原文网页</span>
-                  </a>
-                )}
-              </div>
+                    <span className="inline-flex items-center gap-2.5">
+                      <MarkStyleGlyph style="highlight" className="w-4 h-4 opacity-75" />
+                      <span>划线与批注</span>
+                    </span>
+                    {docSentences.length > 0 && (
+                      <span className="text-[11px] tabular-nums opacity-55">{docSentences.length}</span>
+                    )}
+                  </button>
+
+                  <div className={`my-1 border-t ${ts.border}`} />
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      const md = exportArticleToObsidianMarkdown({
+                        doc: activeDoc,
+                        highlights,
+                        vocabCards,
+                        cornellNote,
+                        concepts,
+                        guideAnnotations: buildMergedGuideAnnotationsForExport(),
+                      });
+                      downloadTextFile(buildObsidianFilename(activeDoc.title), md);
+                      showToast("已导出 Obsidian Markdown 笔记（含讲解拆解）");
+                    }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[13px] hover:bg-current/[0.07] transition-colors"
+                  >
+                    <Download size={15} className="opacity-75" />
+                    <span>导出 Obsidian 笔记</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      const html = exportArticleToPrintableHtml({
+                        doc: activeDoc,
+                        highlights,
+                        vocabCards,
+                        cornellNote,
+                        concepts,
+                        translations,
+                        guideAnnotations: buildMergedGuideAnnotationsForExport(),
+                      });
+                      if (!openPrintableHtmlWindow(html)) {
+                        downloadTextFile(
+                          buildObsidianFilename(activeDoc.title).replace(/\.md$/i, ".html"),
+                          html,
+                          "text/html;charset=utf-8"
+                        );
+                        showToast("浏览器拦截了打印窗口，已下载精读讲义 HTML");
+                      }
+                    }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[13px] hover:bg-current/[0.07] transition-colors"
+                  >
+                    <Printer size={15} className="opacity-75" />
+                    <span>打印精读讲义 (PDF)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => setAction({ mode: "history" })}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[13px] hover:bg-current/[0.07] transition-colors"
+                  >
+                    <History size={15} className="opacity-75" />
+                    <span>版本历史</span>
+                  </button>
+
+                  <div className={`my-1 border-t ${ts.border}`} />
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => setShowShortcutsModal(true)}
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] hover:bg-current/[0.07] transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <Keyboard size={15} className="opacity-75" />
+                      <span>快捷键速查</span>
+                    </span>
+                    <kbd className="text-[11px] opacity-55 font-sans">?</kbd>
+                  </button>
+
+                  {activeDoc.sourceUrl && /^https?:\/\//i.test(activeDoc.sourceUrl) && (
+                    <a
+                      href={activeDoc.sourceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      role="menuitem"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[13px] hover:bg-current/[0.07] transition-colors"
+                    >
+                      <ExternalLink size={15} className="opacity-75" />
+                      <span>打开原文网页</span>
+                    </a>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -4740,58 +4813,68 @@ export function ReaderView({
             )}
 
             {/* Editorial Header */}
-            {page === 0 && <div className="mb-8">
-              <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] ${ts.muted} mb-3`}>
-                {activeDoc.author && <span>{activeDoc.author}</span>}
-                {activeDoc.author && <span>·</span>}
-                {formatPublishedAt(activeDoc.meta?.publishedAt) ? (
-                  <span title={`导入于 ${activeDoc.createdAt.slice(0, 10)}`}>
-                    发布于 {formatPublishedAt(activeDoc.meta?.publishedAt)}
-                  </span>
-                ) : (
-                  <span title="导入日期">{activeDoc.createdAt.slice(0, 10)}</span>
-                )}
-                {activeDoc.subtitle && (
-                  <>
-                    <span>·</span>
-                    <span className="truncate max-w-[260px]">{activeDoc.subtitle}</span>
-                  </>
-                )}
-                {readingMetrics && readingMetrics.wordCount > 0 && (
-                  <>
-                    <span>·</span>
-                    <span
-                      title={`约 ${readingMetrics.wordCount.toLocaleString()} 英文词${readingMetrics.avgSentenceWords > 0 ? ` · 平均句长 ${readingMetrics.avgSentenceWords} 词` : ""}`}
-                    >
-                      约 {readingMetrics.estimatedMinutes} 分钟 · {readingMetrics.difficultyLabel}
+            {page === 0 && (() => {
+              const rawSubtitle = (activeDoc.subtitle || "").trim();
+              const isMechanicalSubtitle =
+                !rawSubtitle ||
+                /^本地文件\s*[:：]/.test(rawSubtitle) ||
+                rawSubtitle.toLowerCase().startsWith(activeDoc.title.trim().slice(0, 20).toLowerCase());
+              const displaySubtitle = isMechanicalSubtitle ? "" : rawSubtitle;
+              return (
+              <div className="mb-8">
+                <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] ${ts.muted} mb-3`}>
+                  {activeDoc.author && <span>{activeDoc.author}</span>}
+                  {activeDoc.author && <span>·</span>}
+                  {formatPublishedAt(activeDoc.meta?.publishedAt) ? (
+                    <span title={`导入于 ${activeDoc.createdAt.slice(0, 10)}`}>
+                      发布于 {formatPublishedAt(activeDoc.meta?.publishedAt)}
                     </span>
+                  ) : (
+                    <span title="导入日期">{activeDoc.createdAt.slice(0, 10)}</span>
+                  )}
+                  {displaySubtitle && (
+                    <>
+                      <span>·</span>
+                      <span className="truncate max-w-[260px]">{displaySubtitle}</span>
+                    </>
+                  )}
+                  {readingMetrics && readingMetrics.wordCount > 0 && (
+                    <>
+                      <span>·</span>
+                      <span
+                        title={`约 ${readingMetrics.wordCount.toLocaleString()} 英文词${readingMetrics.avgSentenceWords > 0 ? ` · 平均句长 ${readingMetrics.avgSentenceWords} 词` : ""}`}
+                      >
+                        约 {readingMetrics.estimatedMinutes} 分钟 · {readingMetrics.difficultyLabel}
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                {readerMode === "original" ? (
+                  <h1
+                    className={`font-serif-reading text-balance text-[clamp(26px,2.25vw,40px)] font-semibold ${ts.title} tracking-[-0.02em] leading-[1.2]`}
+                  >
+                    {activeDoc.title}
+                  </h1>
+                ) : (
+                  <>
+                    <h1
+                      className={`text-[clamp(24px,2vw,34px)] font-bold ${ts.title} tracking-[-0.02em] leading-[1.28]`}
+                    >
+                      {guide?.zhTitle || activeDoc.title}
+                    </h1>
+                    {guide?.zhTitle && (
+                      <p className={`font-serif-reading text-[16px] ${ts.muted} mt-2.5 leading-snug`}>
+                        {activeDoc.title}
+                      </p>
+                    )}
                   </>
                 )}
               </div>
+              );
+            })()}
 
-              {readerMode === "original" ? (
-                <h1
-                  className={`font-serif-reading text-balance text-[clamp(26px,2.25vw,40px)] font-semibold ${ts.title} tracking-[-0.02em] leading-[1.2]`}
-                >
-                  {activeDoc.title}
-                </h1>
-              ) : (
-                <>
-                  <h1
-                    className={`text-[clamp(24px,2vw,34px)] font-bold ${ts.title} tracking-tight leading-[1.3]`}
-                  >
-                    {guide?.zhTitle || activeDoc.title}
-                  </h1>
-                  {guide?.zhTitle && (
-                    <p className={`font-serif-reading text-base ${ts.muted} mt-2`}>
-                      {activeDoc.title}
-                    </p>
-                  )}
-                </>
-              )}
-            </div>}
-
-            {/* GUIDE MODE TOP SECTIONS */}
+            {/* GUIDE MODE TOP SECTIONS — Steve Jobs Editorial Minimalism */}
             {readerMode === "guide" && (() => {
               let pagePhraseCount = 0;
               let pageStructureCount = 0;
@@ -4821,292 +4904,388 @@ export function ReaderView({
                 activeDoc.paragraphs.slice(pageStart, pageEnd),
                 pageAdvancedCount
               );
+              const activeGuideOptionCount = [
+                showInlineGloss && guideVocabLevel !== "off",
+                showChunking,
+                quizFirstMode,
+                blurChinese,
+                clozeRereadMode,
+                bilingualLayout === "split",
+              ].filter(Boolean).length;
+              const accentClass = isDarkSurface
+                ? "bg-[#64D2FF]/15 text-[#64D2FF] border-[#64D2FF]/35 font-medium"
+                : "bg-[#0071E3]/10 text-[#0071E3] border-[#0071E3]/30 font-medium";
+              const idleClass = `${ts.border} ${ts.muted} hover:bg-current/[0.06]`;
+              const metaParts = [
+                readability.wordCount > 0
+                  ? `${readability.zoneLabel} · 覆盖 ~${readability.knownCoveragePct}%`
+                  : "",
+                pagePhraseCount > 0 ? `${dictSourceLabel} ${pagePhraseCount} 词组` : "",
+                pageAdvancedCount > 0
+                  ? `${guideVocabLevelLabel(guideVocabLevel)} ${pageAdvancedCount} 词`
+                  : "",
+                pageStructureCount > 0 ? `${pageStructureCount} 处句式` : "",
+              ].filter(Boolean);
+
               return (
-              <div className="mb-9 space-y-7">
-                <div
-                  className={`rounded-2xl border ${ts.subtleCard} p-4 space-y-3`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className={`text-[13px] font-medium ${ts.title}`}>双语精读讲解</span>
-                        {readability.wordCount > 0 && (
-                          <span
-                            className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10.5px] font-medium ${
-                              readability.zone === "comfort"
-                                ? isDarkSurface
-                                  ? "bg-emerald-400/15 text-emerald-300"
-                                  : "bg-emerald-500/10 text-emerald-700"
-                                : readability.zone === "challenge"
-                                ? isDarkSurface
-                                  ? "bg-amber-400/15 text-amber-300"
-                                  : "bg-amber-500/10 text-amber-700"
-                                : isDarkSurface
-                                ? "bg-[#64D2FF]/15 text-[#64D2FF]"
-                                : "bg-[#0071E3]/10 text-[#0071E3]"
-                            }`}
-                            title={`本页约 ${readability.wordCount} 词 · 平均句长 ${readability.avgSentenceWords} 词 · 长难句 ${readability.longSentenceCount} 句`}
-                          >
-                            <span>{readability.zoneLabel}</span>
-                            <span className="opacity-75 tabular-nums">
-                              覆盖 ~{readability.knownCoveragePct}% · 均句 {readability.avgSentenceWords} 词
-                              {readability.longSentenceCount > 0 ? ` · 长句 ${readability.longSentenceCount}` : ""}
+              <div className="mb-9 space-y-8">
+                {/* Quiet single-line editorial bar */}
+                <div className={`relative border-y ${ts.border} py-3`}>
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                    <div
+                      className={`text-[12px] ${ts.muted} tabular-nums flex items-center gap-2 min-w-0`}
+                      title={
+                        readability.wordCount > 0
+                          ? `本页约 ${readability.wordCount} 词 · 平均句长 ${readability.avgSentenceWords} 词 · 长难句 ${readability.longSentenceCount} 句`
+                          : "双语精读讲解"
+                      }
+                    >
+                      {scanningPhrases ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin opacity-70" />
+                          <span>正在扫描本页词组与超纲词…</span>
+                        </span>
+                      ) : metaParts.length > 0 ? (
+                        <span className="truncate">{metaParts.join(" · ")}</span>
+                      ) : (
+                        <span>双语精读讲解 · 自动标注词组与超纲词</span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {clozeRereadMode && docWordCards.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setClozeRereadMode(false);
+                            setRevealedClozeKeys(new Set());
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] tabular-nums transition-colors ${accentClass}`}
+                          title="点击退出挖空重读模式 (C)"
+                        >
+                          <span>挖空重读 · 已回忆 {revealedClozeKeys.size}</span>
+                          <X className="w-3 h-3 opacity-70" />
+                        </button>
+                      )}
+
+                      {guide && (
+                        <button
+                          type="button"
+                          onClick={() => setShowTranslations((v) => !v)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg text-[12.5px] transition-colors ${ts.muted} hover:bg-current/[0.07]`}
+                          title={showTranslations ? "隐藏中文译文" : "显示中文译文"}
+                        >
+                          {showTranslations ? (
+                            <EyeOff className="w-3.5 h-3.5 opacity-80" />
+                          ) : (
+                            <Eye className="w-3.5 h-3.5 opacity-80" />
+                          )}
+                          <span>{showTranslations ? "隐藏译文" : "显示译文"}</span>
+                        </button>
+                      )}
+
+                      <div className="relative">
+                        <button
+                          type="button"
+                          data-guide-options-btn
+                          aria-expanded={showGuideOptions}
+                          aria-label="精读选项"
+                          onClick={() => {
+                            const next = !showGuideOptions;
+                            if (next) {
+                              setShowAppearanceMenu(false);
+                              setShowReaderTools(false);
+                            }
+                            setShowGuideOptions(next);
+                          }}
+                          className={`inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg text-[12.5px] transition-colors ${
+                            showGuideOptions
+                              ? isDarkSurface
+                                ? "bg-[#64D2FF]/15 text-[#64D2FF] font-medium"
+                                : "bg-[#0071E3]/10 text-[#0071E3] font-medium"
+                              : `${ts.muted} hover:bg-current/[0.07]`
+                          }`}
+                          title="配置词组标注、超纲词、防剧透、挖空重读与讲解视角"
+                        >
+                          <SlidersHorizontal className="w-3.5 h-3.5 opacity-80" />
+                          <span>精读选项</span>
+                          {activeGuideOptionCount > 0 && (
+                            <span
+                              className={`text-[10.5px] tabular-nums px-1.5 py-0.2 rounded-full ${
+                                isDarkSurface
+                                  ? "bg-white/12 text-zinc-200"
+                                  : "bg-black/[0.07] text-[#1d1d1f]"
+                              }`}
+                            >
+                              {activeGuideOptionCount}
                             </span>
-                          </span>
+                          )}
+                        </button>
+
+                        {showGuideOptions && (
+                          <div
+                            data-guide-options-popover
+                            onClick={(e) => e.stopPropagation()}
+                            className={`absolute right-0 top-10 w-[308px] max-w-[calc(100vw-32px)] rounded-2xl p-4 space-y-4 z-40 ${
+                              isDarkSurface
+                                ? "bg-[#242427] text-zinc-100 border border-white/10 shadow-2xl"
+                                : "apple-popover"
+                            }`}
+                          >
+                            {/* Section 1: 词组与标注 */}
+                            <div className="space-y-2.5">
+                              <div className="flex items-center justify-between">
+                                <span className={`text-[11px] font-medium tracking-wide ${ts.muted}`}>
+                                  词组与标注
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => updateShowGuideAnnotations(!showGuideAnnotations)}
+                                  aria-pressed={showGuideAnnotations}
+                                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11.5px] transition-colors ${
+                                    showGuideAnnotations ? accentClass : idleClass
+                                  }`}
+                                >
+                                  <span>词组与句式</span>
+                                  {totalAnnCount > 0 && (
+                                    <span className="tabular-nums opacity-80">{totalAnnCount}</span>
+                                  )}
+                                </button>
+                              </div>
+
+                              {showGuideAnnotations && (
+                                <>
+                                  <div className="flex items-center justify-between gap-2 text-[12.5px]">
+                                    <span className={ts.muted}>超纲词阈值</span>
+                                    <select
+                                      aria-label="超纲词分级阈值"
+                                      value={guideVocabLevel}
+                                      onChange={(e) =>
+                                        updateGuideVocabLevel(e.target.value as GuideVocabLevel)
+                                      }
+                                      className="apple-select !py-1 !pl-2.5 !pr-7 !text-[12px] !rounded-lg"
+                                    >
+                                      <option value="off">关闭</option>
+                                      <option value="cet4">CET-4 以上</option>
+                                      <option value="cet6">CET-6 以上</option>
+                                      <option value="ielts">雅思/托福以上</option>
+                                      <option value="gre">GRE 难度</option>
+                                      <option value="collins2">柯林斯 ≤2 星</option>
+                                    </select>
+                                  </div>
+
+                                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                    {guideVocabLevel !== "off" && (
+                                      <button
+                                        type="button"
+                                        onClick={() => updateShowInlineGloss(!showInlineGloss)}
+                                        aria-pressed={showInlineGloss}
+                                        className={`px-2.5 py-1 rounded-full border text-[11.5px] transition-colors ${
+                                          showInlineGloss ? accentClass : idleClass
+                                        }`}
+                                        title="在超纲词旁直接显示简短中文释义"
+                                      >
+                                        内联释义
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => updateShowDiscourseMap(!showDiscourseMap)}
+                                      aria-pressed={showDiscourseMap}
+                                      className={`px-2.5 py-1 rounded-full border text-[11.5px] transition-colors ${
+                                        showDiscourseMap ? accentClass : idleClass
+                                      }`}
+                                      title="按逻辑关系（转折/因果/让步/递进/总结）高亮连接词"
+                                    >
+                                      逻辑脉络
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => updateShowChunking(!showChunking)}
+                                      aria-pressed={showChunking}
+                                      className={`px-2.5 py-1 rounded-full border text-[11.5px] transition-colors ${
+                                        showChunking ? accentClass : idleClass
+                                      }`}
+                                      title="按意群插入 / 断句符号辅助停顿与跟读"
+                                    >
+                                      意群断句
+                                    </button>
+                                  </div>
+                                </>
+                              )}
+                            </div>
+
+                            <div className={`border-t ${ts.border}`} />
+
+                            {/* Section 2: 排版与主动回忆 */}
+                            <div className="space-y-2.5">
+                              <span className={`block text-[11px] font-medium tracking-wide ${ts.muted}`}>
+                                阅读与主动回忆
+                              </span>
+
+                              {guide && showTranslations && (
+                                <div className="hidden md:flex items-center justify-between gap-2 text-[12.5px]">
+                                  <span className={ts.muted}>双语对照</span>
+                                  <div
+                                    className="inline-flex apple-segmented !p-0.5 [&>button]:!px-2.5 [&>button]:!py-1 [&>button]:!text-[11.5px] [&>button]:!gap-1"
+                                    role="group"
+                                    aria-label="双语对照布局"
+                                  >
+                                    <button
+                                      type="button"
+                                      data-active={bilingualLayout === "stacked"}
+                                      onClick={() => updateBilingualLayout("stacked")}
+                                      title="逐段上下对照"
+                                    >
+                                      <List className="w-3 h-3" />
+                                      <span>逐段</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      data-active={bilingualLayout === "split"}
+                                      onClick={() => updateBilingualLayout("split")}
+                                      title="左右双栏中英对照精读"
+                                    >
+                                      <Columns2 className="w-3 h-3" />
+                                      <span>双栏</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+
+                              <div className="flex flex-wrap gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => updateBlurChinese(!blurChinese)}
+                                  aria-pressed={blurChinese}
+                                  className={`px-2.5 py-1 rounded-full border text-[11.5px] transition-colors ${
+                                    blurChinese ? accentClass : idleClass
+                                  }`}
+                                  title="模糊中文译文与内联释义，先读英文再悬停查看 (H)"
+                                >
+                                  防剧透 (H)
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => updateQuizFirstMode(!quizFirstMode)}
+                                  aria-pressed={quizFirstMode}
+                                  className={`px-2.5 py-1 rounded-full border text-[11.5px] transition-colors ${
+                                    quizFirstMode ? accentClass : idleClass
+                                  }`}
+                                  title="先完成段落微测验，再揭示译文与拆解"
+                                >
+                                  先猜后讲
+                                </button>
+                                {docWordCards.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setClozeRereadMode((prev) => !prev);
+                                      setRevealedClozeKeys(new Set());
+                                    }}
+                                    aria-pressed={clozeRereadMode}
+                                    className={`px-2.5 py-1 rounded-full border text-[11.5px] transition-colors ${
+                                      clozeRereadMode ? accentClass : idleClass
+                                    }`}
+                                    title="将本篇生词在原句中原地挖空，点击揭示进行第 2 遍语境提取 (C)"
+                                  >
+                                    {clozeRereadMode
+                                      ? `挖空重读 · 已回忆 ${revealedClozeKeys.size}`
+                                      : "挖空重读 (C)"}
+                                  </button>
+                                )}
+                              </div>
+
+                              {hardParagraphIndices.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nextIdx =
+                                      hardParagraphIndices.find((p) => p > scrollParaIdx) ??
+                                      hardParagraphIndices[0];
+                                    const el = document.getElementById(`para-${nextIdx}`);
+                                    if (el) {
+                                      el.scrollIntoView({ behavior: "smooth", block: "center" });
+                                      setScrollParaIdx(nextIdx);
+                                      setFlashedPara(nextIdx);
+                                      setTimeout(() => setFlashedPara(null), 1500);
+                                    }
+                                    setShowGuideOptions(false);
+                                  }}
+                                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl border text-[12px] transition-colors ${ts.border} ${ts.title} hover:bg-current/[0.06]`}
+                                  title={`本页共 ${hardParagraphIndices.length} 个高密难段，点击或按 N 直跳下一难段`}
+                                >
+                                  <span>跳至下一难段 ({hardParagraphIndices.length})</span>
+                                  <kbd className="text-[11px] opacity-55 font-sans">N</kbd>
+                                </button>
+                              )}
+                            </div>
+
+                            <div className={`border-t ${ts.border}`} />
+
+                            {/* Section 3: AI 精讲视角 */}
+                            <div className="space-y-2">
+                              <span className={`block text-[11px] font-medium tracking-wide ${ts.muted}`}>
+                                AI 讲解视角
+                              </span>
+                              <div
+                                className="flex apple-segmented w-full !p-0.5 [&>button]:flex-1 [&>button]:!px-2 [&>button]:!py-1 [&>button]:!text-[11.5px]"
+                                role="group"
+                                aria-label="AI 讲解视角"
+                              >
+                                {(["intensive", "skim", "writing"] as GuideStyle[]).map((st) => (
+                                  <button
+                                    key={st}
+                                    type="button"
+                                    data-active={guideStyle === st}
+                                    onClick={() => updateGuideStyle(st)}
+                                    title={`切换 AI 讲解风格：${guideStyleLabel(st)}`}
+                                  >
+                                    {guideStyleLabel(st)}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
                         )}
                       </div>
-                      <div className={`text-[11.5px] ${ts.muted}`}>
-                        {scanningPhrases
-                          ? "正在扫描本页词组与超纲词…"
-                          : pagePhraseCount > 0 || pageStructureCount > 0 || pageAdvancedCount > 0
-                          ? [
-                              pagePhraseCount > 0 ? `${dictSourceLabel}标注 ${pagePhraseCount} 词组` : "",
-                              pageAdvancedCount > 0 ? `${guideVocabLevelLabel(guideVocabLevel)} ${pageAdvancedCount} 词` : "",
-                              pageStructureCount > 0 ? `句式拆解 ${pageStructureCount} 处` : "",
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")
-                          : "自动标注牛津词组、超纲词、逻辑脉络与句法雷达；连接 AI 可解锁 X-Ray 精讲与微测验"}
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
+
                       <button
                         type="button"
-                        onClick={() => updateShowGuideAnnotations(!showGuideAnnotations)}
-                        aria-pressed={showGuideAnnotations}
-                        title={showGuideAnnotations ? "隐藏正文词组高亮与句式拆解" : "显示正文词组高亮与句式拆解"}
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium transition-colors ${
-                          showGuideAnnotations
-                            ? isDarkSurface
-                              ? "border-teal-400/40 bg-teal-400/15 text-teal-200"
-                              : "border-teal-600/30 bg-teal-500/10 text-teal-700"
-                            : `${ts.border} ${ts.muted} hover:bg-current/[0.07]`
-                        }`}
-                      >
-                        {scanningPhrases ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <BookMarked className="w-3.5 h-3.5" />
-                        )}
-                        <span>词组与句式</span>
-                        {totalAnnCount > 0 && (
-                          <span className="tabular-nums opacity-80">{totalAnnCount}</span>
-                        )}
-                      </button>
-                      {guide && (
-                        <>
-                          {showTranslations && (
-                            <div
-                              className="hidden md:inline-flex apple-segmented !p-0.5 [&>button]:!px-2 [&>button]:!py-1 [&>button]:!text-[11.5px] [&>button]:!gap-1"
-                              role="group"
-                              aria-label="双语对照布局"
-                            >
-                              <button
-                                type="button"
-                                data-active={bilingualLayout === "stacked"}
-                                onClick={() => updateBilingualLayout("stacked")}
-                                title="逐段上下对照"
-                              >
-                                <List className="w-3 h-3" />
-                                <span>逐段</span>
-                              </button>
-                              <button
-                                type="button"
-                                data-active={bilingualLayout === "split"}
-                                onClick={() => updateBilingualLayout("split")}
-                                title="左右双栏中英对照精读"
-                              >
-                                <Columns2 className="w-3 h-3" />
-                                <span>双栏</span>
-                              </button>
-                            </div>
-                          )}
-                          <button
-                            onClick={() => setShowTranslations((v) => !v)}
-                            className="apple-btn !py-1.5 !px-3 !text-[12px]"
-                          >
-                            {showTranslations ? (
-                              <EyeOff className="w-3.5 h-3.5" />
-                            ) : (
-                              <Eye className="w-3.5 h-3.5" />
-                            )}
-                            {showTranslations ? "隐藏译文" : "显示译文"}
-                          </button>
-                        </>
-                      )}
-                      <div
-                        className="inline-flex apple-segmented !p-0.5 [&>button]:!px-2 [&>button]:!py-1 [&>button]:!text-[11px]"
-                        role="group"
-                        aria-label="AI 讲解视角"
-                      >
-                        {(["intensive", "skim", "writing"] as GuideStyle[]).map((st) => (
-                          <button
-                            key={st}
-                            type="button"
-                            data-active={guideStyle === st}
-                            onClick={() => updateGuideStyle(st)}
-                            title={`切换 AI 讲解风格：${guideStyleLabel(st)}`}
-                          >
-                            {guideStyleLabel(st)}
-                          </button>
-                        ))}
-                      </div>
-                      <button
                         onClick={handleGenerateStudyGuide}
                         disabled={generatingGuide || !aiReady}
-                        className="apple-btn-primary !py-1.5 !px-3.5 !text-[12px] disabled:opacity-40"
-                        title={aiReady ? `按「${guideStyleLabel(guideStyle)}」生成导读、译文、X-Ray 句式与微测验` : "请先连接 AI"}
+                        className={
+                          !guide
+                            ? "apple-btn-primary !py-1.5 !px-3.5 !text-[12px] disabled:opacity-40"
+                            : `inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[12.5px] font-medium transition-colors disabled:opacity-40 ${
+                                isDarkSurface
+                                  ? "bg-white/[0.08] text-zinc-100 hover:bg-white/[0.14]"
+                                  : "bg-black/[0.05] text-[#1d1d1f] hover:bg-black/[0.09]"
+                              }`
+                        }
+                        title={
+                          aiReady
+                            ? `按「${guideStyleLabel(guideStyle)}」生成导读、译文、X-Ray 句式与微测验`
+                            : "请先连接 AI"
+                        }
                       >
                         {generatingGuide ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         ) : (
-                          <Sparkles className="w-3.5 h-3.5" />
+                          <Sparkles className="w-3.5 h-3.5 opacity-80" />
                         )}
-                        {!guide ? "AI 精讲" : pageMissingAnnotations ? "补全精讲" : "重新精讲"}
+                        <span>
+                          {!guide ? "AI 精讲" : pageMissingAnnotations ? "补全精讲" : "重新精讲"}
+                        </span>
                       </button>
                     </div>
                   </div>
 
-                  {/* Zero-AI deterministic reading aids strip */}
-                  {showGuideAnnotations && (
-                    <div className={`pt-2.5 border-t ${ts.border} flex flex-wrap items-center gap-2 text-[11.5px]`}>
-                      <label className={`inline-flex items-center gap-1.5 ${ts.muted}`}>
-                        <span>超纲词</span>
-                        <select
-                          aria-label="超纲词分级阈值"
-                          value={guideVocabLevel}
-                          onChange={(e) => updateGuideVocabLevel(e.target.value as GuideVocabLevel)}
-                          className="apple-select !py-1 !pl-2.5 !pr-7 !text-[11.5px] !rounded-full"
-                        >
-                          <option value="off">关闭</option>
-                          <option value="cet4">CET-4 以上</option>
-                          <option value="cet6">CET-6 以上</option>
-                          <option value="ielts">雅思/托福以上</option>
-                          <option value="gre">GRE 难度</option>
-                          <option value="collins2">柯林斯 ≤2 星</option>
-                        </select>
-                      </label>
-                      {guideVocabLevel !== "off" && (
-                        <button
-                          type="button"
-                          onClick={() => updateShowInlineGloss(!showInlineGloss)}
-                          aria-pressed={showInlineGloss}
-                          className={`px-2.5 py-1 rounded-full border transition-colors ${
-                            showInlineGloss
-                              ? isDarkSurface
-                                ? "border-amber-400/40 bg-amber-400/15 text-amber-300 font-medium"
-                                : "border-amber-500/40 bg-amber-500/12 text-amber-700 font-medium"
-                              : `${ts.border} ${ts.muted} hover:bg-current/[0.07]`
-                          }`}
-                          title="在超纲词旁直接显示简短中文释义"
-                        >
-                          内联释义
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => updateShowDiscourseMap(!showDiscourseMap)}
-                        aria-pressed={showDiscourseMap}
-                        className={`px-2.5 py-1 rounded-full border transition-colors ${
-                          showDiscourseMap
-                            ? isDarkSurface
-                              ? "border-indigo-400/40 bg-indigo-400/15 text-indigo-300 font-medium"
-                              : "border-indigo-500/40 bg-indigo-500/12 text-indigo-700 font-medium"
-                            : `${ts.border} ${ts.muted} hover:bg-current/[0.07]`
-                        }`}
-                        title="按逻辑关系（转折/因果/让步/递进/总结）高亮连接词"
-                      >
-                        逻辑脉络
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => updateShowChunking(!showChunking)}
-                        aria-pressed={showChunking}
-                        className={`px-2.5 py-1 rounded-full border transition-colors ${
-                          showChunking
-                            ? isDarkSurface
-                              ? "border-sky-400/40 bg-sky-400/15 text-sky-300 font-medium"
-                              : "border-sky-500/40 bg-sky-500/12 text-sky-700 font-medium"
-                            : `${ts.border} ${ts.muted} hover:bg-current/[0.07]`
-                        }`}
-                        title="按意群插入 / 断句符号辅助停顿与跟读"
-                      >
-                        意群断句
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => updateQuizFirstMode(!quizFirstMode)}
-                        aria-pressed={quizFirstMode}
-                        className={`px-2.5 py-1 rounded-full border transition-colors ${
-                          quizFirstMode
-                            ? isDarkSurface
-                              ? "border-violet-400/40 bg-violet-400/15 text-violet-300 font-medium"
-                              : "border-violet-500/40 bg-violet-500/12 text-violet-700 font-medium"
-                            : `${ts.border} ${ts.muted} hover:bg-current/[0.07]`
-                        }`}
-                        title="先完成段落微测验，再揭示译文与拆解"
-                      >
-                        先猜后讲
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => updateBlurChinese(!blurChinese)}
-                        aria-pressed={blurChinese}
-                        className={`px-2.5 py-1 rounded-full border transition-colors ${
-                          blurChinese
-                            ? isDarkSurface
-                              ? "border-emerald-400/40 bg-emerald-400/15 text-emerald-300 font-medium"
-                              : "border-emerald-500/40 bg-emerald-500/12 text-emerald-700 font-medium"
-                            : `${ts.border} ${ts.muted} hover:bg-current/[0.07]`
-                        }`}
-                        title="模糊中文译文与内联释义，先读英文再悬停查看"
-                      >
-                        防剧透
-                      </button>
-                      {docWordCards.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setClozeRereadMode((prev) => !prev);
-                            setRevealedClozeKeys(new Set());
-                          }}
-                          aria-pressed={clozeRereadMode}
-                          className={`px-2.5 py-1 rounded-full border transition-colors ${
-                            clozeRereadMode
-                              ? isDarkSurface
-                                ? "border-cyan-400/40 bg-cyan-400/15 text-cyan-300 font-medium"
-                                : "border-cyan-600/40 bg-cyan-500/12 text-cyan-700 font-medium"
-                              : `${ts.border} ${ts.muted} hover:bg-current/[0.07]`
-                          }`}
-                          title="将本篇生词在原句中原地挖空，点击揭示进行第 2 遍语境提取"
-                        >
-                          {clozeRereadMode ? `挖空重读 · 已回忆 ${revealedClozeKeys.size}` : "挖空重读"}
-                        </button>
-                      )}
-                      {hardParagraphIndices.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nextIdx = hardParagraphIndices.find((p) => p > scrollParaIdx) ?? hardParagraphIndices[0];
-                            const el = document.getElementById(`para-${nextIdx}`);
-                            if (el) {
-                              el.scrollIntoView({ behavior: "smooth", block: "center" });
-                              setScrollParaIdx(nextIdx);
-                              setFlashedPara(nextIdx);
-                              setTimeout(() => setFlashedPara(null), 1500);
-                            }
-                          }}
-                          className={`px-2.5 py-1 rounded-full border ${ts.border} ${ts.muted} hover:bg-current/[0.07] transition-colors`}
-                          title={`本页共 ${hardParagraphIndices.length} 个高密难段，点击或按 N 直跳下一难段`}
-                        >
-                          下一难段 ({hardParagraphIndices.length})
-                        </button>
-                      )}
-                    </div>
-                  )}
                   {!aiReady && !guide && (
-                    <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                      <span className={ts.muted}>词典词组已自动标注；连接 AI 后可补充导读、译文与长难句结构拆解。</span>
+                    <div className="pt-2 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                      <span className={ts.muted}>
+                        词典词组已自动标注；连接 AI 后可补充导读、译文与长难句结构拆解。
+                      </span>
                       <button
                         onClick={onOpenSettings}
                         className="text-[#0071E3] font-medium hover:underline"
@@ -5118,38 +5297,43 @@ export function ReaderView({
                 </div>
 
                 {(guide?.intro || activeDoc.summary) && (
-                  <section className="space-y-2.5">
-                    <h2 className={`text-[17px] font-semibold ${ts.title}`}>导读</h2>
-                    <p className={`text-[15.5px] leading-[1.85] ${ts.body} opacity-90`}>
+                  <section className="space-y-2">
+                    <h2 className={`text-[13px] font-semibold tracking-wide uppercase ${ts.muted}`}>
+                      导读
+                    </h2>
+                    <p className={`text-[15.5px] leading-[1.85] ${ts.body}`}>
                       {guide?.intro || activeDoc.summary}
                     </p>
                   </section>
                 )}
 
                 {guide?.questions && guide.questions.length > 0 && (
-                  <section className={`space-y-3 pt-2 border-t ${ts.border}`}>
-                    <h2 className={`text-[17px] font-semibold ${ts.title}`}>思考题</h2>
-                    <div className="space-y-2.5">
+                  <section className="space-y-2.5">
+                    <h2 className={`text-[13px] font-semibold tracking-wide uppercase ${ts.muted}`}>
+                      思考题
+                    </h2>
+                    <div className={`divide-y ${ts.border} border-y ${ts.border}`}>
                       {guide.questions.map((q, qIdx) => {
                         const open = Boolean(expandedQuestionIdx[qIdx]);
                         return (
-                          <div key={qIdx} className={`rounded-xl border ${ts.subtleCard} p-3.5`}>
+                          <div key={qIdx} className="py-3">
                             <button
+                              type="button"
                               onClick={() =>
                                 setExpandedQuestionIdx((prev) => ({
                                   ...prev,
                                   [qIdx]: !prev[qIdx],
                                 }))
                               }
-                              className="w-full text-left flex items-start justify-between gap-3"
+                              className="w-full text-left flex items-start justify-between gap-4 group"
                             >
                               <span
-                                className={`flex items-start gap-2.5 text-sm font-medium ${ts.title}`}
+                                className={`text-[14.5px] font-medium leading-relaxed ${ts.title} group-hover:text-[#0071E3] transition-colors`}
                               >
                                 {q.question}
                               </span>
                               <span
-                                className={`text-xs ${ts.muted} shrink-0 flex items-center gap-0.5`}
+                                className={`text-[12px] ${ts.muted} shrink-0 flex items-center gap-0.5 pt-0.5`}
                               >
                                 {open ? "收起" : "提示"}
                                 {open ? (
@@ -5161,7 +5345,7 @@ export function ReaderView({
                             </button>
                             {open && q.hint && (
                               <p
-                                className={`mt-2.5 pl-3 text-[12.5px] ${ts.muted} leading-relaxed border-l-2 border-current/20`}
+                                className={`mt-2.5 pl-3 text-[13px] ${ts.muted} leading-relaxed border-l-2 border-current/20`}
                               >
                                 {q.hint}
                               </p>
@@ -5177,19 +5361,19 @@ export function ReaderView({
                   const warmupItems = preReadWarmupItems;
                   if (warmupItems.length === 0 && !lastKnownUndo) return null;
                   return (
-                    <section className={`rounded-2xl border ${ts.subtleCard} px-4 py-3 space-y-2.5`}>
+                    <section className="space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className={`text-[12.5px] font-semibold ${ts.title}`}>
+                          <span className={`text-[13px] font-semibold tracking-wide ${ts.muted}`}>
                             60 秒读前词块热身
                           </span>
                           {warmupItems.length > 0 && (
-                            <span className={`text-[11.5px] ${ts.muted}`}>
-                              {warmupItems.length} 个高频词/短语 · 先扫一眼再读更顺
+                            <span className={`text-[11.5px] ${ts.muted} opacity-80`}>
+                              {warmupItems.length} 个高频词/短语
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2.5">
                           {lastKnownUndo && (
                             <button
                               type="button"
@@ -5212,7 +5396,7 @@ export function ReaderView({
                                 }
                                 showToast(`已将 ${warmupItems.length} 个热身词块全部加入单词本`);
                               }}
-                              className={`text-[11.5px] px-2 py-0.5 rounded-full border ${ts.border} ${ts.muted} hover:bg-current/[0.07] transition-colors`}
+                              className={`text-[11.5px] ${ts.muted} hover:text-[#0071E3] transition-colors`}
                             >
                               全部加入词本
                             </button>
@@ -5234,8 +5418,8 @@ export function ReaderView({
                           {warmupItems.map((item) => (
                             <div
                               key={`${item.kind}-${item.key}`}
-                              className={`inline-flex items-center gap-1.5 rounded-xl border ${ts.border} px-2.5 py-1 text-[12px] ${
-                                isDarkSurface ? "bg-white/[0.03]" : "bg-white"
+                              className={`inline-flex items-center gap-1.5 rounded-lg border ${ts.border} px-2.5 py-1 text-[12px] ${
+                                isDarkSurface ? "bg-white/[0.03]" : "bg-black/[0.015]"
                               }`}
                             >
                               <button
@@ -5248,7 +5432,7 @@ export function ReaderView({
                                     setTimeout(() => setFlashedPara(null), 1500);
                                   }
                                 }}
-                                className={`font-semibold ${ts.title} hover:text-[#0071E3] transition-colors`}
+                                className={`font-medium ${ts.title} hover:text-[#0071E3] transition-colors`}
                                 title="点击跳到首次出现段落"
                               >
                                 {item.label}
@@ -5266,7 +5450,7 @@ export function ReaderView({
                               <button
                                 type="button"
                                 onClick={() => markWordAsKnown(item.key)}
-                                className={`text-[10.5px] px-1.5 py-0.5 rounded-md border ${ts.border} ${ts.muted} hover:bg-current/[0.07] transition-colors`}
+                                className={`text-[10.5px] px-1.5 py-0.5 rounded-md ${ts.muted} hover:bg-current/[0.07] transition-colors`}
                                 title="已认识此词，不再高亮"
                               >
                                 已熟
@@ -5293,8 +5477,6 @@ export function ReaderView({
                     </section>
                   );
                 })()}
-
-                <hr className={ts.border} />
               </div>
               );
             })()}

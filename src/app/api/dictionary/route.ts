@@ -46,6 +46,27 @@ function mediaResponse(key: string, range: string | null) {
   return new Response(new Uint8Array(data), { headers: { ...mediaHeaders, "Content-Length": String(data.length) } });
 }
 
+const MAX_SERVER_DICT_CACHE = 400;
+const serverDictCache = new Map<string, unknown>();
+
+function getCachedDict(key: string): unknown | undefined {
+  const hit = serverDictCache.get(key);
+  if (hit === undefined) return undefined;
+  serverDictCache.delete(key);
+  serverDictCache.set(key, hit);
+  return hit;
+}
+
+function setCachedDict(key: string, value: unknown): void {
+  if (serverDictCache.has(key)) {
+    serverDictCache.delete(key);
+  } else if (serverDictCache.size >= MAX_SERVER_DICT_CACHE) {
+    const oldest = serverDictCache.keys().next().value;
+    if (oldest !== undefined) serverDictCache.delete(oldest);
+  }
+  serverDictCache.set(key, value);
+}
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const word = (searchParams.get("word") || "").trim();
@@ -59,10 +80,19 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Invalid word parameter" }, { status: 400, headers });
   }
 
+  const cacheKey = edition
+    ? `ox-ed:${edition}:${word.toLowerCase()}`
+    : `${owner ? "ox" : "pub"}:${full ? "1" : "0"}:${word.toLowerCase()}`;
+  const cached = getCachedDict(cacheKey);
+  if (cached !== undefined) {
+    return NextResponse.json(cached, { headers });
+  }
+
   if (owner) {
     try {
       if (edition) {
         const oxford = lookupHkoup(buildLookupCandidateList(word), edition);
+        if (oxford) setCachedDict(cacheKey, oxford);
         return NextResponse.json(oxford, { status: oxford ? 200 : 404, headers });
       }
       const builtin = lookupBuiltinECDICT(word);
@@ -78,12 +108,18 @@ export async function GET(request: Request) {
       ]);
       const oxford = lookupHkoup(candidates, undefined, { full });
       if (oxford) {
-        return NextResponse.json(mergeOxfordWithBuiltin(word, oxford, builtin), { headers });
+        const merged = mergeOxfordWithBuiltin(word, oxford, builtin);
+        setCachedDict(cacheKey, merged);
+        return NextResponse.json(merged, { headers });
       }
     } catch {
       console.warn("Oxford lookup unavailable");
       if (edition) return new Response(null, { status: 503, headers });
     }
   }
-  return NextResponse.json(await lookupLocalDictionary(word), { headers });
+  const localResult = await lookupLocalDictionary(word);
+  if (localResult.found) {
+    setCachedDict(cacheKey, localResult);
+  }
+  return NextResponse.json(localResult, { headers });
 }

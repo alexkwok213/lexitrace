@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   Search,
   ArrowUpRight,
@@ -71,8 +71,9 @@ export function ConceptsView({
     [documents]
   );
 
+  const deferredQuery = useDeferredValue(query);
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     return concepts
       .filter((c) => {
         if (!q) return true;
@@ -83,7 +84,7 @@ export function ConceptsView({
         );
       })
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }, [concepts, query]);
+  }, [concepts, deferredQuery]);
 
   const resetForm = () => {
     setTitle("");

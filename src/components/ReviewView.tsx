@@ -887,7 +887,7 @@ export function ReviewView({
                       {currentCard.meaning}
                     </p>
                     {currentCard.personalNote && (
-                      <div className="rounded-xl bg-amber-50/80 border border-amber-200/70 px-3.5 py-2.5 text-[13px] text-[#5c4813] leading-relaxed whitespace-pre-line">
+                      <div className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] border-l-2 border-l-[#1d1d1f]/30 px-3.5 py-2.5 text-[13px] text-[#3a3a3e] leading-relaxed whitespace-pre-line">
                         <span className="font-semibold text-amber-800 mr-1.5">记忆备注</span>
                         {currentCard.personalNote}
                       </div>

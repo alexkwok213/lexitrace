@@ -149,10 +149,12 @@ export function OxfordEntryPanel({
                 }}
                 className={`shrink-0 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-colors cursor-pointer ${
                   active
-                    ? "bg-[#0071E3] text-white shadow-xs"
+                    ? isDark
+                      ? "bg-white text-[#1d1d1f]"
+                      : "bg-[#1d1d1f] text-white"
                     : isDark
-                    ? "bg-white/8 text-zinc-300 hover:bg-white/14"
-                    : "bg-black/[0.05] text-[#48484c] hover:bg-black/[0.09]"
+                    ? "bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12]"
+                    : "bg-black/[0.045] text-[#48484c] hover:bg-black/[0.085]"
                 } disabled:opacity-50`}
               >
                 {meta?.short || ed}
@@ -239,12 +241,10 @@ export function OxfordEntryPanel({
         {groups.map((group, gIdx) => (
           <div key={`${group.label}-${gIdx}`} className="space-y-2">
             {group.label && (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 pt-0.5">
                 <span
-                  className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold tracking-wide ${
-                    isDark
-                      ? "bg-[#0071E3]/20 text-[#66b2ff]"
-                      : "bg-[#0071E3]/10 text-[#0066cc]"
+                  className={`font-serif-reading italic text-[12px] font-medium tracking-wide ${
+                    isDark ? "text-zinc-400" : "text-[#6e6e73]"
                   }`}
                 >
                   {group.label}
@@ -283,13 +283,13 @@ export function OxfordEntryPanel({
                         <div
                           key={j}
                           className={`border-l-2 pl-2.5 text-[12.5px] leading-snug space-y-0.5 ${
-                            isDark ? "border-[#66b2ff]/35" : "border-[#0071E3]/30"
+                            isDark ? "border-white/15" : "border-black/[0.1]"
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
                             <p className="flex-1 min-w-0">{ex.en}</p>
                             {ex.audio.length > 0 ? (
-                              <div className="flex items-center gap-1 shrink-0 pt-0.5">
+                              <div className="flex items-center gap-0.5 shrink-0 pt-0.5">
                                 {ex.audio.map((key) => {
                                   const accent = oxfordAudioAccent(key);
                                   const active = playingKey === key;
@@ -303,12 +303,12 @@ export function OxfordEntryPanel({
                                       aria-label={name}
                                       title={name}
                                       aria-pressed={active}
-                                      className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-medium transition-colors ${
+                                      className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
                                         active
                                           ? "bg-[#0071E3] text-white"
                                           : isDark
-                                          ? "bg-white/10 text-[#70baff] hover:bg-white/16"
-                                          : "bg-[#0071E3]/10 text-[#0066cc] hover:bg-[#0071E3]/18"
+                                          ? "text-zinc-400 hover:bg-white/10 hover:text-[#64D2FF]"
+                                          : "text-[#86868b] hover:bg-current/[0.07] hover:text-[#0071E3]"
                                       }`}
                                     >
                                       <Icon size={11} />

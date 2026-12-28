@@ -60,3 +60,64 @@ export async function fetchDictionaryCached(
   inFlight.set(key, promise);
   return promise;
 }
+
+export function prefetchDictionaryWords(
+  words: string[],
+  options?: {
+    maxItems?: number;
+    maxConcurrent?: number;
+    fetcher?: typeof fetch;
+  }
+): () => void {
+  const maxItems = options?.maxItems ?? 6;
+  const maxConcurrent = Math.max(1, options?.maxConcurrent ?? 2);
+  const fetcher = options?.fetcher ?? fetch;
+  let cancelled = false;
+
+  const seen = new Set<string>();
+  const queue: string[] = [];
+  for (const raw of words) {
+    const trimmed = raw.trim();
+    const key = normalizeKey(trimmed);
+    if (!key || seen.has(key) || peekDictionaryCache(key) || inFlight.has(key)) continue;
+    seen.add(key);
+    queue.push(trimmed);
+    if (queue.length >= maxItems) break;
+  }
+
+  if (queue.length === 0) return () => {};
+
+  const runQueue = async () => {
+    let cursor = 0;
+    const worker = async () => {
+      while (!cancelled && cursor < queue.length) {
+        const word = queue[cursor++];
+        try {
+          await fetchDictionaryCached(word, fetcher);
+        } catch {
+          // Non-blocking background prefetch
+        }
+      }
+    };
+    const workers = Array.from({ length: Math.min(maxConcurrent, queue.length) }, () => worker());
+    await Promise.all(workers);
+  };
+
+  if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
+    const idleId = window.requestIdleCallback(() => {
+      if (!cancelled) void runQueue();
+    });
+    return () => {
+      cancelled = true;
+      window.cancelIdleCallback?.(idleId);
+    };
+  }
+
+  const timer = setTimeout(() => {
+    if (!cancelled) void runQueue();
+  }, 150);
+  return () => {
+    cancelled = true;
+    clearTimeout(timer);
+  };
+}

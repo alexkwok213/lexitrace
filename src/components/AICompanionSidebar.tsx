@@ -543,7 +543,7 @@ export function AICompanionSidebar({
   return (
     <aside
       style={{ width }}
-      className={`shrink-0 bg-[#F5F5F7] max-w-full lg:max-w-[42vw] border-l border-black/[0.06] flex flex-col h-full relative ${
+      className={`shrink-0 min-w-0 overflow-hidden bg-[#F5F5F7] max-w-full lg:max-w-[42vw] border-l border-black/[0.06] flex flex-col h-full relative ${
         isDragging ? "select-none" : "select-text"
       }`}
     >
@@ -649,9 +649,9 @@ export function AICompanionSidebar({
         </div>
       </div>
 
-      {altContent && <div className="flex-1 min-h-0 flex flex-col overflow-hidden">{altContent}</div>}
+      {altContent && <div className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">{altContent}</div>}
       {/* Chat Stream */}
-      <div className={altContent ? "hidden" : "flex-1 overflow-y-auto px-4 py-5 space-y-5"}>
+      <div className={altContent ? "hidden" : "flex-1 min-w-0 overflow-y-auto overflow-x-hidden px-4 py-5 space-y-5"}>
         {chatMessages.length === 0 ? (
           <div className="pt-4 space-y-5">
             <div className="space-y-1.5">
@@ -713,8 +713,8 @@ export function AICompanionSidebar({
           chatMessages.map((msg, idx) => {
             if (msg.role === "user") {
               return (
-                <div key={msg.id} className="flex justify-end">
-                  <div className="max-w-[88%] rounded-2xl rounded-br-md bg-[#0071E3] text-white px-3.5 py-2.5 text-[13px] leading-relaxed">
+                <div key={msg.id} className="flex justify-end min-w-0">
+                  <div className="max-w-[88%] min-w-0 rounded-2xl rounded-br-md bg-[#0071E3] text-white px-3.5 py-2.5 text-[13px] leading-relaxed">
                     {msg.skillName && (
                       <div className="mb-1 text-[11px] font-medium text-white/80">
                         {msg.skillName}
@@ -725,7 +725,7 @@ export function AICompanionSidebar({
                         {msg.quote}
                       </div>
                     )}
-                    <div className="whitespace-pre-wrap break-words">
+                    <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                       {msg.skillName ? msg.skillName : msg.content}
                     </div>
                   </div>
@@ -735,7 +735,7 @@ export function AICompanionSidebar({
 
             const dur = formatDuration(msg.elapsedMs);
             return (
-              <div key={msg.id} className="space-y-1.5">
+              <div key={msg.id} className="space-y-1.5 min-w-0">
                 {(dur || cleanEngineLabel(msg.engineUsed)) && (
                   <div className="text-[11px] text-[#86868b] flex items-center gap-1.5">
                     {dur && <span>{dur}</span>}
@@ -746,7 +746,7 @@ export function AICompanionSidebar({
                   </div>
                 )}
 
-                <div className="ai-markdown text-[#1d1d1f] break-words">
+                <div className="ai-markdown min-w-0 overflow-x-hidden text-[#1d1d1f] break-words [overflow-wrap:anywhere]">
                   <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
                 </div>
 
@@ -839,7 +839,7 @@ export function AICompanionSidebar({
             </div>
 
             {streamingContent && (
-              <div className="ai-markdown text-[#1d1d1f] break-words">
+              <div className="ai-markdown min-w-0 overflow-x-hidden text-[#1d1d1f] break-words [overflow-wrap:anywhere]">
                 <ReactMarkdown remarkPlugins={[remarkGfm]}>{streamingContent}</ReactMarkdown>
               </div>
             )}

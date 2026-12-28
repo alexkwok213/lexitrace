@@ -236,33 +236,19 @@ export function GuideAnnotationBlock({
             const badgeText =
               p.source === "oxford" ? "牛津" : p.source === "ai" ? "AI" : "核心";
             const sourceBadgeStyle =
-              p.source === "oxford"
-                ? isDarkSurface
-                  ? "bg-[#ff9f0a]/18 text-[#ffb340]"
-                  : "bg-[#ff9500]/14 text-[#b25000]"
-                : p.source === "ai"
-                ? isDarkSurface
-                  ? "bg-[#5e5ce6]/20 text-[#a5a3ff]"
-                  : "bg-[#5856d6]/12 text-[#5856d6]"
-                : "bg-current/[0.07] text-[var(--text-secondary)]";
+              "bg-current/[0.06] text-[var(--text-tertiary)]";
             return (
               <div
                 key={`${p.text}-${pIdx}`}
-                className="inline-flex items-center gap-1.5 max-w-full rounded-xl px-2.5 py-1 text-[12px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xs"
+                className="inline-flex items-center gap-1.5 max-w-full rounded-lg px-2 py-0.5 text-[12px] border border-[var(--border-subtle)] bg-current/[0.025] hover:bg-current/[0.05] transition-colors"
               >
                 <span
-                  className={`shrink-0 text-[10px] font-medium px-1.5 py-0.2 rounded-full ${sourceBadgeStyle}`}
+                  className={`shrink-0 text-[10px] font-medium px-1.5 py-0.2 rounded ${sourceBadgeStyle}`}
                 >
                   {badgeText}
                 </span>
                 {p.separable && (
-                  <span
-                    className={`shrink-0 text-[10px] px-1 py-0.2 rounded ${
-                      isDarkSurface
-                        ? "bg-[#0a84ff]/18 text-[#64d2ff]"
-                        : "bg-[#0071e3]/10 text-[#0071e3]"
-                    }`}
-                  >
+                  <span className="shrink-0 text-[10px] px-1 py-0.2 rounded bg-current/[0.06] text-[var(--text-secondary)]">
                     可分离
                   </span>
                 )}

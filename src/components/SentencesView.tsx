@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useDeferredValue, useEffect, useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowUpRight, Search, Square, Volume2, Trash2, Quote, Copy, Check, Pencil, Sparkles, Download, FileText, Loader2, Eye, EyeOff } from "lucide-react";
@@ -108,8 +108,9 @@ export function SentencesView({
     [allSentenceItems]
   );
 
+  const deferredQuery = useDeferredValue(query);
   const sentences = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     return allSentenceItems
       .filter((h) => {
         if (docFilter !== "all" && h.documentId !== docFilter) return false;
@@ -136,7 +137,7 @@ export function SentencesView({
       })
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allSentenceItems, query, filterMode, colorFilter, notesOnly, docFilter, docMap]);
+  }, [allSentenceItems, deferredQuery, filterMode, colorFilter, notesOnly, docFilter, docMap]);
 
   const handleCopy = async (s: HighlightItem) => {
     try {

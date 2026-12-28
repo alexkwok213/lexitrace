@@ -346,46 +346,35 @@ export function HomeDashboardView({
     <div className="flex-1 overflow-y-auto bg-[#F5F5F7] px-4 sm:px-8 py-6 sm:py-8 h-full">
       <div className="max-w-[1200px] mx-auto space-y-5">
         {/* 1. Hero Character Card */}
-        <section className="apple-surface relative overflow-hidden p-5 sm:p-6">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full opacity-60"
-            style={{
-              background:
-                "radial-gradient(circle, rgba(0,113,227,0.12) 0%, rgba(94,92,230,0.05) 45%, transparent 72%)",
-            }}
-          />
-
-          <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+        <section className="apple-surface p-5 sm:p-6">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
             {/* Character identity + XP bar */}
             <div className="flex items-start sm:items-center gap-4 min-w-0 flex-1">
               <div className="relative shrink-0">
-                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-[#0071E3] to-[#5E5CE6] text-white flex items-center justify-center text-[22px] sm:text-[24px] font-semibold shadow-[0_8px_24px_rgba(0,113,227,0.28)] select-none">
+                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-[#1d1d1f] text-white flex items-center justify-center text-[22px] sm:text-[24px] font-semibold select-none">
                   {avatarChar}
                 </div>
-                <span className="absolute -bottom-1.5 -right-1.5 px-2 py-0.5 rounded-full bg-[#1d1d1f] text-white text-[10.5px] font-semibold tracking-tight tabular-nums shadow-sm border border-white">
+                <span className="absolute -bottom-1.5 -right-1.5 px-2 py-0.5 rounded-full bg-white text-[#1d1d1f] text-[10.5px] font-semibold tracking-tight tabular-nums border border-black/[0.1] shadow-2xs">
                   Lv.{stats.level}
                 </span>
               </div>
 
               <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
                   <h1 className="text-[20px] sm:text-[22px] font-semibold tracking-[-0.02em] text-[#1d1d1f] truncate">
                     {displayName}
                   </h1>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#0071E3]/10 text-[#0071E3] text-[11.5px] font-medium">
-                    <Sparkles className="w-3 h-3" />
+                  <span className="text-[12.5px] text-[#6e6e73] font-medium">
                     {stats.title}
                   </span>
+                  <span className="text-[#d2d2d7]">·</span>
                   <span
-                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11.5px] font-medium tabular-nums ${
-                      stats.currentStreak > 0
-                        ? "bg-amber-500/12 text-amber-700"
-                        : "bg-black/[0.05] text-[#6e6e73]"
+                    className={`inline-flex items-center gap-1 text-[12px] font-medium tabular-nums ${
+                      stats.currentStreak > 0 ? "text-[#1d1d1f]" : "text-[#86868b]"
                     }`}
                     title={`历史最长连续 ${stats.longestStreak} 天`}
                   >
-                    <Flame className="w-3 h-3" />
+                    <Flame className={`w-3.5 h-3.5 ${stats.currentStreak > 0 ? "text-[#0071E3]" : "opacity-60"}`} />
                     {stats.currentStreak > 0
                       ? `连续精读 ${stats.currentStreak} 天`
                       : "今日开启连胜"}
@@ -396,7 +385,7 @@ export function HomeDashboardView({
                 <div className="mt-3 max-w-md">
                   <div className="flex items-center justify-between text-[11.5px] text-[#6e6e73] mb-1.5">
                     <span className="flex items-center gap-1 font-medium text-[#3a3a3e] tabular-nums">
-                      <Zap className="w-3 h-3 text-[#0071E3]" />
+                      <Zap className="w-3 h-3 text-[#6e6e73]" />
                       经验值 {stats.xp.toLocaleString()} XP
                     </span>
                     <span className="tabular-nums">
@@ -407,9 +396,9 @@ export function HomeDashboardView({
                       XP
                     </span>
                   </div>
-                  <div className="h-2 rounded-full bg-black/[0.06] overflow-hidden">
+                  <div className="h-1.5 rounded-full bg-black/[0.06] overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-[#0071E3] to-[#5E5CE6] transition-all duration-500"
+                      className="h-full rounded-full bg-[#1d1d1f] transition-all duration-500"
                       style={{ width: `${Math.max(4, stats.levelProgressPercent)}%` }}
                     />
                   </div>
@@ -921,7 +910,7 @@ export function HomeDashboardView({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-[15.5px] font-semibold text-[#1d1d1f] tracking-[-0.01em] flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-[#AF52DE]" />
+                  <Sparkles className="w-4 h-4 text-[#0071E3]" />
                   温故知新 · 今日知识回响
                 </h2>
                 <p className="text-[12px] text-[#86868b] mt-0.5">
@@ -998,15 +987,15 @@ export function HomeDashboardView({
                     onClick={() =>
                       onOpenConcept ? onOpenConcept(concept.title) : onNavigateTab("concepts")
                     }
-                    className="text-left rounded-2xl border border-black/[0.06] bg-[#FAFAFC] hover:bg-white hover:border-[#AF52DE]/35 hover:shadow-[0_4px_14px_rgba(0,0,0,0.04)] p-4 transition-all flex flex-col justify-between gap-3 group"
+                    className="text-left rounded-2xl border border-black/[0.06] bg-[#FAFAFC] hover:bg-white hover:border-[#0071E3]/35 hover:shadow-[0_4px_14px_rgba(0,0,0,0.04)] p-4 transition-all flex flex-col justify-between gap-3 group"
                   >
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#AF52DE]/10 text-[#AF52DE]">
-                          <Lightbulb className="w-3 h-3" />
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-black/[0.05] text-[#3a3a3e]">
+                          <Lightbulb className="w-3 h-3 opacity-75" />
                           概念卡片
                         </span>
-                        <ArrowUpRight className="w-3.5 h-3.5 text-[#86868b] group-hover:text-[#AF52DE] transition-colors shrink-0" />
+                        <ArrowUpRight className="w-3.5 h-3.5 text-[#86868b] group-hover:text-[#0071E3] transition-colors shrink-0" />
                       </div>
                       <div className="text-[14px] font-semibold text-[#1d1d1f] line-clamp-1">
                         {concept.title}
@@ -1129,7 +1118,7 @@ export function HomeDashboardView({
                       </div>
                       <div className="h-1.5 rounded-full bg-black/[0.055] overflow-hidden">
                         <div
-                          className="h-full rounded-full bg-gradient-to-r from-[#0071E3] to-[#5E5CE6]"
+                          className="h-full rounded-full bg-[#0071E3]"
                           style={{ width: `${Math.max(6, d.sharePercent)}%` }}
                         />
                       </div>

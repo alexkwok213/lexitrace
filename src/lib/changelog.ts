@@ -20,10 +20,56 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.15.1";
+export const APP_VERSION = "1.15.2";
 export const APP_RELEASE_DATE = "2026-12-28";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.15.2",
+    date: "2026-12-28",
+    dateLabel: "2026年12月28日",
+    summary: "Phase 34–37 全面提速与极简刊物美学重构：服务端词典微缓存、热身词块空闲预取、精读工具栏与顶栏减法、右侧伴读栏防裁切修复及全站单色克制化统一。",
+    sections: [
+      {
+        category: "性能与预取",
+        items: [
+          {
+            title: "服务端词典与词组扫描 LRU 微缓存",
+            details: [
+              "`/api/dictionary` 新增 400 条按权限隔离的内存 LRU 缓存（保持 `private, no-store`）。",
+              "`/api/dictionary/phrases` 新增 120 条基于内容 SHA-256 哈希的 LRU 缓存，翻页与重复切换讲解模式毫秒级返回。",
+            ],
+          },
+          {
+            title: "读前热身词块空闲预取与全站检索零掉帧",
+            details: [
+              "进入讲解模式后通过 `requestIdleCallback` 静默预热前 6 个高频未掌握热身词块，点查 0ms 秒开。",
+              "全站 5 个核心搜索列表（文库、单词本、查词记录、概念库、句子库）均接入 `useDeferredValue(query)`。",
+            ],
+          },
+        ],
+      },
+      {
+        category: "体验与界面重构",
+        items: [
+          {
+            title: "极简刊物美学与阅读工具栏大减法",
+            details: [
+              "讲解模式 4 行彩色药丸大盒子收敛为单行刊物栏 + 自适应暗夜的「精读选项」弹出菜单，统一为单色墨水 + `#0071E3` 强调色。",
+              "阅读器顶栏次级图标收进 `⋯` 更多菜单，放宽文档标题展示空间；净化文章元信息与双重分隔线噪音。",
+            ],
+          },
+          {
+            title: "修复右侧伴读栏右边缘裁切 & 全站单色收官",
+            details: [
+              "为主阅读列与 `AICompanionSidebar` 补齐 `min-w-0 overflow-x-hidden [overflow-wrap:anywhere]`，消除长行右侧截断。",
+              "左栏导航、牛津词典、正文旁注芯片、首页看板、文库、单词本与复习页统一清除紫蓝渐变与杂色标签。",
+            ],
+          },
+        ],
+      },
+    ],
+  },
   {
     version: "1.15.1",
     date: "2026-12-28",

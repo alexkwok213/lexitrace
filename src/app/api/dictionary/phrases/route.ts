@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import {
   isWordAboveVocabLevel,
@@ -24,6 +25,33 @@ const headers = {
   "Cache-Control": "private, no-store",
   "X-Content-Type-Options": "nosniff",
 };
+
+const MAX_PHRASE_SCAN_CACHE = 120;
+interface CachedPhraseScan {
+  source: "oxford" | "dict";
+  oxfordAvailable: boolean;
+  phrasesByParagraph: Record<string, GuidePhraseAnnotation[]>;
+  advancedWordsByParagraph: Record<string, GuideAdvancedWord[]>;
+}
+const phraseScanCache = new Map<string, CachedPhraseScan>();
+
+function getCachedPhraseScan(key: string): CachedPhraseScan | undefined {
+  const hit = phraseScanCache.get(key);
+  if (!hit) return undefined;
+  phraseScanCache.delete(key);
+  phraseScanCache.set(key, hit);
+  return hit;
+}
+
+function setCachedPhraseScan(key: string, value: CachedPhraseScan): void {
+  if (phraseScanCache.has(key)) {
+    phraseScanCache.delete(key);
+  } else if (phraseScanCache.size >= MAX_PHRASE_SCAN_CACHE) {
+    const oldest = phraseScanCache.keys().next().value;
+    if (oldest !== undefined) phraseScanCache.delete(oldest);
+  }
+  phraseScanCache.set(key, value);
+}
 
 const VALID_VOCAB_LEVELS = new Set<GuideVocabLevel>([
   "off",
@@ -197,6 +225,17 @@ export async function POST(request: Request) {
     }
 
     const useOxford = await isHkoupOwner(request);
+    const cacheHash = crypto
+      .createHash("sha256")
+      .update(items.map((p) => `${p.index}:${p.text.slice(0, 4000)}`).join("\u0000"))
+      .digest("hex")
+      .slice(0, 24);
+    const scanCacheKey = `${useOxford ? "ox" : "dt"}:${vocabLevel}:${cacheHash}`;
+    const cachedScan = getCachedPhraseScan(scanCacheKey);
+    if (cachedScan) {
+      return NextResponse.json(cachedScan, { headers });
+    }
+
     const ecdict = loadBuiltinECDICT();
     const ecdictForms = ecdict?.forms;
     let oxfordHits = 0;
@@ -237,15 +276,14 @@ export async function POST(request: Request) {
       }
     }
 
-    return NextResponse.json(
-      {
-        source: useOxford && oxfordHits > 0 ? "oxford" : "dict",
-        oxfordAvailable: useOxford,
-        phrasesByParagraph,
-        advancedWordsByParagraph,
-      },
-      { headers }
-    );
+    const payload: CachedPhraseScan = {
+      source: useOxford && oxfordHits > 0 ? "oxford" : "dict",
+      oxfordAvailable: useOxford,
+      phrasesByParagraph,
+      advancedWordsByParagraph,
+    };
+    setCachedPhraseScan(scanCacheKey, payload);
+    return NextResponse.json(payload, { headers });
   } catch {
     return NextResponse.json({ error: "词组扫描失败" }, { status: 400, headers });
   }
