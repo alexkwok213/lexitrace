@@ -1637,13 +1637,13 @@ export function LibraryView({
                         className={`flex flex-col items-center justify-center gap-2 p-6 rounded-2xl border border-dashed cursor-pointer transition-colors ${
                           fileDropDrag
                             ? "border-[#0071E3] bg-[#0071E3]/[0.06]"
-                            : "border-black/15 bg-[#F9F9FB] hover:bg-[#F5F5F7] hover:border-[#0071E3]/50"
+                            : "border-black/12 bg-[#F9F9FB] hover:bg-[#F5F5F7] hover:border-black/25"
                         }`}
                       >
                         {pdfParsing || uploadStatus ? (
                           <Loader2 className="w-6 h-6 text-[#0071E3] animate-spin" />
                         ) : (
-                          <FileUp className="w-6 h-6 text-[#0071E3]" />
+                          <FileUp className="w-6 h-6 text-[#1d1d1f] opacity-75" />
                         )}
                         <div className="text-[13.5px] font-medium text-[#1d1d1f]">
                           {pdfParsing

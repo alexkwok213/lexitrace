@@ -345,7 +345,7 @@ export function AccountView({
             ) : (
               <div className="space-y-4">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-[11px] bg-[#0071E3]/10 text-[#0071E3] flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 rounded-[11px] bg-[#F5F5F7] text-[#1d1d1f] flex items-center justify-center shrink-0">
                     <Cloud className="w-5 h-5" />
                   </div>
                   <div>
@@ -379,7 +379,7 @@ export function AccountView({
           <>
             {/* Apple ID style profile header (no box) */}
             <div className="flex items-center gap-4 mb-8 px-1">
-              <div className="w-14 h-14 rounded-full bg-[#0071E3] text-white flex items-center justify-center text-[22px] font-semibold shrink-0 select-none shadow-[0_2px_8px_rgba(0,113,227,0.18)]">
+              <div className="w-14 h-14 rounded-full bg-[#1d1d1f] text-white flex items-center justify-center text-[22px] font-semibold shrink-0 select-none shadow-[0_2px_8px_rgba(0,0,0,0.12)]">
                 {avatarChar}
               </div>
               <div className="min-w-0">

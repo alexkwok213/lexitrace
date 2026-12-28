@@ -2239,9 +2239,17 @@ export default function HomePage() {
           )}
 
           {loading && !hydratedOnce ? (
-            <div className="flex-1 flex flex-col items-center justify-center gap-2.5 text-[12.5px] text-[#86868b]">
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>正在加载文库目录…</span>
+            <div className="flex-1 flex flex-col items-center justify-center gap-3">
+              <div className="w-10 h-10 rounded-[11px] bg-[#1d1d1f] text-white flex items-center justify-center shadow-sm">
+                <BookOpen className="w-5 h-5" />
+              </div>
+              <div className="text-[14.5px] font-semibold tracking-[-0.02em] text-[#1d1d1f]">
+                LexiTrace
+              </div>
+              <div className="inline-flex items-center gap-1.5 text-[12px] text-[#86868b]">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>正在加载文库目录…</span>
+              </div>
             </div>
           ) : loadError && !hydratedOnce ? (
             <div className="flex-1 flex items-center justify-center p-4">

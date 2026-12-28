@@ -1177,23 +1177,27 @@ export function exportArticleToPrintableHtml(opts: {
     body {
       margin: 0;
       padding: 28px 32px 48px;
-      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Segoe UI", sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Segoe UI", sans-serif;
       color: #1d1d1f;
       background: #fff;
-      line-height: 1.7;
-      max-width: 960px;
+      line-height: 1.72;
+      max-width: 920px;
       margin-left: auto;
       margin-right: auto;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
     }
+    @page { size: A4; margin: 18mm 16mm; }
     .print-bar {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 10px 14px;
-      margin-bottom: 24px;
+      padding: 10px 16px;
+      margin-bottom: 28px;
       background: #f5f5f7;
-      border-radius: 12px;
-      font-size: 13px;
+      border: 1px solid rgba(0, 0, 0, 0.06);
+      border-radius: 14px;
+      font-size: 12.5px;
       color: #6e6e73;
     }
     .print-btn {
@@ -1202,30 +1206,64 @@ export function exportArticleToPrintableHtml(opts: {
       border: 0;
       border-radius: 999px;
       padding: 7px 16px;
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 500;
       cursor: pointer;
+      transition: opacity 0.15s ease;
     }
-    header { border-bottom: 1.5px solid #e5e5ea; padding-bottom: 16px; margin-bottom: 22px; }
-    h1 { font-family: Georgia, "Times New Roman", serif; font-size: 26px; line-height: 1.25; margin: 0 0 8px; }
-    .meta { font-size: 12px; color: #6e6e73; word-break: break-all; }
-    .summary { margin-top: 12px; padding: 10px 14px; background: #f9f9fb; border-left: 3px solid #0071e3; font-size: 13.5px; color: #3a3a3e; }
-    h2 { font-size: 17px; margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #ececef; }
-    .para-row { margin-bottom: 14px; break-inside: avoid; }
-    .para-row.split { display: grid; grid-template-columns: 1.15fr 1fr; gap: 20px; align-items: start; }
-    .en-heading { font-family: Georgia, serif; font-size: 17px; margin: 14px 0 4px; }
-    .zh-heading { font-size: 14px; color: #515154; margin: 16px 0 4px; border-left: 2px solid #e5e5ea; padding-left: 12px; }
-    .en-para { font-family: Georgia, "Times New Roman", serif; font-size: 14.5px; line-height: 1.75; margin: 0; }
-    .zh-para { font-size: 13.5px; line-height: 1.75; color: #424245; margin: 0; border-left: 2px solid #e5e5ea; padding-left: 12px; }
-    .section { margin-top: 26px; }
+    .print-btn:hover { opacity: 0.9; }
+    header { border-bottom: 1px solid #1d1d1f; padding-bottom: 18px; margin-bottom: 26px; }
+    .kicker {
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #86868b;
+      margin-bottom: 8px;
+    }
+    h1 {
+      font-family: "New York", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;
+      font-kerning: normal;
+      font-feature-settings: "kern" 1, "liga" 1;
+      font-size: 28px;
+      line-height: 1.22;
+      letter-spacing: -0.02em;
+      text-wrap: balance;
+      margin: 0 0 10px;
+    }
+    .meta { font-size: 12px; color: #6e6e73; word-break: break-all; font-variant-numeric: tabular-nums; }
+    .summary { margin-top: 14px; padding: 10px 14px; background: #f8f8fa; border-left: 2px solid #1d1d1f; font-size: 13.5px; color: #3a3a3e; }
+    h2 { font-size: 16.5px; letter-spacing: -0.01em; margin: 30px 0 12px; padding-bottom: 6px; border-bottom: 1px solid rgba(0, 0, 0, 0.08); break-after: avoid; }
+    .para-row { margin-bottom: 15px; break-inside: avoid; orphans: 3; widows: 3; }
+    .para-row.split { display: grid; grid-template-columns: 1.15fr 1fr; gap: 22px; align-items: start; }
+    .en-heading {
+      font-family: "New York", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+      font-kerning: normal;
+      font-size: 17px;
+      letter-spacing: -0.01em;
+      margin: 14px 0 4px;
+      break-after: avoid;
+    }
+    .zh-heading { font-size: 14px; color: #515154; margin: 16px 0 4px; border-left: 1.5px solid rgba(0, 0, 0, 0.12); padding-left: 12px; break-after: avoid; }
+    .en-para {
+      font-family: "New York", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;
+      font-kerning: normal;
+      font-feature-settings: "kern" 1, "liga" 1;
+      font-size: 14.5px;
+      line-height: 1.76;
+      margin: 0;
+    }
+    .zh-para { font-size: 13.5px; line-height: 1.76; color: #424245; margin: 0; border-left: 1.5px solid rgba(0, 0, 0, 0.12); padding-left: 12px; }
+    .section { margin-top: 28px; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #ececef; vertical-align: top; }
-    th { background: #f5f5f7; font-weight: 600; color: #3a3a3e; }
-    .word-cell { font-family: Georgia, serif; font-weight: 600; white-space: nowrap; }
-    .meta-cell { color: #6e6e73; font-size: 12px; white-space: nowrap; }
+    thead { display: table-header-group; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid rgba(0, 0, 0, 0.07); vertical-align: top; }
+    th { background: #f5f5f7; font-weight: 600; color: #3a3a3e; font-size: 12px; }
+    .word-cell { font-family: "New York", "Iowan Old Style", Palatino, Georgia, serif; font-weight: 600; white-space: nowrap; }
+    .meta-cell { color: #6e6e73; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .note-sub { margin-top: 4px; color: #6e6e73; font-size: 12px; }
-    .quote-card { padding: 10px 14px; margin-bottom: 10px; background: #fafafa; border-radius: 10px; border: 1px solid #ececef; break-inside: avoid; }
-    blockquote { margin: 0 0 6px; padding-left: 12px; border-left: 3px solid #0071e3; font-family: Georgia, serif; font-size: 14px; }
+    .quote-card { padding: 11px 14px; margin-bottom: 10px; background: #fafafa; border-radius: 10px; border: 1px solid rgba(0, 0, 0, 0.07); break-inside: avoid; }
+    blockquote { margin: 0 0 6px; padding-left: 12px; border-left: 2px solid rgba(29, 29, 31, 0.35); font-family: "New York", "Iowan Old Style", Palatino, Georgia, serif; font-size: 14px; }
     .quote-meta { margin: 4px 0; font-size: 13px; color: #3a3a3e; }
     .concept-title { font-weight: 600; font-size: 14px; margin-bottom: 4px; }
     .concept-title span { font-weight: 400; color: #6e6e73; }
@@ -1241,6 +1279,7 @@ export function exportArticleToPrintableHtml(opts: {
     <button class="print-btn" onclick="window.print()">打印 / 另存 PDF</button>
   </div>
   <header>
+    <div class="kicker">LexiTrace · 精读讲义</div>
     <h1>${escapeHtml(doc.title)}</h1>
     <div class="meta">${escapeHtml(metaParts.join(" · "))}</div>
     ${doc.summary ? `<div class="summary">${escapeHtml(doc.summary)}</div>` : ""}

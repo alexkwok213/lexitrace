@@ -566,7 +566,7 @@ export function ReviewView({
                   {cursor + 1} / {cards.length}
                 </span>
                 {streak >= 2 && (
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 text-[11px] font-medium tabular-nums">
+                  <span className="px-2 py-0.5 rounded-full bg-[#1d1d1f] text-white text-[11px] font-medium tabular-nums">
                     连对 {streak}
                   </span>
                 )}
@@ -888,7 +888,7 @@ export function ReviewView({
                     </p>
                     {currentCard.personalNote && (
                       <div className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] border-l-2 border-l-[#1d1d1f]/30 px-3.5 py-2.5 text-[13px] text-[#3a3a3e] leading-relaxed whitespace-pre-line">
-                        <span className="font-semibold text-amber-800 mr-1.5">记忆备注</span>
+                        <span className="font-semibold text-[#1d1d1f] mr-1.5">记忆备注</span>
                         {currentCard.personalNote}
                       </div>
                     )}

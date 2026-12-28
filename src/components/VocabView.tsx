@@ -909,7 +909,7 @@ export function VocabView({
                 type="button"
                 disabled={selectedIds.size === 0}
                 onClick={() => handleBatchStatus("mastered")}
-                className="px-2 py-0.5 rounded-md bg-emerald-600/10 text-emerald-700 font-medium hover:bg-emerald-600/18 disabled:opacity-40 cursor-pointer"
+                className="px-2 py-0.5 rounded-md bg-[#1d1d1f] text-white font-medium hover:bg-[#1d1d1f]/88 disabled:opacity-40 cursor-pointer"
               >
                 已掌握
               </button>
@@ -981,7 +981,7 @@ export function VocabView({
                       </span>
                     )}
                     {card.status === "mastered" && (
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-700 text-[10px] font-medium shrink-0">
+                      <span className="px-1.5 py-0.5 rounded bg-black/[0.06] text-[#6e6e73] text-[10px] font-medium shrink-0">
                         已掌握
                       </span>
                     )}
@@ -1308,7 +1308,7 @@ export function VocabView({
                         onDoubleClick={() => openMemoryEditor(true)}
                         className="rounded-xl bg-white border border-black/[0.06] border-l-2 border-l-[#1d1d1f]/30 px-3.5 py-2.5 text-[13px] text-[#3a3a3e] leading-relaxed whitespace-pre-line"
                       >
-                        <span className="font-semibold text-amber-800 mr-1.5">记忆备注</span>
+                        <span className="font-semibold text-[#1d1d1f] mr-1.5">记忆备注</span>
                         {activeCard.personalNote}
                       </div>
                     ) : (
@@ -1726,7 +1726,7 @@ export function VocabView({
                               }}
                               className={`inline-flex items-center gap-1 text-[11.5px] font-medium ${
                                 isAlreadyMeaning
-                                  ? "text-emerald-600 cursor-default"
+                                  ? "text-[#6e6e73] cursor-default"
                                   : "text-[#0071E3] hover:underline cursor-pointer"
                               }`}
                             >

@@ -40,7 +40,7 @@ export function WhatsNewView() {
         <div className="max-w-5xl mx-auto h-14 px-5 sm:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-6 min-w-0">
             <Link href="/" className="flex items-center gap-2.5 shrink-0">
-              <span className="w-7 h-7 rounded-[8px] bg-[#0071E3] text-white flex items-center justify-center">
+              <span className="w-7 h-7 rounded-[8px] bg-[#1d1d1f] text-white flex items-center justify-center">
                 <BookOpen className="w-4 h-4" />
               </span>
               <span className="font-semibold text-[15px] tracking-[-0.01em]">LexiTrace</span>

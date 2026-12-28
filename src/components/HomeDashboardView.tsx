@@ -739,7 +739,7 @@ export function HomeDashboardView({
             <div className="flex items-center justify-between gap-2 mb-4">
               <div>
                 <h2 className="text-[15.5px] font-semibold text-[#1d1d1f] tracking-[-0.01em] flex items-center gap-1.5">
-                  <Trophy className="w-4 h-4 text-amber-500" />
+                  <Trophy className="w-4 h-4 text-[#6e6e73]" />
                   今日任务
                 </h2>
                 <p className="text-[12px] text-[#86868b] mt-0.5">

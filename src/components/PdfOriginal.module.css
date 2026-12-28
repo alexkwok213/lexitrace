@@ -1,4 +1,4 @@
-.page { position: relative; flex: none; background: white; margin: 0 auto; box-shadow: 0 2px 12px #0002; }
+.page { position: relative; flex: none; background: white; margin: 0 auto; border-radius: 2px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.06); }
 .page canvas { display: block; width: 100%; height: 100%; }
 .layer {
   position: absolute; inset: 0; overflow: hidden; text-align: initial;
@@ -12,4 +12,4 @@
   font-size: calc(var(--total-scale-factor) * var(--min-font-size) * var(--font-height, 0px));
   transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) scale(calc(1 / var(--min-font-size)));
 }
-.layer ::selection { background: #258cff50; }
+.layer ::selection { background: rgba(0, 113, 227, 0.22); }

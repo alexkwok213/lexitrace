@@ -3533,7 +3533,9 @@ export function ReaderView({
               onClick={() => { setMarkColorFilter(null); setCommentsOnly(false); }}
               className={`px-2.5 py-0.5 rounded-full text-[12px] font-medium transition-colors ${
                 markColorFilter === null && !commentsOnly
-                  ? "bg-[#0071E3] text-white"
+                  ? isDarkSurface
+                    ? "bg-white text-[#1d1d1f]"
+                    : "bg-[#1d1d1f] text-white"
                   : `${surface.muted} hover:bg-current/[0.07]`
               }`}
             >
@@ -3546,7 +3548,11 @@ export function ReaderView({
                 setMarkColorFilter(null);
               }}
               className={`rounded-full px-2.5 py-0.5 text-[12px] font-medium transition-colors ${
-                commentsOnly ? "bg-[#0071E3]/15 text-[#0071E3]" : `${surface.muted} hover:bg-current/[0.07]`
+                commentsOnly
+                  ? isDarkSurface
+                    ? "bg-white text-[#1d1d1f]"
+                    : "bg-[#1d1d1f] text-white"
+                  : `${surface.muted} hover:bg-current/[0.07]`
               }`}
             >
               批注 {ordered.filter((h) => h.userNote?.trim()).length}
@@ -5972,7 +5978,7 @@ export function ReaderView({
                                   disabled={saved}
                                   onClick={() => !saved && saveGuidePhraseToVocab(pIdx, pText, p)}
                                   className={`p-0.5 rounded transition-colors ${
-                                    saved ? "text-emerald-500" : `${ts.muted} hover:bg-current/[0.07] hover:text-[#0071E3]`
+                                    saved ? `${ts.muted} opacity-65` : `${ts.muted} hover:bg-current/[0.07] hover:text-[#0071E3]`
                                   }`}
                                   title={saved ? "已在单词本" : "加入单词本"}
                                 >
@@ -6020,7 +6026,7 @@ export function ReaderView({
                                     disabled={saved}
                                     onClick={() => !saved && saveGuideAdvancedWordToVocab(pIdx, pText, aw)}
                                     className={`p-0.5 rounded transition-colors ${
-                                      saved ? "text-emerald-500" : `${ts.muted} hover:bg-current/[0.07] hover:text-[#0071E3]`
+                                      saved ? `${ts.muted} opacity-65` : `${ts.muted} hover:bg-current/[0.07] hover:text-[#0071E3]`
                                     }`}
                                     title={saved ? "已在单词本" : "加入单词本"}
                                   >
@@ -6146,7 +6152,7 @@ export function ReaderView({
                 {relatedDocs.length > 0 && (
                 <section className="space-y-4">
                   <h2 className={`text-[18px] font-semibold ${ts.title} flex items-center gap-2`}>
-                    <Network className="w-4 h-4 text-[#0071E3]" />
+                    <Network className={`w-4 h-4 ${ts.muted}`} />
                     知识关联推荐
                   </h2>
                   <div className="space-y-3">
@@ -6157,7 +6163,7 @@ export function ReaderView({
                           onSelectDoc(rel.doc.id);
                           setReaderMode("original");
                         }}
-                        className={`w-full text-left rounded-2xl border ${ts.subtleCard} hover:border-[#0071E3]/40 p-4 transition-colors flex items-center justify-between gap-4`}
+                        className={`w-full text-left rounded-2xl border ${ts.subtleCard} hover:border-current/25 p-4 transition-colors flex items-center justify-between gap-4`}
                       >
                         <div className="min-w-0 space-y-1">
                           <div className={`text-[11.5px] ${ts.muted} flex flex-wrap items-center gap-1.5`}>
@@ -6172,7 +6178,7 @@ export function ReaderView({
                               {rel.sharedWords.slice(0, 4).map((w) => (
                                 <span
                                   key={w}
-                                  className="text-[10.5px] px-1.5 py-0.5 rounded bg-[#0071E3]/10 text-[#0071E3] font-medium"
+                                  className={`text-[10.5px] px-1.5 py-0.5 rounded bg-current/[0.06] ${ts.muted} font-medium`}
                                 >
                                   {w}
                                 </span>
@@ -6278,8 +6284,8 @@ export function ReaderView({
                           className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border ${
                             mastery.unreviewedWords === 0
                               ? isDarkSurface
-                                ? "border-emerald-400/35 bg-emerald-400/15 text-emerald-300"
-                                : "border-emerald-500/35 bg-emerald-500/10 text-emerald-700"
+                                ? "border-white/25 bg-white text-[#1d1d1f] font-medium"
+                                : "border-[#1d1d1f] bg-[#1d1d1f] text-white font-medium"
                               : `${ts.border} ${ts.muted}`
                           }`}
                         >
@@ -6291,8 +6297,8 @@ export function ReaderView({
                         className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border ${
                           mastery.sentencesCount > 0
                             ? isDarkSurface
-                              ? "border-emerald-400/35 bg-emerald-400/15 text-emerald-300"
-                              : "border-emerald-500/35 bg-emerald-500/10 text-emerald-700"
+                              ? "border-white/25 bg-white text-[#1d1d1f] font-medium"
+                              : "border-[#1d1d1f] bg-[#1d1d1f] text-white font-medium"
                             : `${ts.border} ${ts.muted}`
                         }`}
                       >
@@ -6303,8 +6309,8 @@ export function ReaderView({
                         className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border ${
                           mastery.hasRetelling
                             ? isDarkSurface
-                              ? "border-emerald-400/35 bg-emerald-400/15 text-emerald-300"
-                              : "border-emerald-500/35 bg-emerald-500/10 text-emerald-700"
+                              ? "border-white/25 bg-white text-[#1d1d1f] font-medium"
+                              : "border-[#1d1d1f] bg-[#1d1d1f] text-white font-medium"
                             : `${ts.border} ${ts.muted}`
                         }`}
                       >
@@ -6365,7 +6371,7 @@ export function ReaderView({
               {readerMode === "original" && relatedDocs.length > 0 && (
                 <div className="pt-6 text-left max-w-2xl mx-auto space-y-3">
                   <div className={`text-[12.5px] font-semibold ${ts.title} flex items-center gap-1.5`}>
-                    <Network className="w-3.5 h-3.5 text-[#0071E3]" />
+                    <Network className={`w-3.5 h-3.5 ${ts.muted}`} />
                     <span>知识关联推荐 · 延伸精读</span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -6374,7 +6380,7 @@ export function ReaderView({
                         key={rel.doc.id}
                         type="button"
                         onClick={() => onSelectDoc(rel.doc.id)}
-                        className={`text-left rounded-xl border ${ts.subtleCard} hover:border-[#0071E3]/40 p-3 transition-colors flex flex-col justify-between gap-2`}
+                        className={`text-left rounded-xl border ${ts.subtleCard} hover:border-current/25 p-3 transition-colors flex flex-col justify-between gap-2`}
                       >
                         <div className="space-y-1">
                           <div className={`text-[13px] font-semibold ${ts.title} line-clamp-2`}>
@@ -6389,7 +6395,7 @@ export function ReaderView({
                             {rel.sharedWords.slice(0, 3).map((w) => (
                               <span
                                 key={w}
-                                className="text-[10px] px-1.5 py-0.5 rounded bg-[#0071E3]/10 text-[#0071E3]"
+                                className={`text-[10px] px-1.5 py-0.5 rounded bg-current/[0.06] ${ts.muted}`}
                               >
                                 {w}
                               </span>
@@ -6795,7 +6801,7 @@ export function ReaderView({
           >
             <div className="flex items-center justify-between">
               <h3 className="text-[15px] font-semibold text-[#1d1d1f] flex items-center gap-2">
-                <Keyboard className="w-4 h-4 text-[#0071E3]" />
+                <Keyboard className="w-4 h-4 text-[#6e6e73]" />
                 阅读器快捷键
               </h3>
               <button

@@ -955,13 +955,19 @@ export function ReaderPopover({
             <div className="flex items-baseline gap-2 flex-wrap">
               <span
                 className={`font-semibold leading-snug break-words select-text ${
-                  popup.mode === "word" ? "text-[16.5px]" : "text-[13.5px] line-clamp-2"
+                  popup.mode === "word" ? "text-[20px] tracking-[-0.02em]" : "text-[13.5px] line-clamp-2"
                 } ${ts.title}`}
               >
                 {displayHeadword}
               </span>
               {popup.mode === "word" && displayPos && (
-                <span className="text-[11.5px] font-medium text-[#0071E3]">{displayPos}</span>
+                isPhraseTarget ? (
+                  <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded-md ${isDark ? "bg-white/10 text-zinc-300" : "bg-black/[0.05] text-[#515154]"}`}>
+                    {displayPos}
+                  </span>
+                ) : (
+                  <span className={`font-serif-reading italic text-[12.5px] ${ts.muted}`}>{displayPos}</span>
+                )
               )}
             </div>
 
@@ -1014,8 +1020,8 @@ export function ReaderPopover({
                       active
                         ? "bg-[#0071E3] text-white"
                         : isDark
-                        ? "bg-white/10 text-[#70baff] hover:bg-white/16"
-                        : "bg-[#0071E3]/10 text-[#0066cc] hover:bg-[#0071E3]/18"
+                        ? "bg-white/[0.08] text-zinc-200 hover:bg-white/[0.14]"
+                        : "bg-black/[0.045] text-[#3a3a3e] hover:bg-current/[0.09]"
                     }`}
                   >
                     <Icon size={12} />
@@ -1075,14 +1081,14 @@ export function ReaderPopover({
           <button
             type="button"
             onClick={() => setShowNoteEditor(true)}
-            className={`w-full text-left rounded-xl px-2.5 py-2 border text-[12px] leading-snug transition-colors ${
+            className={`w-full text-left rounded-xl px-3 py-2 border-l-2 text-[12px] leading-snug transition-colors ${
               isDark
-                ? "bg-[#0071E3]/10 border-[#0071E3]/25 text-zinc-200 hover:bg-[#0071E3]/15"
-                : "bg-[#f0f7ff] border-[#0071E3]/15 text-[#1d1d1f] hover:bg-[#e7f2ff]"
+                ? "bg-white/[0.04] border-white/25 text-zinc-200 hover:bg-white/[0.07]"
+                : "bg-black/[0.028] border-black/20 text-[#1d1d1f] hover:bg-current/[0.06]"
             }`}
           >
             <div className="flex items-center justify-between gap-2 mb-0.5">
-              <span className="text-[11px] font-medium text-[#0071E3] inline-flex items-center gap-1">
+              <span className={`text-[11px] font-medium inline-flex items-center gap-1 ${ts.muted}`}>
                 <MessageSquareText className="w-3 h-3" /> 批注
               </span>
               <span className={`text-[10.5px] ${ts.muted}`}>点击编辑</span>
@@ -1094,10 +1100,10 @@ export function ReaderPopover({
         {/* Existing vocab memory badge when word is already in the user's vocabulary */}
         {popup.mode === "word" && existingVocabCard && (
           <div
-            className={`rounded-xl px-2.5 py-2 border text-[11.5px] space-y-1 ${
+            className={`rounded-xl px-2.5 py-2 border text-[11.5px] space-y-1.5 ${
               isDark
-                ? "bg-amber-500/10 border-amber-400/20 text-zinc-200"
-                : "bg-amber-50/75 border-amber-200/80 text-[#3a3118]"
+                ? "bg-white/[0.04] border-white/10 text-zinc-200"
+                : "bg-black/[0.025] border-black/[0.07] text-[#1d1d1f]"
             }`}
           >
             <div className="flex items-center justify-between gap-2">
@@ -1106,12 +1112,12 @@ export function ReaderPopover({
                   className={`px-1.5 py-0.5 rounded-full text-[10.5px] font-medium shrink-0 ${
                     existingVocabCard.status === "mastered" || existingVocabCard.srsStage >= 5
                       ? isDark
-                        ? "bg-emerald-500/20 text-emerald-300"
-                        : "bg-emerald-500/12 text-emerald-700"
+                        ? "bg-white/14 text-white"
+                        : "bg-[#1d1d1f] text-white"
                       : existingVocabCard.srsStage > 0
                       ? isDark
-                        ? "bg-[#0071E3]/25 text-[#70baff]"
-                        : "bg-[#0071E3]/12 text-[#0066cc]"
+                        ? "bg-[#64D2FF]/18 text-[#64D2FF]"
+                        : "bg-[#0071E3]/10 text-[#0071E3]"
                       : isDark
                       ? "bg-white/10 text-zinc-300"
                       : "bg-black/[0.06] text-[#555]"
@@ -1143,8 +1149,14 @@ export function ReaderPopover({
               )}
             </div>
             {existingVocabCard.personalNote && (
-              <p className={`text-[11.5px] leading-snug whitespace-pre-wrap break-words ${isDark ? "text-amber-200/90" : "text-[#5c4813]"}`}>
-                备注：{existingVocabCard.personalNote}
+              <p
+                className={`pl-2 border-l-2 text-[11.5px] leading-snug whitespace-pre-wrap break-words ${
+                  isDark
+                    ? "border-white/20 text-zinc-300"
+                    : "border-black/20 text-[#3a3a3e]"
+                }`}
+              >
+                {existingVocabCard.personalNote}
               </p>
             )}
           </div>
@@ -1334,7 +1346,9 @@ export function ReaderPopover({
                           }}
                           className={`px-1.5 py-0.5 rounded text-[10.5px] font-medium truncate max-w-[140px] transition-colors ${
                             activeMdxIdx === idx
-                              ? "bg-[#0071E3] text-white"
+                              ? isDark
+                                ? "bg-white/16 text-white"
+                                : "bg-[#1d1d1f] text-white"
                               : `${ts.muted} hover:bg-current/[0.07]`
                           }`}
                           title={entry.dictName}

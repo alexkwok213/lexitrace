@@ -296,12 +296,17 @@ export function useReaderSpeech(
           setDialogError("");
           if (status === "idle") stopAudio();
         }}
-        className="m-auto w-[min(380px,92vw)] rounded-2xl bg-inherit text-inherit p-5 shadow-xl border border-current/10 backdrop:bg-black/30"
+        className="m-auto w-[min(380px,92vw)] rounded-2xl bg-inherit text-inherit p-5 shadow-2xl border border-current/10 backdrop:bg-black/30 backdrop:backdrop-blur-[2px]"
       >
-        <div className="flex items-center justify-between mb-4 font-semibold">
+        <div className="flex items-center justify-between mb-4 text-[15px] font-semibold tracking-[-0.01em]">
           朗读设置
-          <button type="button" onClick={() => settings.current?.close()} aria-label="关闭朗读设置">
-            <X size={18} />
+          <button
+            type="button"
+            onClick={() => settings.current?.close()}
+            aria-label="关闭朗读设置"
+            className="apple-icon-btn !w-7 !h-7"
+          >
+            <X size={16} />
           </button>
         </div>
         {dialogError && (

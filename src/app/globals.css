@@ -52,6 +52,43 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+::selection {
+  background-color: rgba(0, 113, 227, 0.16);
+  color: inherit;
+}
+[data-dark="true"] ::selection {
+  background-color: rgba(100, 210, 255, 0.24);
+  color: inherit;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.14) transparent;
+}
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background-color: rgba(0, 0, 0, 0.14);
+  border-radius: 9999px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(0, 0, 0, 0.28);
+}
+[data-dark="true"] * {
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+[data-dark="true"] *::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.18);
+}
+[data-dark="true"] *::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.34);
+}
+
 button,
 a,
 input,
@@ -68,7 +105,10 @@ button:disabled {
 }
 
 ::highlight(reader-speech) {
-  background-color: rgb(72 151 255 / 14%);
+  background-color: rgba(0, 113, 227, 0.13);
+}
+[data-dark="true"] ::highlight(reader-speech) {
+  background-color: rgba(100, 210, 255, 0.18);
 }
 
 .reader-action {
@@ -92,12 +132,12 @@ button:disabled {
 }
 
 .reader-action:is(:hover, :focus-visible, [data-active="true"], [aria-expanded="true"]) {
-  color: var(--reader-action-color, #106eca);
-  background-color: rgb(44 133 240 / 10%);
+  color: var(--reader-action-color, #0071e3);
+  background-color: rgba(0, 113, 227, 0.09);
 }
 
 .reading-measure[data-dark="true"] {
-  --reader-action-color: #70baff;
+  --reader-action-color: #64d2ff;
 }
 
 .reader-paragraph .looked-up-word:not(:hover) {
@@ -122,6 +162,9 @@ button:disabled {
 .font-serif-reading {
   font-family: "New York", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia,
     "Times New Roman", serif;
+  font-kerning: normal;
+  font-feature-settings: "kern" 1, "liga" 1;
+  font-optical-sizing: auto;
 }
 
 /* Fluid reading measure: scales with available pane width without fixed-width trap */
@@ -138,25 +181,35 @@ button:disabled {
     background: var(--bg-surface);
     border: 1px solid var(--border-subtle);
     border-radius: 18px;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+    box-shadow:
+      0 1px 2px rgba(0, 0, 0, 0.03),
+      0 0 0 0.5px rgba(0, 0, 0, 0.02);
   }
 
   .apple-glass {
-    background: #ffffff;
+    background: rgba(255, 255, 255, 0.82);
+    backdrop-filter: saturate(180%) blur(18px);
+    -webkit-backdrop-filter: saturate(180%) blur(18px);
+  }
+  [data-dark="true"] .apple-glass {
+    background: rgba(28, 28, 30, 0.82);
   }
 
   .apple-modal-backdrop {
     background: rgba(0, 0, 0, 0.28);
     backdrop-filter: blur(3px);
     -webkit-backdrop-filter: blur(3px);
+    animation: appleBackdropIn 140ms ease-out;
   }
 
   .apple-modal {
     background: var(--bg-surface);
     border-radius: 22px;
     box-shadow:
-      0 24px 70px rgba(0, 0, 0, 0.18),
-      0 0 0 1px rgba(0, 0, 0, 0.06);
+      0 24px 70px rgba(0, 0, 0, 0.16),
+      0 2px 10px rgba(0, 0, 0, 0.06),
+      0 0 0 0.5px rgba(0, 0, 0, 0.08);
+    animation: appleModalIn 160ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   .apple-popover {
@@ -166,6 +219,43 @@ button:disabled {
     box-shadow:
       0 18px 50px rgba(0, 0, 0, 0.14),
       0 2px 8px rgba(0, 0, 0, 0.05);
+    animation: applePopoverIn 130ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  @keyframes appleBackdropIn {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes appleModalIn {
+    from {
+      opacity: 0;
+      transform: scale(0.975) translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+    }
+  }
+  @keyframes applePopoverIn {
+    from {
+      opacity: 0;
+      transform: scale(0.98) translateY(-2px);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .apple-modal-backdrop,
+    .apple-modal,
+    .apple-popover {
+      animation: none;
+    }
   }
 
   .apple-btn {
@@ -191,6 +281,10 @@ button:disabled {
   .apple-btn:active:not(:disabled) {
     transform: scale(0.985);
   }
+  .apple-btn:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--ring-accent);
+  }
   .apple-btn:disabled {
     opacity: 0.45;
     cursor: not-allowed;
@@ -210,13 +304,18 @@ button:disabled {
     background: var(--accent);
     color: #fff;
     border: 1px solid transparent;
-    transition: background-color 0.15s ease, opacity 0.15s ease, transform 0.1s ease;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    transition: background-color 0.15s ease, opacity 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
   }
   .apple-btn-primary:hover:not(:disabled) {
     background: var(--accent-hover);
   }
   .apple-btn-primary:active:not(:disabled) {
     transform: scale(0.985);
+  }
+  .apple-btn-primary:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--ring-accent);
   }
   .apple-btn-primary:disabled {
     opacity: 0.45;
@@ -236,13 +335,18 @@ button:disabled {
     white-space: nowrap;
     background: #1d1d1f;
     color: #fff;
-    transition: opacity 0.15s ease, transform 0.1s ease;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    transition: opacity 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
   }
   .apple-btn-dark:hover:not(:disabled) {
     opacity: 0.88;
   }
   .apple-btn-dark:active:not(:disabled) {
     transform: scale(0.985);
+  }
+  .apple-btn-dark:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--ring-accent);
   }
   .apple-btn-dark:disabled {
     opacity: 0.4;
@@ -257,11 +361,15 @@ button:disabled {
     height: 32px;
     border-radius: 999px;
     color: #5e5e63;
-    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
   }
   .apple-icon-btn:hover:not(:disabled) {
     background: rgba(0, 0, 0, 0.055);
     color: #1d1d1f;
+  }
+  .apple-icon-btn:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2.5px var(--ring-accent);
   }
   .apple-icon-btn:disabled {
     opacity: 0.4;
@@ -521,26 +629,26 @@ input[type="range"] {
 .guide-phrase-mark {
   text-decoration: underline;
   text-decoration-style: dashed;
-  text-decoration-color: rgba(13, 148, 136, 0.72);
-  text-decoration-thickness: 1.5px;
+  text-decoration-color: rgba(29, 29, 31, 0.34);
+  text-decoration-thickness: 1.25px;
   text-underline-offset: 4px;
   text-decoration-skip-ink: none;
-  background-color: rgba(13, 148, 136, 0.06);
+  background-color: rgba(0, 0, 0, 0.025);
   border-radius: 3px;
   cursor: pointer;
   transition: background-color 0.14s ease, text-decoration-color 0.14s ease;
 }
 .guide-phrase-mark:hover {
-  background-color: rgba(13, 148, 136, 0.15);
-  text-decoration-color: rgba(13, 148, 136, 0.95);
+  background-color: rgba(0, 113, 227, 0.1);
+  text-decoration-color: rgba(0, 113, 227, 0.85);
 }
 [data-dark="true"] .guide-phrase-mark {
-  text-decoration-color: rgba(45, 212, 191, 0.72);
-  background-color: rgba(45, 212, 191, 0.1);
+  text-decoration-color: rgba(245, 245, 247, 0.38);
+  background-color: rgba(255, 255, 255, 0.045);
 }
 [data-dark="true"] .guide-phrase-mark:hover {
-  background-color: rgba(45, 212, 191, 0.2);
-  text-decoration-color: rgba(94, 234, 212, 0.95);
+  background-color: rgba(100, 210, 255, 0.14);
+  text-decoration-color: rgba(100, 210, 255, 0.9);
 }
 
 /* Discourse map markers (contrast / cause / concession / addition / summary) */
@@ -595,26 +703,28 @@ input[type="range"] {
   box-shadow: inset 0 -1.5px 0 rgba(129, 140, 248, 0.7);
 }
 
-/* Above-level advanced words & inline gloss */
+/* Above-level advanced words & inline gloss: quiet pencil marginalia */
 .guide-advanced-word {
   text-decoration: underline;
   text-decoration-style: dotted;
-  text-decoration-color: rgba(124, 58, 237, 0.68);
-  text-decoration-thickness: 1.5px;
+  text-decoration-color: rgba(29, 29, 31, 0.32);
+  text-decoration-thickness: 1.25px;
   text-underline-offset: 4px;
   text-decoration-skip-ink: none;
   border-radius: 3px;
   cursor: pointer;
-  transition: background-color 0.14s ease;
+  transition: background-color 0.14s ease, text-decoration-color 0.14s ease;
 }
 .guide-advanced-word:hover {
-  background-color: rgba(124, 58, 237, 0.12);
+  background-color: rgba(0, 113, 227, 0.1);
+  text-decoration-color: rgba(0, 113, 227, 0.85);
 }
 [data-dark="true"] .guide-advanced-word {
-  text-decoration-color: rgba(196, 181, 253, 0.75);
+  text-decoration-color: rgba(245, 245, 247, 0.36);
 }
 [data-dark="true"] .guide-advanced-word:hover {
-  background-color: rgba(167, 139, 250, 0.18);
+  background-color: rgba(100, 210, 255, 0.14);
+  text-decoration-color: rgba(100, 210, 255, 0.9);
 }
 .guide-inline-gloss {
   display: inline;
@@ -626,13 +736,13 @@ input[type="range"] {
   font-weight: 400;
   line-height: 1.2;
   vertical-align: 0.05em;
-  color: #6d28d9;
-  background-color: rgba(124, 58, 237, 0.09);
+  color: #515154;
+  background-color: rgba(0, 0, 0, 0.045);
   user-select: none;
 }
 [data-dark="true"] .guide-inline-gloss {
-  color: #ddd6fe;
-  background-color: rgba(167, 139, 250, 0.18);
+  color: #d4d4d8;
+  background-color: rgba(255, 255, 255, 0.09);
 }
 
 /* Spoiler-free blur mode: keep English reading flow first, reveal Chinese on hover/focus */
@@ -674,10 +784,14 @@ input[type="range"] {
   color: #64d2ff;
 }
 .cloze-revealed-word {
-  border-bottom: 1.5px solid rgba(16, 185, 129, 0.55);
-  background-color: rgba(16, 185, 129, 0.1);
+  border-bottom: 1.5px solid rgba(0, 113, 227, 0.45);
+  background-color: rgba(0, 113, 227, 0.08);
   border-radius: 3px;
   padding: 0 2px;
+}
+[data-dark="true"] .cloze-revealed-word {
+  border-bottom-color: rgba(100, 210, 255, 0.55);
+  background-color: rgba(100, 210, 255, 0.12);
 }
 
 .no-scrollbar {
@@ -815,10 +929,14 @@ input[type="range"] {
 }
 .ai-markdown blockquote {
   margin: 0.6em 0;
-  padding: 0.3em 0.85em;
-  border-left: 3px solid #0071e3;
-  background-color: rgba(0, 113, 227, 0.05);
+  padding: 0.35em 0.9em;
+  border-left: 2px solid rgba(29, 29, 31, 0.24);
+  background-color: rgba(0, 0, 0, 0.028);
   border-radius: 0 8px 8px 0;
+}
+[data-dark="true"] .ai-markdown blockquote {
+  border-left-color: rgba(255, 255, 255, 0.26);
+  background-color: rgba(255, 255, 255, 0.04);
 }
 .ai-markdown table {
   width: 100%;

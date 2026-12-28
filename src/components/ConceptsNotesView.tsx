@@ -883,7 +883,7 @@ export function CornellNotesView({
                       title={expr.meaning ? `${expr.label}：${expr.meaning}（点击插入）` : "点击插入到复述"}
                       className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11.5px] border transition-colors cursor-pointer ${
                         used
-                          ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 font-medium"
+                          ? "border-[#1d1d1f] bg-[#1d1d1f] text-white font-medium"
                           : "border-black/[0.08] bg-white text-[#3a3a3e] hover:border-[#0071E3]/40 hover:text-[#0071E3]"
                       }`}
                     >
@@ -922,8 +922,8 @@ export function CornellNotesView({
           )}
 
           {feedback && (
-            <div className="rounded-xl bg-[#0071E3]/[0.05] border border-[#0071E3]/15 p-4 text-[13px] text-[#1d1d1f] leading-relaxed whitespace-pre-wrap">
-              <div className="text-[12px] font-semibold text-[#0071E3] mb-1.5">点评</div>
+            <div className="rounded-xl bg-[#F5F5F7] border-l-2 border-[#1d1d1f]/25 p-4 text-[13px] text-[#1d1d1f] leading-relaxed whitespace-pre-wrap">
+              <div className="text-[11.5px] font-semibold text-[#6e6e73] mb-1.5">复述点评</div>
               {feedback}
             </div>
           )}

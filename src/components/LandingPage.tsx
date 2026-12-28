@@ -124,11 +124,11 @@ export function LandingPage() {
   return (
     <div className="min-h-screen bg-white text-[#1d1d1f] flex flex-col">
       {/* Top navigation */}
-      <header className="sticky top-0 z-30 bg-white border-b border-black/[0.06]">
+      <header className="sticky top-0 z-30 apple-glass border-b border-black/[0.06]">
         <div className="max-w-[1024px] mx-auto h-14 px-5 sm:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-7 min-w-0">
             <Link href="/" className="flex items-center gap-2.5 shrink-0">
-              <span className="w-7 h-7 rounded-[8px] bg-[#0071E3] text-white flex items-center justify-center">
+              <span className="w-7 h-7 rounded-[8px] bg-[#1d1d1f] text-white flex items-center justify-center">
                 <BookOpen className="w-4 h-4" strokeWidth={2.2} />
               </span>
               <span className="font-semibold text-[15px] tracking-[-0.02em]">
@@ -191,7 +191,7 @@ export function LandingPage() {
       <main className="flex-1">
         {/* Hero */}
         <section className="bg-white pt-12 pb-8 sm:pt-14 sm:pb-8 px-5 text-center">
-          <h1 className="text-[38px] sm:text-[54px] lg:text-[60px] font-semibold tracking-[-0.035em] leading-[1.1] text-[#1d1d1f]">
+          <h1 className="text-[38px] sm:text-[54px] lg:text-[60px] font-semibold tracking-[-0.035em] leading-[1.1] text-[#1d1d1f] text-balance">
             把英文读透，<br className="sm:hidden" />
             把生词留住。
           </h1>
@@ -251,7 +251,7 @@ export function LandingPage() {
                   className="hidden lg:flex w-[188px] shrink-0 bg-[#F5F5F7] border-r border-black/[0.06] p-3 flex-col gap-1 select-none"
                 >
                   <div className="px-2 pt-1 pb-2.5 flex items-center gap-2">
-                    <span className="w-5 h-5 rounded-[6px] bg-[#0071E3] text-white flex items-center justify-center">
+                    <span className="w-5 h-5 rounded-[6px] bg-[#1d1d1f] text-white flex items-center justify-center">
                       <BookOpen className="w-3 h-3" />
                     </span>
                     <span className="text-[12px] font-semibold text-[#1d1d1f]">
@@ -282,7 +282,7 @@ export function LandingPage() {
                         <span className="flex items-center gap-2">
                           <Icon
                             className={`w-3.5 h-3.5 ${
-                              row.active ? "text-[#0071E3]" : "text-[#6e6e73]"
+                              row.active ? "text-[#1d1d1f]" : "text-[#6e6e73]"
                             }`}
                           />
                           {row.label}
@@ -440,7 +440,7 @@ export function LandingPage() {
           className="bg-[#F5F5F7] py-20 sm:py-24 px-5 sm:px-8 border-t border-black/[0.04]"
         >
           <div className="max-w-[1024px] mx-auto">
-            <h2 className="text-center text-[28px] sm:text-[38px] font-semibold tracking-[-0.025em] leading-tight text-[#1d1d1f]">
+            <h2 className="text-center text-[28px] sm:text-[38px] font-semibold tracking-[-0.025em] leading-tight text-[#1d1d1f] text-balance">
               专注阅读本身。
             </h2>
 
@@ -468,8 +468,8 @@ export function LandingPage() {
                     key={item.title}
                     className="bg-white rounded-[20px] p-7 border border-black/[0.05]"
                   >
-                    <div className="w-10 h-10 rounded-[12px] bg-[#F5F5F7] flex items-center justify-center text-[#0071E3]">
-                      <Icon className="w-5 h-5" strokeWidth={2} />
+                    <div className="w-10 h-10 rounded-[12px] bg-[#F5F5F7] flex items-center justify-center text-[#1d1d1f]">
+                      <Icon className="w-5 h-5" strokeWidth={1.9} />
                     </div>
                     <h3 className="mt-5 text-[17px] font-semibold tracking-[-0.01em] text-[#1d1d1f]">
                       {item.title}

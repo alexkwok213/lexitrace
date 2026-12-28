@@ -632,7 +632,7 @@ export function AICompanionSidebar({
               {summarizing ? (
                 <Loader2 className="w-3 h-3 animate-spin" />
               ) : (
-                <Sparkles className="w-3 h-3 text-[#0071E3]" />
+                <Sparkles className="w-3 h-3 text-[#1d1d1f]" />
               )}
               总结
             </button>
@@ -714,7 +714,7 @@ export function AICompanionSidebar({
             if (msg.role === "user") {
               return (
                 <div key={msg.id} className="flex justify-end min-w-0">
-                  <div className="max-w-[88%] min-w-0 rounded-2xl rounded-br-md bg-[#0071E3] text-white px-3.5 py-2.5 text-[13px] leading-relaxed">
+                  <div className="max-w-[88%] min-w-0 rounded-2xl rounded-br-md bg-[#1d1d1f] text-white px-3.5 py-2.5 text-[13px] leading-relaxed">
                     {msg.skillName && (
                       <div className="mb-1 text-[11px] font-medium text-white/80">
                         {msg.skillName}
@@ -1014,7 +1014,7 @@ export function AICompanionSidebar({
 
         {chatQuote && (
           <div className="mb-2 px-3 py-2 rounded-xl bg-[#F5F5F7] text-[12px] text-[#3a3a3e] flex items-start justify-between gap-2">
-            <span className="line-clamp-2 leading-relaxed border-l-2 border-[#0071E3]/50 pl-2">
+            <span className="line-clamp-2 leading-relaxed border-l-2 border-[#1d1d1f]/30 pl-2">
               {chatQuote}
             </span>
             <button
@@ -1155,7 +1155,7 @@ export function AICompanionSidebar({
               <button
                 onClick={() => handleSend()}
                 disabled={!chatInput.trim()}
-                className="w-7 h-7 rounded-full bg-[#0071E3] text-white hover:bg-[#0077ED] disabled:opacity-25 flex items-center justify-center shrink-0 transition-opacity"
+                className="w-7 h-7 rounded-full bg-[#1d1d1f] text-white hover:bg-[#3a3a3e] disabled:opacity-25 flex items-center justify-center shrink-0 transition-all"
                 title="发送 (Enter)"
               >
                 <Send className="w-3.5 h-3.5" />

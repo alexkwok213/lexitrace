@@ -210,10 +210,10 @@ export function StudyHistoryView({
         {subTab === "lookups" && (
           <div className="space-y-4">
             {frequentUnsaved.length > 0 && (
-              <div className="apple-surface p-4 sm:p-5 border border-[#0071E3]/15 bg-[#0071E3]/[0.02] space-y-3">
+              <div className="apple-surface p-4 sm:p-5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-[#0071E3] shrink-0" />
+                    <Sparkles className="w-4 h-4 text-[#1d1d1f] shrink-0" />
                     <span className="text-[13.5px] font-semibold text-[#1d1d1f]">
                       高频漏网生词（反复查过 ≥2 次但尚未收入词本）
                     </span>
@@ -306,7 +306,7 @@ export function StudyHistoryView({
                           {item.selectedText}
                         </span>
                         {item.pos && (
-                          <span className="text-[12px] text-[#0071E3]">{item.pos}</span>
+                          <span className="font-serif-reading italic text-[12.5px] text-[#6e6e73]">{item.pos}</span>
                         )}
                         {item.phonetic && (
                           <span className="text-[12px] text-[#86868b]">{item.phonetic}</span>
@@ -454,7 +454,7 @@ export function StudyHistoryView({
                     <div className="flex items-center gap-3 max-w-md">
                       <div className="flex-1 h-1.5 bg-black/[0.06] rounded-full overflow-hidden">
                         <div
-                          className="h-full bg-[#0071E3] rounded-full"
+                          className="h-full bg-[#1d1d1f] rounded-full"
                           style={{ width: `${Math.max(2, prog.progressPercent)}%` }}
                         />
                       </div>

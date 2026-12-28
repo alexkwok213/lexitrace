@@ -20,10 +20,48 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.15.2";
+export const APP_VERSION = "1.15.3";
 export const APP_RELEASE_DATE = "2026-12-28";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.15.3",
+    date: "2026-12-28",
+    dateLabel: "2026年12月28日",
+    summary: "Phase 38–45 全站单色刊物美学收官：品牌图标与启动屏升级、原生弹窗微动效、键盘焦点光环与暗夜朗读高亮、CSS 模块/拖拽区/原版 PDF 质感全面统一。",
+    sections: [
+      {
+        category: "视觉与工艺统一",
+        items: [
+          {
+            title: "全站单色刊物收官与原生级品牌质感",
+            details: [
+              "重绘石墨黑品牌图标 `icon.svg`，升级 `/app` 极简品牌启动屏。",
+              "`⌘K` 全局搜索、查词面板、右侧伴读栏、文库列表、单词本、复习页、康奈尔笔记、查词记录、句子库及着陆页统一清零装饰性杂色与渐变，收敛为石墨黑 + 单一 `#0071E3` 强调色。",
+            ],
+          },
+          {
+            title: "底层 CSS Token、文件拖拽区与原版 PDF 纸张质感",
+            details: [
+              "`LibraryList.module.css` 对齐温润中性灰与石墨黑 Token；文件拖拽区去蓝框，原版 PDF 升级纸页双层阴影与统一选区色。",
+            ],
+          },
+        ],
+      },
+      {
+        category: "微动效与无障碍",
+        items: [
+          {
+            title: "弹窗微动效、统一焦点光环与暗夜朗读高亮",
+            details: [
+              "为 `.apple-modal-backdrop`、`.apple-modal` 与 `.apple-popover` 补齐轻量入场动效及 `prefers-reduced-motion: reduce` 降级。",
+              "全站按钮补齐柔和 `:focus-visible` 焦点环、6px 静谧滚动条、衬线光学排版与暗夜朗读高亮。",
+            ],
+          },
+        ],
+      },
+    ],
+  },
   {
     version: "1.15.2",
     date: "2026-12-28",

@@ -355,7 +355,7 @@ export function SentencesView({
                 onClick={() => setNotesOnly((v) => !v)}
                 className={`px-2.5 py-1 rounded-full text-[12px] font-medium transition-colors cursor-pointer ${
                   notesOnly
-                    ? "bg-[#0071E3] text-white"
+                    ? "bg-[#1d1d1f] text-white"
                     : "bg-white text-[#6e6e73] border border-black/[0.07] hover:bg-black/[0.03]"
                 }`}
               >
@@ -693,7 +693,7 @@ export function SentencesView({
                         key={v.id}
                         type="button"
                         onClick={() => onOpenWord?.(v.lemma || v.word)}
-                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#0071E3]/[0.08] text-[#0071E3] hover:bg-[#0071E3]/15 text-[11.5px] font-medium transition-colors cursor-pointer"
+                        className="apple-pill-tag hover:bg-[#0071E3]/[0.08] hover:text-[#0071E3] transition-colors cursor-pointer"
                         title={`${v.word}：${v.meaning || "查看词卡"}`}
                       >
                         <span>{v.word}</span>

@@ -15,11 +15,11 @@ export function progressValue(doc: DocumentItem, progress?: ReadingProgress) {
 }
 
 export function fileType(doc: DocumentItem) {
-  if (doc.meta?.htmlFileName) return { label: "HTML", Icon: FileCode2, color: "#b6531a", bg: "#fff2e7" };
-  if (getDocContentType(doc) === "book") return { label: "书籍", Icon: BookOpen, color: "#7754bd", bg: "#f2edff" };
-  if (doc.kind === "ai_note") return { label: "笔记", Icon: NotebookPen, color: "#ad710a", bg: "#fff6da" };
-  if (doc.sourceUrl && /^https?:\/\//i.test(doc.sourceUrl)) return { label: "网页", Icon: Globe, color: "#087f72", bg: "#e5f6f2" };
-  return { label: "文章", Icon: FileText, color: "#286ace", bg: "#eaf2ff" };
+  if (doc.meta?.htmlFileName) return { label: "HTML", Icon: FileCode2, color: "#1d1d1f", bg: "#F5F5F7" };
+  if (getDocContentType(doc) === "book") return { label: "书籍", Icon: BookOpen, color: "#1d1d1f", bg: "#F5F5F7" };
+  if (doc.kind === "ai_note") return { label: "笔记", Icon: NotebookPen, color: "#1d1d1f", bg: "#F5F5F7" };
+  if (doc.sourceUrl && /^https?:\/\//i.test(doc.sourceUrl)) return { label: "网页", Icon: Globe, color: "#1d1d1f", bg: "#F5F5F7" };
+  return { label: "文章", Icon: FileText, color: "#1d1d1f", bg: "#F5F5F7" };
 }
 
 interface ListProps {
@@ -110,7 +110,7 @@ export function LibraryList({ docs, categories, progress, marks, learningVocab, 
                   {lv && lv.total > 0 && (
                     <span
                       title={`以读代背 · 含在学生词：${lv.words.join(", ")}`}
-                      className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium text-[11px]"
+                      className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-[#0071E3]/[0.08] text-[#0071E3] font-medium text-[11px]"
                     >
                       含 {lv.total} 个在学生词
                     </span>
@@ -124,7 +124,7 @@ export function LibraryList({ docs, categories, progress, marks, learningVocab, 
           <td className={styles.category}><span className={styles.badge}>{categories.get(doc.id)}</span></td>
           <td className={styles.progress}>
             <div className="flex items-center gap-2 tabular-nums">
-              {percent === 100 ? <Check size={14} className="text-emerald-600" /> :
+              {percent === 100 ? <Check size={14} className="text-[#1d1d1f]" /> :
                 <span className={styles.track}><span style={{ width: percent + "%" }} /></span>}
               {status}
             </div>

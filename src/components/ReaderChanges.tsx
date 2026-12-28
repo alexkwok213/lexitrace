@@ -47,17 +47,17 @@ export function ReaderChanges({
       ref={ref}
       onCancel={close}
       aria-label={action.mode === "history" ? "版本历史" : "编辑原文"}
-      className={`m-auto rounded-2xl w-[min(480px,92vw)] max-h-[80dvh] shadow-2xl border border-current/10 backdrop:bg-black/30 ${
+      className={`m-auto rounded-2xl w-[min(480px,92vw)] max-h-[80dvh] shadow-2xl border border-current/10 backdrop:bg-black/30 backdrop:backdrop-blur-[2px] ${
         dark ? "bg-zinc-900 text-zinc-100" : "bg-white text-zinc-900"
       }`}
     >
-      <div className="sticky top-0 flex items-center gap-2 border-b border-current/10 px-5 py-4 bg-inherit">
-        <Icon size={17} className="text-[#0071E3]" />
-        <strong className="flex-1 text-sm">
+      <div className="sticky top-0 flex items-center gap-2 border-b border-current/10 px-5 py-3.5 bg-inherit">
+        <Icon size={16} className="opacity-70" />
+        <strong className="flex-1 text-[15px] font-semibold tracking-[-0.01em]">
           {action.mode === "history" ? "版本历史" : "编辑原文"}
         </strong>
-        <button type="button" aria-label="关闭" onClick={close}>
-          <X size={18} />
+        <button type="button" aria-label="关闭" onClick={close} className="apple-icon-btn !w-7 !h-7">
+          <X size={16} />
         </button>
       </div>
       <div className="p-5 text-sm">
@@ -91,11 +91,11 @@ export function ReaderChanges({
                     <span className="text-xs opacity-60 mr-2">第 {c.index + 1} 段</span>
                     <del className="decoration-red-400 opacity-70">{c.before}</del>
                     <ArrowRight size={14} className="inline mx-2 opacity-50" />
-                    <span className="bg-emerald-500/15 rounded px-1">{c.after}</span>
+                    <span className="bg-[#0071E3]/12 rounded px-1 font-medium">{c.after}</span>
                   </div>
                 ))}
                 {target === index && (
-                  <div className="mt-3 rounded-xl p-3 bg-[#0071E3]/10 text-xs">
+                  <div className="mt-3 rounded-xl p-3 bg-current/[0.05] border border-current/10 text-xs">
                     撤回本次及之后共 {index + 1} 次正文修改。恢复会生成一条新记录。
                     <button
                       type="button"
@@ -116,7 +116,7 @@ export function ReaderChanges({
           </>
         ) : (
           <>
-            <blockquote className="border-l-2 border-[#0071E3]/60 pl-3 mb-4 text-sm opacity-70 max-h-32 overflow-auto whitespace-pre-wrap">
+            <blockquote className="border-l-2 border-current/25 pl-3 mb-4 text-sm opacity-70 max-h-32 overflow-auto whitespace-pre-wrap">
               {action.selectedText}
             </blockquote>
             <textarea

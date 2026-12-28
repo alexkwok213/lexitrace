@@ -56,12 +56,12 @@ const TYPE_META: Record<
   GlobalSearchEntityType,
   { label: string; icon: React.ReactNode }
 > = {
-  document: { label: "文章与书籍", icon: <FileText className="w-4 h-4 text-[#0071E3]" /> },
-  vocab: { label: "单词本", icon: <BookA className="w-4 h-4 text-emerald-600" /> },
-  sentence: { label: "划线与批注", icon: <Quote className="w-4 h-4 text-amber-600" /> },
-  concept: { label: "概念卡", icon: <Lightbulb className="w-4 h-4 text-purple-600" /> },
-  cornell: { label: "康奈尔笔记", icon: <NotebookPen className="w-4 h-4 text-rose-600" /> },
-  chat: { label: "AI 伴读记录", icon: <MessageSquare className="w-4 h-4 text-sky-600" /> },
+  document: { label: "文章与书籍", icon: <FileText className="w-4 h-4 text-[#6e6e73]" /> },
+  vocab: { label: "单词本", icon: <BookA className="w-4 h-4 text-[#6e6e73]" /> },
+  sentence: { label: "划线与批注", icon: <Quote className="w-4 h-4 text-[#6e6e73]" /> },
+  concept: { label: "概念卡", icon: <Lightbulb className="w-4 h-4 text-[#6e6e73]" /> },
+  cornell: { label: "康奈尔笔记", icon: <NotebookPen className="w-4 h-4 text-[#6e6e73]" /> },
+  chat: { label: "AI 伴读记录", icon: <MessageSquare className="w-4 h-4 text-[#6e6e73]" /> },
 };
 
 const QUICK_ASK_PROMPTS = [
@@ -554,8 +554,8 @@ export function GlobalSearchModal({
                                   >
                                     {savedTurnIds[turn.id] ? (
                                       <>
-                                        <Check className="w-3 h-3 text-emerald-600" />
-                                        <span className="text-emerald-600">已存文库</span>
+                                        <Check className="w-3 h-3 text-[#1d1d1f]" />
+                                        <span className="text-[#1d1d1f]">已存文库</span>
                                       </>
                                     ) : (
                                       <>
@@ -572,8 +572,8 @@ export function GlobalSearchModal({
                                 >
                                   {copiedTurnId === turn.id ? (
                                     <>
-                                      <Check className="w-3 h-3 text-emerald-600" />
-                                      <span className="text-emerald-600">已复制</span>
+                                      <Check className="w-3 h-3 text-[#1d1d1f]" />
+                                      <span className="text-[#1d1d1f]">已复制</span>
                                     </>
                                   ) : (
                                     <>

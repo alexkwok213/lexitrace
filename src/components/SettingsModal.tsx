@@ -1033,7 +1033,7 @@ export function SettingsModal({
                   导出学习笔记为 Markdown、Anki TSV 词卡，或备份/恢复完整 JSON 数据。备份文件不会包含你的 API Key。
                 </p>
                 {fullState.documents.some((d) => d.bodyDeferred) && (
-                  <div className="rounded-xl bg-amber-50/80 border border-amber-200/70 px-3.5 py-2.5 text-[12px] text-[#5c4813] leading-relaxed">
+                  <div className="rounded-xl bg-[#F5F5F7] border border-black/[0.07] px-3.5 py-2.5 text-[12px] text-[#3a3a3e] leading-relaxed">
                     提示：当前有 {fullState.documents.filter((d) => d.bodyDeferred).length} 本云端书籍正文尚未在本次会话打开，JSON 备份将保留其目录、进度、生词与划线，如需导出完整正文请先在阅读器中打开该书。
                   </div>
                 )}

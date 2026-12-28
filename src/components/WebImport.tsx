@@ -134,8 +134,8 @@ export function WebImport({ mode, initialFile, onResetFile, onSave }: Props) {
             if (e.dataTransfer.files.length !== 1) { setError("请一次拖入一个 HTML 文件。"); return; }
             void extract(e.dataTransfer.files[0]);
           }}
-          className={`w-full rounded-xl border border-dashed flex items-center justify-center gap-3 px-3 ${article ? "py-3" : "py-8"} transition-colors ${drag ? "bg-[#0071E3]/[0.06] border-[#0071E3]" : "bg-[#f8faff] border-[#b7cbe6] hover:border-[#0071e3]"}`}>
-          {busy ? <Loader2 className="size-5 animate-spin" /> : <FileCode2 className="size-6 text-[#0071e3] shrink-0" />}
+          className={`w-full rounded-2xl border border-dashed flex items-center justify-center gap-3 px-3 ${article ? "py-3" : "py-8"} transition-colors ${drag ? "bg-[#0071E3]/[0.06] border-[#0071E3]" : "bg-[#F9F9FB] border-black/12 hover:bg-[#F5F5F7] hover:border-black/25"}`}>
+          {busy ? <Loader2 className="size-5 animate-spin text-[#0071E3]" /> : <FileCode2 className="size-6 text-[#1d1d1f] opacity-75 shrink-0" />}
           <span className="min-w-0 text-left">
             <span className="block font-medium truncate">{article ? article.meta.htmlFileName : initialFile ? initialFile.name : "选择或拖入 HTML 文件"}</span>
             <span className="text-xs text-[#6e6e73]">{article || initialFile ? (onResetFile ? "点击返回重新选择文件" : "点击更换文件") : ".html / .htm · 最大 8 MB · 本地解析，仅保留内嵌图片"}</span>
