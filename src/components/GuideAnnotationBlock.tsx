@@ -30,6 +30,7 @@ import type {
 } from "@/lib/types";
 
 interface GuideAnnotationBlockProps {
+  compact?: boolean;
   paragraphIndex: number;
   paragraphText: string;
   phrases: GuidePhraseAnnotation[];
@@ -98,6 +99,7 @@ const DISCOURSE_BADGE_DARK: Record<GuideDiscourseKind, string> = {
 };
 
 export function GuideAnnotationBlock({
+  compact = false,
   paragraphIndex,
   phrases,
   structures,
@@ -241,17 +243,19 @@ export function GuideAnnotationBlock({
             return (
               <div
                 key={`${p.text}-${pIdx}`}
-                className="inline-flex items-center gap-1.5 max-w-full rounded-full px-2.5 py-0.5 text-[12px] border border-[var(--border-subtle)] bg-current/[0.02] hover:bg-current/[0.05] transition-colors"
+                className={`items-center gap-1.5 max-w-full px-2.5 text-[12px] border border-[var(--border-subtle)] bg-current/[0.02] hover:bg-current/[0.05] transition-colors ${
+                  compact ? "grid grid-cols-[1fr_auto_auto_auto] w-full rounded-xl py-2" : "inline-flex rounded-full py-0.5"
+                }`}
               >
                 <button
                   type="button"
                   onClick={(e) => onLookupPhrase(p, e)}
-                  className="font-serif-reading font-medium text-[var(--text-main)] hover:text-[var(--accent)] transition-colors truncate"
+                  className={`font-serif-reading font-medium text-[var(--text-main)] hover:text-[var(--accent)] transition-colors ${compact ? "text-left" : "truncate"}`}
                   title={`${phraseKindLabel(p.kind)} · ${badgeText} · 点击查词典详情`}
                 >
                   {p.text}
                 </button>
-                <span className="text-[var(--text-secondary)] truncate max-w-[240px]" title={p.meaning}>
+                <span className={`text-[var(--text-secondary)] ${compact ? "col-span-full row-start-2" : "truncate max-w-[240px]"}`} title={p.meaning}>
                   {p.meaning}
                 </span>
                 <span className="shrink-0 text-[10px] text-[var(--text-tertiary)] opacity-65">
@@ -303,7 +307,7 @@ export function GuideAnnotationBlock({
             )}
           </div>
           <p className="text-[var(--text-main)] font-medium leading-snug">{quiz.question}</p>
-          <div role="radiogroup" aria-label="段落理解微测选项" className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          <div role="radiogroup" aria-label="段落理解微测选项" className={`grid grid-cols-1 gap-1.5 ${compact ? "" : "sm:grid-cols-2"}`}>
             {quiz.options.map((opt, oIdx) => {
               const isCorrect = oIdx === quiz.answerIndex;
               const isSelected = oIdx === selectedQuizIdx;
@@ -368,7 +372,9 @@ export function GuideAnnotationBlock({
                 return (
                   <div
                     key={`${nw.word}-${idx}`}
-                    className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] border border-[var(--border-subtle)] bg-current/[0.025]"
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] border border-[var(--border-subtle)] bg-current/[0.025] ${
+                      compact ? "flex-wrap rounded-xl" : "rounded-full"
+                    }`}
                   >
                     <span className="text-[10.5px] font-medium text-[var(--text-tertiary)]">
                       熟词僻义

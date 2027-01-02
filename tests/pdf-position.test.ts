@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isPdfPaper, mapPdfText, sourcePage } from "../src/lib/pdf-position";
+import { pdfReadingKey, isGuideParagraph, mapPdfText, sourcePage } from "../src/lib/pdf-position";
 import type { DocumentItem } from "../src/lib/types";
 
 test("PDF text layer shares paragraph offsets across font runs and translations", () => {
@@ -19,15 +19,22 @@ test("a paragraph continued from a previous page retains its offsets", () => {
   assert.deepEqual(mapPdfText(doc, 2, text)[0], { index: 0, offset: 15 });
 });
 
-test("paper layout follows front matter and references, including older AI-category imports", () => {
-  const doc = (paragraphs: string[], title = "Text") => ({
-    id: "doc-book-old", title, paragraphs, meta: { category: "人工智能" },
-  }) as DocumentItem;
-  assert.ok(isPdfPaper(doc(["## Title", "### Abstract", "### 1 Introduction", "References"])));
-  assert.ok(isPdfPaper(doc(["摘 要：某项研究", "关键词：阅读", "参考文献"])));
-  assert.ok(isPdfPaper(doc(["Abstract We present ...", "1 Introduction"], "arXiv 2405.12345")));
-  assert.ok(!isPdfPaper(doc(["# Chapter One", "He wrote a paper about abstract art.", "References"])));
-  assert.ok(!isPdfPaper(doc(["# Chapter 1", "Introduction", "Bibliography"], "Deep Learning")));
+test("original and legacy PDF imports share the same preference rules, isolated by account and document", () => {
+  const book = { id: "doc-book-old" } as DocumentItem;
+  const paper = { id: "doc-pdf-42" } as DocumentItem;
+  assert.ok(pdfReadingKey("guest", book));
+  assert.ok(pdfReadingKey("guest", paper));
+  assert.notEqual(pdfReadingKey("guest", book), pdfReadingKey("alice", book));
+  assert.notEqual(pdfReadingKey("guest", book), pdfReadingKey("guest", paper));
+  assert.equal(pdfReadingKey("guest", { id: "article" } as DocumentItem), "");
+  assert.ok(pdfReadingKey("guest", { id: "old", meta: { pdfPages: [1] } } as DocumentItem));
+});
+
+test("paragraph guide skips author blocks and headings", () => {
+  assert.ok(isGuideParagraph("The dominant sequence transduction models"));
+  assert.ok(!isGuideParagraph("### 1 Introduction"));
+  assert.ok(!isGuideParagraph("Attention(Q, K, V) = softmax(√)V (1)"));
+  assert.ok(!isGuideParagraph("Author One author@example.com"));
 });
 
 test("PDF selection resumes after a formula, line-end hyphen or displaced symbols", () => {

@@ -20,10 +20,24 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.19.0";
+export const APP_VERSION = "1.20.0";
 export const APP_RELEASE_DATE = "2027-01-02";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.20.0",
+    date: "2027-01-02",
+    dateLabel: "2027年1月2日",
+    summary: "所有 PDF 默认打开原版，精读和讲解都能在原页完成。",
+    sections: [{
+      category: "原页精读",
+      items: [
+        { title: "点段落旁的「讲」查看译文、词组、句式和理解题，也可以把原段带到伴读中追问。" },
+        { title: "框选公式或图表，确认预览后再发送给支持图片的 AI 模型。" },
+        { title: "从 Aa 切换到流式阅读。当前浏览器会为每份文档记住选择。" },
+      ],
+    }],
+  },
   {
     version: "1.19.0",
     date: "2027-01-02",

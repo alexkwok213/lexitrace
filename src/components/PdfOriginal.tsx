@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask, TextLayer } from "pdfjs-dist";
 import type { DocumentItem, HighlightItem } from "@/lib/types";
-import { mapPdfText, type PdfPoint } from "@/lib/pdf-position";
+import { isGuideParagraph, mapPdfText, type PdfPoint } from "@/lib/pdf-position";
 import { sanitizeHighlightMark } from "@/lib/highlight-marks";
 import { fetchPdf, pdfFingerprint, pdfSource } from "@/lib/pdf-source";
 import styles from "./PdfOriginal.module.css";
@@ -17,13 +17,16 @@ interface Props {
   startIndex: number;
   target?: { page: number; index: number };
   highlights: HighlightItem[];
+  onRegion: (image: string, page: number) => void;
+  onGuide: (index: number) => void;
+  activeGuide?: number;
   onDismiss: () => void;
-  onPosition: (page: number, index: number | undefined, text: string) => void;
+  onPosition: (page: number, index: number | undefined, text: string, indices: number[]) => void;
   onSelect: (index: number, start: number, end: number, rect: DOMRect, tap: boolean) => void;
   notice: (text: string) => void;
 }
 
-export function PdfOriginal({ doc, sourceKey, userId, onSync, startPage, startIndex, target, highlights, onPosition, onSelect, onDismiss, notice }: Props) {
+export function PdfOriginal({ doc, sourceKey, userId, onSync, startPage, startIndex, target, highlights, onPosition, onSelect, onDismiss, onGuide, activeGuide, onRegion, notice }: Props) {
   const [pdf, setPdf] = useState<PDFDocumentProxy>();
   const [replacement, setReplacement] = useState<File>();
   const [retry, setRetry] = useState(0);
@@ -33,6 +36,9 @@ export function PdfOriginal({ doc, sourceKey, userId, onSync, startPage, startIn
   const [zoom, setZoom] = useState(1);
   const [width, setWidth] = useState(0);
   const [points, setPoints] = useState<(PdfPoint | undefined)[]>([]);
+  const [markers, setMarkers] = useState<{index: number; top: number}[]>([]);
+  const [cropping, setCropping] = useState(false);
+  const [box, setBox] = useState<{x: number; y: number; left: number; top: number; width: number; height: number}>();
   const pane = useRef<HTMLDivElement>(null);
   const paper = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -182,6 +188,9 @@ export function PdfOriginal({ doc, sourceKey, userId, onSync, startPage, startIn
     let render: RenderTask | undefined;
     let text: TextLayer | undefined;
     setPoints([]);
+    setMarkers([]);
+    setBox(undefined);
+    setCropping(false);
     host.replaceChildren();
     async function draw() {
       const lib = await import("pdfjs-dist");
@@ -208,6 +217,19 @@ export function PdfOriginal({ doc, sourceKey, userId, onSync, startPage, startIn
       if (stopped) return;
       sheet.cleanup();
       const mapped = mapPdfText(doc, page, layer.textContent ?? "");
+      const starts = new Map<number, number>();
+      const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+      let offset = 0;
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const end = offset + (node.textContent?.length || 0);
+        for (; offset < end; offset++) {
+          const idx = mapped[offset]?.index;
+          if (idx === undefined || starts.has(idx)) continue;
+          const paragraph = doc.paragraphs[idx];
+          if (isGuideParagraph(paragraph)) starts.set(idx, node.parentElement!.offsetTop);
+        }
+      }
+      setMarkers(Array.from(starts, ([index, top]) => ({ index, top })));
       setPoints(mapped);
       pageText.current = content.items.map(item => "str" in item ? item.str + (item.hasEOL ? "\n" : "") : "").join("");
     }
@@ -243,7 +265,7 @@ export function PdfOriginal({ doc, sourceKey, userId, onSync, startPage, startIn
     }
     const first = doc.meta?.pdfPages?.indexOf(page) ?? -1;
     const index = wanted >= 0 ? wanted : first >= 0 ? first : points.find(Boolean)?.index;
-    position.current(page, index, pageText.current);
+    position.current(page, index, pageText.current, markers.map(m => m.index));
   }, [points, target]);
 
   useEffect(() => {
@@ -324,6 +346,42 @@ export function PdfOriginal({ doc, sourceKey, userId, onSync, startPage, startIn
     onSelect(a.index, left, right, range.getBoundingClientRect(), tap);
   }
 
+  useEffect(() => {
+    if (activeGuide === undefined || !pane.current || window.innerWidth >= 1024) return;
+    const marker = markers.find(m => m.index === activeGuide);
+    if (marker) pane.current.scrollTop = Math.max(0, marker.top - 48);
+  }, [activeGuide, markers]);
+
+  function crop(e: React.PointerEvent<HTMLDivElement>) {
+    const canvas = paper.current?.querySelector("canvas");
+    if (!canvas?.width) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+    const y = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+    if (e.type === "pointerdown") {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setBox({ x, y, left: x, top: y, width: 0, height: 0 });
+      return;
+    }
+    if (!box || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    const left = Math.min(x, box.x), top = Math.min(y, box.y);
+    const w = Math.abs(x - box.x), h = Math.abs(y - box.y);
+    if (e.type === "pointermove") {
+      setBox({ ...box, left, top, width: w, height: h });
+      return;
+    }
+    setBox(undefined);
+    if (w < 10 || h < 10) return notice("请拖动框选公式或图表");
+    const rx = canvas.width / rect.width, ry = canvas.height / rect.height;
+    const scale = Math.min(1, 1280 / Math.max(w * rx, h * ry));
+    const clip = document.createElement("canvas");
+    clip.width = Math.round(w * rx * scale);
+    clip.height = Math.round(h * ry * scale);
+    clip.getContext("2d")!.drawImage(canvas, left * rx, top * ry, w * rx, h * ry, 0, 0, clip.width, clip.height);
+    setCropping(false);
+    onRegion(clip.toDataURL("image/jpeg", 0.9), page);
+  }
+
   function turn(n: number) {
     if (!pdf || n < 1 || n > pdf.numPages || n === page) return;
     setMessage("");
@@ -346,6 +404,7 @@ export function PdfOriginal({ doc, sourceKey, userId, onSync, startPage, startIn
       ) {
         return;
       }
+      if (e.key === "Escape") setCropping(false);
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if ((e.key === "ArrowLeft" || e.key === "[") && page > 1) {
         e.preventDefault();
@@ -366,12 +425,12 @@ export function PdfOriginal({ doc, sourceKey, userId, onSync, startPage, startIn
       e.target.value = "";
       if (file) setReplacement(file);
     }} />
-    {pdf && <nav aria-label="原版分页" className="flex flex-wrap items-center justify-center gap-1.5 border-b border-current/10 px-3 py-2 text-xs tabular-nums max-[360px]:gap-0 max-[360px]:px-1">
+    {pdf && <nav aria-label="原版分页" className="flex flex-wrap items-center justify-center gap-0 sm:gap-1.5 border-b border-current/10 px-1 sm:px-3 py-2 text-xs tabular-nums">
       <button type="button" disabled={page <= 1} className="rounded-lg px-2.5 py-1 hover:bg-current/[0.07] disabled:opacity-35 disabled:cursor-not-allowed transition-all active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 whitespace-nowrap" onClick={() => turn(page - 1)}>上一页</button>
       <form key={page} className="inline-flex items-center gap-1.5" onSubmit={e => { e.preventDefault(); turn(Number(new FormData(e.currentTarget).get("page"))); }}>
         <input name="page" aria-label="PDF 页码" type="number" inputMode="numeric" min={1} max={pdf.numPages} required defaultValue={page}
           onFocus={e => e.target.select()} onBlur={e => { e.target.value = String(page); }}
-          className="w-14 rounded-lg border border-current/15 bg-transparent py-1 text-center tabular-nums focus:outline-none focus:border-[#0071E3] focus:ring-2 focus:ring-[#0071E3]/25 transition-colors" />
+          className="w-10 sm:w-14 rounded-lg border border-current/15 bg-transparent py-1 text-center tabular-nums focus:outline-none focus:border-[#0071E3] focus:ring-2 focus:ring-[#0071E3]/25 transition-colors" />
         <span className="opacity-60">/ {pdf.numPages}</span>
       </form>
       <button type="button" disabled={page >= pdf.numPages} className="rounded-lg px-2.5 py-1 hover:bg-current/[0.07] disabled:opacity-35 disabled:cursor-not-allowed transition-all active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 whitespace-nowrap" onClick={() => turn(page + 1)}>下一页</button>
@@ -379,19 +438,33 @@ export function PdfOriginal({ doc, sourceKey, userId, onSync, startPage, startIn
       <button type="button" aria-label="缩小" className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-sm hover:bg-current/[0.07] transition-all active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40" onClick={() => setZoom(Math.max(0.5, zoom - 0.25))}>−</button>
       <button type="button" title="适应页宽" aria-label="重置缩放为适应页宽" className="rounded-lg px-2 py-1 hover:bg-current/[0.07] transition-all active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40 whitespace-nowrap" onClick={() => setZoom(1)}>{Math.round(zoom * 100)}%</button>
       <button type="button" aria-label="放大" className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-sm hover:bg-current/[0.07] transition-all active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3]/40" onClick={() => setZoom(Math.min(3, zoom + 0.25))}>＋</button>
+      <button className="rounded-lg px-2 py-1 bg-[#0071E3]/10 text-[#0071E3]" aria-pressed={cropping}
+        onClick={() => { setBox(undefined); setCropping(!cropping); }}>{cropping ? "取消框选" : "框选讲解"}</button>
       {userId && syncState && (syncState === "failed"
         ? <button className="font-medium underline underline-offset-2" onClick={() => setRetry(n => n + 1)}>原件未同步，重试</button>
         : <span className="opacity-60 max-sm:sr-only" role="status">{syncState === "saved" ? "原件已同步" : "正在同步原件…"}</span>)}
     </nav>}
-    <div className="min-h-0 flex-1 overflow-auto bg-current/[0.04]" aria-label="原版 PDF 阅读区" ref={pane}>
+    <div className={`min-h-0 flex-1 overflow-auto bg-current/[0.04] ${activeGuide !== undefined ? "max-lg:pb-[58dvh]" : ""}`} aria-label="原版 PDF 阅读区" ref={pane}>
       {message && <div className="mx-auto max-w-md p-8 text-center text-sm leading-6">{message}
         {!message.startsWith("正在") && <div>
-          <p className="mt-2 text-xs opacity-70">{userId ? "关联的原件会同步到你的账号。" : "访客原件只保存在当前浏览器。"}也可以切换到精读继续阅读。</p>
+          <p className="mt-2 text-xs opacity-70">{userId ? "关联的原件会同步到你的账号。" : "访客原件只保存在当前浏览器。"}也可以在 Aa 中选择流式阅读。</p>
           <button type="button" className="apple-btn-primary mt-4" onClick={() => picker.current?.click()}>关联原 PDF</button>
           {userId && <button className="ml-4" onClick={() => { setReplacement(undefined); setRetry(n => n + 1); }}>重新读取</button>}
         </div>}
       </div>}
-      <div ref={paper} className={styles.page} onMouseUp={select} />
+      <div className="relative mx-auto w-fit">
+        <div ref={paper} className={styles.page} onMouseUp={select} />
+        {!cropping && markers.map(({index, top}, i) => (
+          (activeGuide === index || !markers.slice(0, i).some(m => Math.abs(m.top - top) < 26)) &&
+          <button key={index} aria-label={`讲解第 ${index + 1} 段`} title="精读此段" onClick={() => onGuide(index)}
+            style={{ top }} className={`absolute right-[2%] w-6 h-6 text-xs rounded-full shadow-sm border border-[#0071E3]/15 ${activeGuide === index ? "bg-[#0071E3] text-white z-10" : "bg-[#edf5ff] text-[#0071E3] hover:bg-[#dcecff]"}`}>讲</button>
+        ))}
+        {cropping && <div className="absolute inset-0 cursor-crosshair touch-none select-none overflow-hidden ring-2 ring-inset ring-[#0071E3]"
+          onPointerDown={crop} onPointerMove={crop} onPointerUp={crop} onPointerCancel={() => setBox(undefined)}>
+          {box && <div className="absolute border-2 border-[#0071E3] shadow-[0_0_0_9999px_rgba(0,0,0,0.25)]"
+            style={{left: box.left, top: box.top, width: box.width, height: box.height}} />}
+        </div>}
+      </div>
     </div>
   </>;
 }

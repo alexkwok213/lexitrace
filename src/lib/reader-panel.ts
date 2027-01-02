@@ -1,4 +1,4 @@
-export type RightPanelTab = "lookup" | "companion";
+export type RightPanelTab = "lookup" | "companion" | "guide";
 
 export type RightPanelEvent =
   | { type: "select" }

@@ -49,6 +49,7 @@ import {
 interface AICompanionSidebarProps {
   activeDoc: DocumentItem;
   focusParagraphIndex?: number;
+  region?: string;
   pdfPage?: { number: number; text: string };
   highlights?: HighlightItem[];
   chatMessages: ChatMessage[];
@@ -120,6 +121,7 @@ const STARTER_QUESTIONS = [
 export function AICompanionSidebar({
   activeDoc,
   focusParagraphIndex,
+  region,
   pdfPage,
   highlights,
   chatMessages,
@@ -286,7 +288,7 @@ export function AICompanionSidebar({
     setChatLoading(false);
   };
 
-  const runChatRequest = async (historyToSend: ChatMessage[], quote?: string) => {
+  const runChatRequest = async (historyToSend: ChatMessage[], quote?: string, image?: string) => {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -316,6 +318,7 @@ export function AICompanionSidebar({
           }),
           messages: historyToSend,
           quote,
+          image,
           settings,
         }),
       });
@@ -437,7 +440,7 @@ export function AICompanionSidebar({
   };
 
   const handleSend = async (customPrompt?: string, skillName?: string) => {
-    const text = (customPrompt ?? chatInput).trim();
+    const text = (customPrompt ?? chatInput).trim() || (region ? "请结合上下文讲解框选内容，解释图中符号及其含义。" : "");
     if (!text || chatLoading) return;
 
     if (!aiConfigured) {
@@ -460,7 +463,7 @@ export function AICompanionSidebar({
     onClearQuote();
     setShowSkillsMenu(false);
 
-    await runChatRequest(nextMessages, userMsg.quote);
+    await runChatRequest(nextMessages, userMsg.quote, region);
   };
 
   const handleRegenerate = async (assistantIndex: number) => {
@@ -1047,6 +1050,10 @@ export function AICompanionSidebar({
           </div>
         )}
 
+        {region && <div className="mb-2 rounded-xl bg-white p-2 text-xs text-[#555]">
+          <img src={region} alt="PDF 框选预览" className="w-full max-h-40 object-contain mb-2" />
+          发送选区并讲解 · 需支持图片的模型
+        </div>}
         {chatQuote && (
           <div className="mb-2 px-3 py-2 rounded-xl bg-[#F5F5F7] text-[12px] text-[#3a3a3e] flex items-start justify-between gap-2">
             <span className="line-clamp-2 leading-relaxed border-l-2 border-[#1d1d1f]/30 pl-2">
@@ -1195,7 +1202,7 @@ export function AICompanionSidebar({
               <button
                 type="button"
                 onClick={() => handleSend()}
-                disabled={!chatInput.trim()}
+                disabled={!chatInput.trim() && !region}
                 className="w-7 h-7 rounded-full bg-[#1d1d1f] text-white hover:bg-[#3a3a3e] disabled:opacity-25 flex items-center justify-center shrink-0 transition-all"
                 title="发送 (Enter)"
                 aria-label="发送问题"

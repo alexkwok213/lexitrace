@@ -58,9 +58,10 @@ test("Phase 33: ReaderView memoizes warmup/hard paragraphs, uses dict cache, and
   assert.match(reader, /const preReadWarmupItems = useMemo/);
   assert.match(reader, /peekDictionaryCache\(target\.selectedText\)/);
   assert.match(reader, /fetchDictionaryCached\(target\.selectedText\)/);
-  assert.match(reader, /if \(key === "n" && readerMode === "guide"/);
-  assert.match(reader, /if \(key === "h" && readerMode === "guide"/);
-  assert.match(reader, /if \(key === "c" && readerMode === "guide"/);
+  assert.match(reader, /const studying = readerMode === "guide" \|\| pdfGuide/);
+  assert.match(reader, /if \(key === "n" && studying/);
+  assert.match(reader, /if \(key === "h" && studying/);
+  assert.match(reader, /if \(key === "c" && studying/);
   assert.match(reader, /if \(key === "x" && popup && popup\.mode === "word"\)/);
 });
 

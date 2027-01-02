@@ -1,16 +1,13 @@
 import { isNonTextParagraph } from "./media-blocks";
 import type { DocumentItem } from "./types";
 
-// Existing PDF imports are stored as books, even when their subject category is AI.
-export function isPdfPaper(doc: DocumentItem): boolean {
-  const front = doc.paragraphs.slice(0, 25).map(p => p.slice(0, 200).replace(/^#+\s*/, ""));
-  const abstract = front.some(p => /^(?:abstract\b|摘\s*要)/i.test(p));
-  const references = doc.paragraphs.slice(-100).some(p =>
-    /^(?:#+\s*)?(?:\d+\.?\s*)?(?:references\b|参考文献)/i.test(p)
-  );
-  const scholarly = /(?:\barxiv\b|\bdoi\b|学位论文|学术论文)/i.test([doc.title, ...front].join(" "));
-  const intro = front.some(p => /^(?:\d+\.?\s*)?(?:introduction\b|引言|关键词|key\s*words\b)/i.test(p));
-  return (abstract && (references || intro || scholarly)) || (scholarly && references);
+export function pdfReadingKey(scope: string, doc?: DocumentItem | null) {
+  if (!doc || (!/^doc-(book|pdf)-/.test(doc.id) && !doc.meta?.pdfPages)) return "";
+  return "lexitrace.flow:" + scope + ":" + doc.id;
+}
+
+export function isGuideParagraph(text: string) {
+  return text.length >= 12 && !/^#|\S+@\S+|^√|^[^.!?]{1,60}=\s*[a-zA-Z]+\(/.test(text) && !isNonTextParagraph(text);
 }
 
 export function sourcePage(doc: DocumentItem, index: number) {

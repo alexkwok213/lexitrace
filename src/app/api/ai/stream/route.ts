@@ -84,6 +84,7 @@ export async function POST(request: Request) {
     docTitle?: string;
     docContent?: string;
     messages?: ChatMessage[];
+    image?: string;
     settings?: AISettings;
   };
   try {
@@ -99,6 +100,12 @@ export async function POST(request: Request) {
 
   const cfg = resolveAIConfig(settings, { allowServerEnvKey: allowLocalCli || isSignedIn });
   const selectedEngine = cfg.chatEngine || "http-api";
+
+  const image = body.image;
+  if (image !== undefined && (selectedEngine !== "http-api" || messages.at(-1)?.role !== "user" ||
+    typeof image !== "string" || image.length > 2400000 || !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(image))) {
+    return Response.json({ error: "请使用支持图片的 HTTP API 并重新框选较小的区域。" }, { status: 400 });
+  }
 
   // Fail before opening an SSE stream so clients can handle clear setup prompts without persisting fake replies.
   if (selectedEngine === "local-cli" && !allowLocalCli) {
@@ -122,6 +129,7 @@ export async function POST(request: Request) {
 
   const systemPrompt = `你是英文阅读伴读助手。用户正在阅读《${docTitle}》。
 请基于原文作答，中文为主，专业术语保留英文。回答直接、具体、有条理，善用简短列表与 Markdown，不要奉承或开场寒暄；原文没有的信息请明确说明。
+${image ? "用户附上了原版 PDF 框选图，请优先依据图片讲解，公式使用 Unicode 符号，不要输出 LaTeX 标记。" : ""}
 原文节选：
 ${docContent}`;
 
@@ -361,9 +369,10 @@ ${docContent}`;
           const url = `${base}/models/${encodeURIComponent(cfg.model)}:streamGenerateContent?alt=sse`;
           const contents = llmMessages
             .filter((m) => m.role !== "system")
-            .map((m) => ({
+            .map((m, index, all) => ({
               role: m.role === "assistant" ? "model" : "user",
-              parts: [{ text: m.content }],
+              parts: [{ text: m.content }, ...(image && index === all.length - 1
+                ? [{ inlineData: { mimeType: "image/jpeg", data: image.split(",")[1] } }] : [])],
             }));
 
           const upstream = await fetch(url, {
@@ -427,7 +436,9 @@ ${docContent}`;
           signal: combinedAbort,
           body: JSON.stringify({
             model: cfg.model,
-            messages: llmMessages,
+            messages: image ? llmMessages.map((m, i) => i === llmMessages.length - 1
+              ? { ...m, content: [{ type: "text", text: m.content }, { type: "image_url", image_url: { url: image } }] }
+              : m) : llmMessages,
             temperature: 0.3,
             stream: true,
           }),

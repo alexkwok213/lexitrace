@@ -1,5 +1,6 @@
 "use client";
 
+import { safeStorageGet, safeStorageRemove, safeStorageSet } from "@/lib/safe-storage";
 import dynamic from "next/dynamic";
 import { pageStarts, pageForParagraph } from "@/lib/reader-pages";
 import React, { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
@@ -85,10 +86,9 @@ import {
 } from "@/lib/dict-client-cache";
 import {
   getPdfTotalPages,
-  isPdfPaper,
   paragraphForPdfPage,
   searchDocumentParagraphs,
-  sourcePage,
+  pdfReadingKey, isGuideParagraph, sourcePage,
 } from "@/lib/pdf-position";
 import type { NavTab } from "@/components/Sidebar";
 import type { LocalDictResult } from "@/lib/local-dictionary";
@@ -423,11 +423,14 @@ export function ReaderView({
   onOpenWordInVocab,
   onJumpToSource,
 }: ReaderViewProps) {
-  const isPdf = !!activeDoc && (/^doc-(book|pdf)-/.test(activeDoc.id) || !!activeDoc.meta?.pdfPages);
-  const defaultMode = useMemo(() => isPdf && activeDoc && isPdfPaper(activeDoc) ? "pdf" : "original", [isPdf, activeDoc]);
+  const flowKey = pdfReadingKey(pdfScope, activeDoc);
+  const isPdf = Boolean(flowKey);
+  const defaultMode = useMemo<ReaderMode>(() =>
+    flowKey && safeStorageGet(flowKey) !== "1" ? "pdf" : "original", [flowKey]);
+  const [region, setRegion] = useState<string>();
   const [readerMode, setReaderMode] = useState<ReaderMode>(defaultMode);
   const [pdfTarget, setPdfTarget] = useState<{ page: number; index: number }>();
-  const [pdfPage, setPdfPage] = useState<{ number: number; text: string }>();
+  const [pdfPage, setPdfPage] = useState<{ number: number; text: string; indices: number[] }>();
   const viewingPdf = isPdf && readerMode === "pdf";
   // 扇贝阅读外观配置：纸色 + 字号 + 标注开关 + 单击查词开关
   const [theme, setTheme] = useState<ReaderTheme>("white");
@@ -942,6 +945,13 @@ export function ReaderView({
       clearPopup({ stopAudio: true });
       stopAudio();
     }
+    if (flowKey) {
+      if (nextMode === "pdf") safeStorageRemove(flowKey);
+      else safeStorageSet(flowKey, "1");
+      setChatQuote(null);
+      setShowAppearanceMenu(false);
+      setRegion(undefined);
+    }
     setReaderMode(nextMode);
     if (nextMode === "pdf") {
       setPdfTarget({ page: sourcePage(activeDoc, anchorIdx), index: anchorIdx });
@@ -1110,8 +1120,19 @@ export function ReaderView({
     return set;
   }, [vocabCards]);
 
+  const pdfGuide = isPdf && showAISidebar && rightPanelTab === "guide";
+  const studying = readerMode === "guide" || pdfGuide;
+  const openGuide = (index?: number) => {
+    if (index !== undefined) recordPosition(index);
+    clearPopup({ stopAudio: true });
+    setRegion(undefined);
+    setChatQuote(null);
+    dispatchRightPanelTab({ type: "switch-tab", tab: "guide" });
+    setShowAISidebar(true);
+  };
+
   const hardParagraphIndices = useMemo(() => {
-    if (!activeDoc || readerMode !== "guide") return [];
+    if (!activeDoc || !studying) return [];
     return findHardParagraphIndices({
       paragraphs: activeDoc.paragraphs,
       pageStart,
@@ -1120,7 +1141,7 @@ export function ReaderView({
       masteredWordSet,
       guideAnnotations: activeDoc.studyGuide?.paragraphAnnotations,
     });
-  }, [activeDoc, readerMode, pageStart, pageEnd, currentDictAdvanced, masteredWordSet]);
+  }, [activeDoc, studying, pageStart, pageEnd, currentDictAdvanced, masteredWordSet]);
 
   const currentPageDomain = useMemo(() => {
     if (!activeDoc) return "general" as const;
@@ -1128,7 +1149,7 @@ export function ReaderView({
   }, [activeDoc, pageStart, pageEnd]);
 
   const preReadWarmupItems = useMemo(() => {
-    if (!activeDoc || readerMode !== "guide" || !showGuideAnnotations) return [];
+    if (!activeDoc || !studying || !showGuideAnnotations) return [];
     return buildPreReadWarmupItems({
       paragraphs: activeDoc.paragraphs,
       pageStart,
@@ -1143,7 +1164,7 @@ export function ReaderView({
     });
   }, [
     activeDoc,
-    readerMode,
+    studying,
     showGuideAnnotations,
     pageStart,
     pageEnd,
@@ -1155,12 +1176,12 @@ export function ReaderView({
   ]);
 
   useEffect(() => {
-    if (readerMode !== "guide" || !showGuideAnnotations || preReadWarmupItems.length === 0) return;
+    if (!studying || !showGuideAnnotations || preReadWarmupItems.length === 0) return;
     return prefetchDictionaryWords(
       preReadWarmupItems.map((item) => item.label),
       { maxItems: 6, maxConcurrent: 2 }
     );
-  }, [readerMode, showGuideAnnotations, preReadWarmupItems]);
+  }, [studying, showGuideAnnotations, preReadWarmupItems]);
 
   const savedSentenceSet = useMemo(() => {
     const set = new Set<string>();
@@ -1178,7 +1199,7 @@ export function ReaderView({
 
   // Auto-scan visible page paragraphs against Oxford MDX / built-in phrase bank + ECDICT vocab level when entering Guide mode
   useEffect(() => {
-    if (readerMode !== "guide" || !showGuideAnnotations || !activeDoc || !phraseCacheKey) return;
+    if (!studying || !showGuideAnnotations || !activeDoc || !phraseCacheKey) return;
     if (dictPhraseCache[phraseCacheKey]) return;
     const targets = activeDoc.paragraphs
       .slice(pageStart, pageEnd)
@@ -1226,7 +1247,7 @@ export function ReaderView({
 
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [readerMode, showGuideAnnotations, activeDoc?.id, pageStart, pageEnd, phraseCacheKey, guideVocabLevel]);
+  }, [studying, showGuideAnnotations, activeDoc?.id, pageStart, pageEnd, phraseCacheKey, guideVocabLevel]);
   const revealPage = (index: number) => {
     if (activeDoc && paged) setPageAnchor({ id: activeDoc.id, index });
   };
@@ -1272,6 +1293,7 @@ export function ReaderView({
   useEffect(() => {
     stopAudio();
     stopOxfordAudioRef.current();
+    setRegion(undefined);
     setReaderMode(defaultMode);
     setPdfTarget(undefined);
     setPdfPage(undefined);
@@ -1299,7 +1321,7 @@ export function ReaderView({
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeDoc?.id]);
+  }, [activeDoc?.id, flowKey]);
 
   // Track user interaction so background idle time is never counted as reading
   useEffect(() => {
@@ -1400,6 +1422,10 @@ export function ReaderView({
   // Smooth jump to paragraph + open unified popover if highlightId targeted
   useEffect(() => {
     if (!jumpTarget || !activeDoc || jumpTarget.documentId !== activeDoc.id) return;
+    if (flowKey && safeStorageGet(flowKey) !== "1") {
+      setPdfTarget({ page: sourcePage(activeDoc, jumpTarget.paragraphIndex), index: jumpTarget.paragraphIndex });
+      return;
+    }
     setReaderMode("original");
     revealPage(jumpTarget.paragraphIndex);
     let attempts = 0;
@@ -1527,12 +1553,21 @@ export function ReaderView({
       }
       if (key === "t") {
         e.preventDefault();
+        if (isPdf) {
+          if (pdfGuide) setShowAISidebar(false);
+          else openGuide();
+          return;
+        }
         switchReaderMode(readerMode === "original" ? "guide" : "original");
         return;
       }
-      if (key === "n" && readerMode === "guide" && hardParagraphIndices.length > 0) {
+      if (key === "n" && studying && hardParagraphIndices.length > 0) {
         e.preventDefault();
         const nextIdx = hardParagraphIndices.find((p) => p > scrollParaIdx) ?? hardParagraphIndices[0];
+        if (viewingPdf && activeDoc) {
+          setPdfTarget({ page: sourcePage(activeDoc, nextIdx), index: nextIdx });
+          return;
+        }
         const el = document.getElementById(`para-${nextIdx}`);
         if (el) {
           el.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1542,14 +1577,14 @@ export function ReaderView({
         }
         return;
       }
-      if (key === "h" && readerMode === "guide") {
+      if (key === "h" && studying) {
         e.preventDefault();
         const next = !blurChinese;
         updateBlurChinese(next);
         showToast(next ? "已开启防剧透（悬停看中文）" : "已关闭防剧透");
         return;
       }
-      if (key === "c" && readerMode === "guide" && docWordCards.length > 0) {
+      if (key === "c" && studying && docWordCards.length > 0) {
         e.preventDefault();
         const next = !clozeRereadMode;
         setClozeRereadMode(next);
@@ -1677,7 +1712,7 @@ export function ReaderView({
     vocabDrawerOpen,
     deletedUndo,
     activeDoc,
-    readerMode,
+    readerMode, pdfGuide, isPdf,
     paged,
     page,
     starts,
@@ -3100,6 +3135,13 @@ export function ReaderView({
       jumpRafRef.current = 0;
     }
     revealPage(hl.paragraphIndex);
+    if (viewingPdf) {
+      setPdfTarget({ page: sourcePage(activeDoc, hl.paragraphIndex), index: hl.paragraphIndex });
+      if (!showMarks) updateShowMarks(true);
+      const anchor = document.querySelector<HTMLElement>('[aria-label="原版 PDF 阅读区"]');
+      if (anchor) openSentenceHighlightPopover(anchor, hl, { openNote });
+      return;
+    }
     const switchedMode = readerMode !== "original";
     if (switchedMode) setReaderMode("original");
     if (!showMarks) updateShowMarks(true);
@@ -3537,6 +3579,7 @@ export function ReaderView({
         onSaveAsWord={handleSaveAsWord}
         onSaveAsSentence={handleSaveAsSentence}
         onAskAI={(text) => {
+          setRegion(undefined);
           setChatQuote(text);
           dispatchRightPanelTab({ type: "ask-ai" });
           setShowAISidebar(true);
@@ -3558,7 +3601,8 @@ export function ReaderView({
       pdfPage={viewingPdf ? pdfPage : undefined}
       highlights={docHighlights}
       chatQuote={chatQuote}
-      onClearQuote={() => setChatQuote(null)}
+      region={region}
+      onClearQuote={() => { setChatQuote(null); setRegion(undefined); }}
       onReplaceChat={onAppendChat}
       onSaveSingleMessageAsNote={onSaveSingleMessageAsNote}
       onApplyAISummary={onApplyAISummary}
@@ -3577,6 +3621,7 @@ export function ReaderView({
           >
             词句
           </button>
+          {isPdf && <button data-active={rightPanelTab === "guide"} onClick={() => openGuide()}>讲解</button>}
           <button
             type="button"
             data-active={rightPanelTab === "companion"}
@@ -3586,7 +3631,7 @@ export function ReaderView({
           </button>
         </div>
       }
-      altContent={rightPanelTab === "lookup" ? renderDockedLookup() : undefined}
+      altContent={rightPanelTab === "lookup" ? renderDockedLookup() : pdfGuide ? renderPdfGuide() : undefined}
     />
   );
 
@@ -4013,6 +4058,172 @@ export function ReaderView({
   };
   const guide = activeDoc.studyGuide;
   const translations = guide?.paragraphTranslations || {};
+  const renderAnnotations = (idx: number, para: string, mergedGuide: ReturnType<typeof mergeParagraphGuideAnnotations>, paraDiscourseMarkers?: ReturnType<typeof scanDiscourseMarkers>) => (
+    <GuideAnnotationBlock
+      compact={isPdf}
+      key={`${activeDoc.id}:${idx}:${guide?.guideStyle || ""}`}
+      paragraphIndex={idx}
+      paragraphText={para}
+      phrases={mergedGuide.phrases}
+      structures={mergedGuide.structures}
+      discourseMarkers={paraDiscourseMarkers}
+      discourseRole={mergedGuide.discourseRole}
+      subtext={mergedGuide.subtext}
+      references={mergedGuide.references}
+      nuancedWords={mergedGuide.nuancedWords}
+      quiz={mergedGuide.quiz}
+      showDiscourseMap={showDiscourseMap}
+      showChunking={showChunking}
+      quizFirstMode={quizFirstMode}
+      quizAnswered={Boolean(revealedQuizParas[idx])}
+      aiReady={aiReady}
+      generatingParagraph={generatingParaIdx === idx}
+      isDarkSurface={isDarkSurface}
+      savedWordSet={savedWordSet}
+      savedSentenceSet={savedSentenceSet}
+      onLookupPhrase={(p, e) => {
+        const span =
+          typeof p.start === "number" && typeof p.end === "number" && p.end > p.start
+            ? { start: p.start, end: p.end }
+            : findPhraseSpanInParagraph(para, p.text);
+        if (span) {
+          selectText(
+            idx,
+            para,
+            span.start,
+            span.end,
+            e?.currentTarget
+              ? (e.currentTarget as HTMLElement).getBoundingClientRect()
+              : new DOMRect(window.innerWidth / 2, 160, 0, 0)
+          );
+        }
+      }}
+      onSavePhrase={(p) => saveGuidePhraseToVocab(idx, para, p)}
+      onSaveNuancedWord={(nw) => saveGuideNuancedWordToVocab(idx, para, nw)}
+      onSaveStructureSentence={(sentence, note) => {
+        const span = findPhraseSpanInParagraph(para, sentence);
+        onCreateStyledHighlight(
+          {
+            documentId: activeDoc.id,
+            selectedText: span ? span.exactText : sentence,
+            contextSentence: span ? span.exactText : sentence,
+            paragraphIndex: idx,
+            startOffset: span ? span.start : 0,
+            endOffset: span ? span.end : Math.min(para.length, sentence.length),
+            grammarNote: note,
+          },
+          null
+        );
+        if (!showMarks) updateShowMarks(true);
+        showToast("已收藏句式到句子本");
+      }}
+      onGenerateParagraphGuide={isPdf ? undefined : handleGenerateParagraphGuide}
+      onQuizAnswered={(pIdx) =>
+        setRevealedQuizParas((prev) => ({ ...prev, [pIdx]: true }))
+      }
+      onCheckImitation={async (payload) => {
+        const res = await fetch("/api/ai", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "check-imitation",
+            ...payload,
+            settings,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "仿写点评失败");
+        return {
+          score: Number(data.score) || 7,
+          isNatural: Boolean(data.isNatural),
+          feedback: String(data.feedback || ""),
+          polished: String(data.polished || payload.userSentence),
+        };
+      }}
+    />
+  );
+
+  const guideIndex = !pdfGuide ? -1 : viewingPdf
+    ? (pdfPage?.indices.includes(scrollParaIdx) ? scrollParaIdx : pdfPage?.indices[0] ?? -1)
+    : activeDoc.paragraphs.findIndex((p, i) => i >= scrollParaIdx && isGuideParagraph(p));
+  const renderPdfGuide = () => {
+    const idx = guideIndex;
+    const para = activeDoc.paragraphs[idx];
+    if (!para) return <p className="p-5 text-sm">本页没有可精读的段落。请用「框选讲解」选择公式或图片。</p>;
+    const annotation = guide?.paragraphAnnotations?.[idx];
+    const merged = mergeParagraphGuideAnnotations(para, currentDictPhrases[idx], annotation, { includeRuleStructures: true });
+    const markers = showDiscourseMap ? scanDiscourseMarkers(para) : undefined;
+    const move = (step: number) => {
+      for (let i = idx + step; i >= 0 && i < activeDoc.paragraphs.length; i += step) {
+        if (!isGuideParagraph(activeDoc.paragraphs[i])) continue;
+        if (viewingPdf) setPdfTarget({ page: sourcePage(activeDoc, i), index: i });
+        else {
+          recordPosition(i);
+          requestAnimationFrame(() => document.getElementById("para-" + i)?.scrollIntoView({ block: "center" }));
+        }
+        return;
+      }
+      showToast(step > 0 ? "已到最后一段" : "已到第一段");
+    };
+    return <section key={idx} aria-label="段落精读" className="overflow-y-auto p-4 space-y-4 text-[13px] leading-relaxed break-words" data-blur-chinese={blurChinese || undefined}>
+      <div className="flex items-center gap-3 text-xs">
+        <strong className="mr-auto">第 {viewingPdf ? pdfPage?.number : sourcePage(activeDoc, idx)} 页 · 第 {idx + 1} 段</strong>
+        <button onClick={() => move(-1)}>上一段</button><button onClick={() => move(1)}>下一段</button>
+      </div>
+      <div className="flex items-center gap-3">
+        <button className="apple-btn-primary" disabled={generatingParaIdx !== null || generatingGuide} onClick={() => handleGenerateParagraphGuide(idx)}>
+          {generatingParaIdx === idx ? "精讲中…" : annotation ? "重新精讲" : "AI 精讲本段"}
+        </button>
+        <button className="text-[#0071E3]" onClick={() => { setChatQuote(para); dispatchRightPanelTab({ type: "ask-ai" }); }}>追问伴读</button>
+      </div>
+      {guideError && <p role="alert">{guideError}</p>}
+      <details className="text-xs">
+        <summary className="cursor-pointer opacity-70">精读设置 · {guideStyleLabel(guideStyle)} · 导读与思考题</summary>
+        <div className="grid grid-cols-2 gap-3 py-3">
+          <select aria-label="讲解视角" value={guideStyle} onChange={e => updateGuideStyle(e.target.value as GuideStyle)}>
+            {(["intensive","skim","writing"] as GuideStyle[]).map(st => <option key={st} value={st}>{guideStyleLabel(st)}</option>)}
+          </select>
+          <select aria-label="词汇等级" value={guideVocabLevel} onChange={e => updateGuideVocabLevel(e.target.value as GuideVocabLevel)}>
+            {(["off","cet4","cet6","ielts","gre","collins2"] as GuideVocabLevel[]).map(l => <option key={l} value={l}>{guideVocabLevelLabel(l)}</option>)}
+          </select>
+          <label><input type="checkbox" checked={showGuideAnnotations} onChange={() => updateShowGuideAnnotations(!showGuideAnnotations)} /> 词句标注</label>
+          <label><input type="checkbox" checked={showChunking} onChange={() => updateShowChunking(!showChunking)} /> 意群断句</label>
+          <label><input type="checkbox" checked={showDiscourseMap} onChange={() => updateShowDiscourseMap(!showDiscourseMap)} /> 逻辑标记</label>
+          <label><input type="checkbox" checked={showInlineGloss} onChange={() => updateShowInlineGloss(!showInlineGloss)} /> 行间释义</label>
+          <label><input type="checkbox" checked={quizFirstMode} onChange={() => updateQuizFirstMode(!quizFirstMode)} /> 先猜后讲</label>
+          <label><input type="checkbox" checked={blurChinese} onChange={() => updateBlurChinese(!blurChinese)} /> 隐藏译文</label>
+          <label><input type="checkbox" checked={clozeRereadMode} onChange={() => { setClozeRereadMode(!clozeRereadMode); setRevealedClozeKeys(new Set()); }} /> 挖空重读</label>
+        </div>
+        <button className="text-[#0071E3]" disabled={generatingGuide || generatingParaIdx !== null} onClick={handleGenerateStudyGuide}>
+          {guideProgress ? `生成中 ${guideProgress.batch}/${guideProgress.totalBatches}` : "生成导读与批量精讲（最多 24 段）"}
+        </button>
+        {preReadWarmupItems.length > 0 && <details className="my-3">
+          <summary className="cursor-pointer">读前热身 · {preReadWarmupItems.length} 个词块</summary>
+          {preReadWarmupItems.map(item => <div key={item.kind + item.key} className="py-2 border-b border-current/10">
+            <button onClick={() => speakOnce(item.label)} className="font-medium">{item.label} ♫</button>
+            <button className="float-right text-[#0071E3]" onClick={() => {
+              if (item.kind === "phrase" && item.phrase) saveGuidePhraseToVocab(item.paragraphIndex, item.paragraphText, item.phrase);
+              if (item.kind === "word" && item.word) saveGuideAdvancedWordToVocab(item.paragraphIndex, item.paragraphText, item.word);
+            }}>加入词本</button>
+            <p>{item.meaning}</p>
+          </div>)}
+        </details>}
+        <p className="my-2">{guide?.intro || activeDoc.summary}</p>
+        {guide?.questions?.map((q,i) => <details key={i}><summary>{q.question}</summary>{q.hint}</details>)}
+      </details>
+      <details key={translations[idx] ? "translated" : "original"} open={!translations[idx] || clozeRereadMode}>
+        <summary className="cursor-pointer text-xs opacity-70">原句与词组</summary>
+        <div className="font-serif-reading text-[15px] leading-6 border-l-2 border-[#0071E3]/60 pl-3 mt-2">
+          {renderHighlightedParagraph(para, idx, false, showGuideAnnotations ? merged.phrases : [], {
+            discourseMarkers: markers, advancedWords: guideVocabLevel === "off" ? [] : currentDictAdvanced[idx], showInlineGloss,
+          })}
+        </div>
+      </details>
+      {showChunking && <p>{formatChunkedSentence(para)}</p>}
+      {translations[idx] && !(showGuideAnnotations && quizFirstMode && merged.quiz && !revealedQuizParas[idx]) && <p tabIndex={0} className={blurChinese ? "blur-spoiler" : ""}>{translations[idx]}</p>}
+      {showGuideAnnotations && renderAnnotations(idx, para, merged, markers)}
+    </section>;
+  };
 
   const lineHeightClass =
     lineSpacing === "compact"
@@ -4125,11 +4336,11 @@ export function ReaderView({
       <div className={`flex-1 min-w-0 flex flex-col h-full overflow-hidden ${ts.bg} relative`}>
         {/* Top Bar: Apple toolbar (aligned to 52px with sidebar brand & companion header) */}
         <header
-          className={`@container ${isPdf ? "max-sm:h-[94px] max-sm:pb-[42px] sm:h-[52px]" : "h-[52px]"} relative shrink-0 border-b ${ts.border} px-2 sm:px-4 flex items-center justify-between gap-2 ${ts.headerBg} ${
+          className={`@container h-[52px] relative shrink-0 border-b ${ts.border} px-2 sm:px-4 flex items-center justify-between gap-2 ${ts.headerBg} ${
             showReaderTools ? "z-40" : "z-20"
           }`}
         >
-          <div className="flex items-center gap-1 min-w-0 flex-1 @[600px]:pr-4">
+          <div className={`flex items-center gap-1 min-w-0 flex-1 @[600px]:pr-4 ${isPdf ? "@max-[460px]:!flex-auto" : ""}`}>
             {onOpenMobileNav && (
               <button
                 onClick={onOpenMobileNav}
@@ -4417,17 +4628,15 @@ export function ReaderView({
             </div>
           </div>
 
-          {/* Center segmented switch */}
-          <div className={`apple-segmented shrink-0 @max-[360px]:[&>button]:!px-2 ${isPdf ? "max-sm:absolute max-sm:left-1/2 max-sm:-translate-x-1/2 max-sm:bottom-1" : ""}`}>
-            {isPdf && (
-              <button data-active={viewingPdf} title="按 PDF 原页阅读，可查词、划线和提问"
-                onClick={() => switchReaderMode("pdf")}>原版</button>
-            )}
+          {isPdf ? (
+            <button className="shrink-0 rounded-lg px-2 sm:px-3 py-1 text-sm font-medium text-[#0071E3] bg-[#0071E3]/10"
+              aria-label="本段讲解" onClick={() => openGuide()}><span className="@max-[460px]:hidden">本段</span>讲解</button>
+          ) : <div className="apple-segmented shrink-0 @max-[360px]:[&>button]:!px-2">
             <button
               data-active={readerMode === "original"}
               onClick={() => switchReaderMode("original")}
             >
-              {isPdf ? "精读" : "原文"}
+              原文
             </button>
             <button
               data-active={readerMode === "guide"}
@@ -4435,10 +4644,10 @@ export function ReaderView({
             >
               讲解
             </button>
-          </div>
+          </div>}
 
           {/* Right controls */}
-          <div className="flex items-center justify-end gap-1 flex-1 min-w-0 relative [&>button]:shrink-0 [&>a]:shrink-0">
+          <div className={`flex items-center justify-end gap-1 flex-1 min-w-0 relative [&>button]:shrink-0 [&>a]:shrink-0 ${isPdf ? "@max-[460px]:!flex-none" : ""}`}>
             <button
               data-appearance-btn
               onClick={() => {
@@ -4516,6 +4725,10 @@ export function ReaderView({
                 : "apple-popover"
             }`}
           >
+            {isPdf && <div className="apple-segmented w-full" aria-label="PDF 阅读方式">
+              <button className="flex-1" data-active={viewingPdf} onClick={() => switchReaderMode("pdf")}>原版阅读</button>
+              <button className="flex-1" data-active={!viewingPdf} onClick={() => switchReaderMode("original")}>流式阅读</button>
+            </div>}
             <div className="space-y-2.5">
               {(() => {
                 type UnifiedSwatch =
@@ -4661,6 +4874,7 @@ export function ReaderView({
               })()}
             </div>
 
+            {!viewingPdf && <>
             <div className="space-y-2">
               <div className={`text-[11.5px] font-medium ${isDarkSurface ? "text-[#a1a1aa]" : "text-[#86868b]"}`}>
                 字号
@@ -4710,6 +4924,7 @@ export function ReaderView({
               </div>
             </div>
 
+            </>}
             <div className={`pt-3 border-t ${ts.border} space-y-3 text-[12.5px]`}>
               <label className="flex items-center justify-between cursor-pointer">
                 <span className={ts.title}>点击单词查词</span>
@@ -4974,16 +5189,26 @@ export function ReaderView({
             target={pdfTarget}
             highlights={showMarks ? docHighlights : []}
             notice={showToast}
-            onPosition={(number, index, text) => {
-              setPdfPage({ number, text });
+            onPosition={(number, index, text, indices) => {
+              if (number !== pdfPage?.number && region) { setRegion(undefined); setChatQuote(null); }
+              setPdfPage({ number, text, indices });
               if (index !== undefined && index >= 0 && index !== scrollParaIdx) recordPosition(index);
             }}
             onSelect={(idx, start, end, rect, tap) => {
               if (tap && !tapLookupEnabled) return;
+              if (region) { setRegion(undefined); setChatQuote(null); }
               if (idx !== scrollParaIdx) recordPosition(idx);
               selectText(idx, activeDoc.paragraphs[idx], start, end, rect);
             }}
-            onDismiss={() => clearPopup({ stopAudio: true })}
+            onGuide={openGuide}
+            activeGuide={pdfGuide ? guideIndex : undefined}
+            onRegion={(image, page) => {
+              clearPopup();
+              setRegion(image);
+              setChatQuote("原版 PDF 第 " + page + " 页 · 框选");
+              setShowAISidebar(true);
+            }}
+            onDismiss={() => { if (!pdfGuide) clearPopup({ stopAudio: true }); }}
           />
         ) : (
         <div
@@ -6082,87 +6307,7 @@ export function ReaderView({
                     {/* Per-paragraph Guide Annotations: Zero-AI + AI Deep Intensive Reading Coach */}
                     {mergedGuide && (
                       <div className={isBilingualSplit && showSingleParaTrans ? "md:col-span-2" : ""}>
-                        <GuideAnnotationBlock
-                          key={`${activeDoc.id}:${idx}:${guide?.guideStyle || ""}`}
-                          paragraphIndex={idx}
-                          paragraphText={para}
-                          phrases={mergedGuide.phrases}
-                          structures={mergedGuide.structures}
-                          discourseMarkers={paraDiscourseMarkers}
-                          discourseRole={mergedGuide.discourseRole}
-                          subtext={mergedGuide.subtext}
-                          references={mergedGuide.references}
-                          nuancedWords={mergedGuide.nuancedWords}
-                          quiz={mergedGuide.quiz}
-                          showDiscourseMap={showDiscourseMap}
-                          showChunking={showChunking}
-                          quizFirstMode={quizFirstMode}
-                          quizAnswered={Boolean(revealedQuizParas[idx])}
-                          aiReady={aiReady}
-                          generatingParagraph={generatingParaIdx === idx}
-                          isDarkSurface={isDarkSurface}
-                          savedWordSet={savedWordSet}
-                          savedSentenceSet={savedSentenceSet}
-                          onLookupPhrase={(p, e) => {
-                            const span =
-                              typeof p.start === "number" && typeof p.end === "number" && p.end > p.start
-                                ? { start: p.start, end: p.end }
-                                : findPhraseSpanInParagraph(para, p.text);
-                            if (span) {
-                              selectText(
-                                idx,
-                                para,
-                                span.start,
-                                span.end,
-                                e?.currentTarget
-                                  ? (e.currentTarget as HTMLElement).getBoundingClientRect()
-                                  : new DOMRect(window.innerWidth / 2, 160, 0, 0)
-                              );
-                            }
-                          }}
-                          onSavePhrase={(p) => saveGuidePhraseToVocab(idx, para, p)}
-                          onSaveNuancedWord={(nw) => saveGuideNuancedWordToVocab(idx, para, nw)}
-                          onSaveStructureSentence={(sentence, note) => {
-                            const span = findPhraseSpanInParagraph(para, sentence);
-                            onCreateStyledHighlight(
-                              {
-                                documentId: activeDoc.id,
-                                selectedText: span ? span.exactText : sentence,
-                                contextSentence: span ? span.exactText : sentence,
-                                paragraphIndex: idx,
-                                startOffset: span ? span.start : 0,
-                                endOffset: span ? span.end : Math.min(para.length, sentence.length),
-                                grammarNote: note,
-                              },
-                              null
-                            );
-                            if (!showMarks) updateShowMarks(true);
-                            showToast("已收藏句式到句子本");
-                          }}
-                          onGenerateParagraphGuide={handleGenerateParagraphGuide}
-                          onQuizAnswered={(pIdx) =>
-                            setRevealedQuizParas((prev) => ({ ...prev, [pIdx]: true }))
-                          }
-                          onCheckImitation={async (payload) => {
-                            const res = await fetch("/api/ai", {
-                              method: "POST",
-                              headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({
-                                action: "check-imitation",
-                                ...payload,
-                                settings,
-                              }),
-                            });
-                            const data = await res.json();
-                            if (!res.ok) throw new Error(data.error || "仿写点评失败");
-                            return {
-                              score: Number(data.score) || 7,
-                              isNatural: Boolean(data.isNatural),
-                              feedback: String(data.feedback || ""),
-                              polished: String(data.polished || payload.userSentence),
-                            };
-                          }}
-                        />
+                        {renderAnnotations(idx, para, mergedGuide, paraDiscourseMarkers)}
                       </div>
                     )}
                   </div>
@@ -7158,12 +7303,12 @@ export function ReaderView({
       )}
       {/* Mobile / Tablet Companion Drawer */}
       {showAISidebar && (
-        <div className="fixed inset-0 z-50 lg:hidden flex justify-end">
+        <div className={`fixed inset-0 z-50 lg:hidden flex justify-end ${pdfGuide ? "items-end" : ""}`}>
           <div
             className="absolute inset-0 bg-black/20"
             onClick={() => setShowAISidebar(false)}
           />
-          <div className="relative h-[100dvh] w-[min(92vw,420px)] shadow-2xl [&>aside]:!w-full [&>aside]:!h-full [&>aside]:!border-l-0">
+          <div className={`relative ${pdfGuide ? "h-[58dvh] w-full rounded-t-2xl overflow-hidden" : "h-[100dvh] w-[min(92vw,420px)]"} shadow-2xl [&>aside]:!w-full [&>aside]:!h-full [&>aside]:!border-l-0`}>
             {renderCompanion(true)}
           </div>
         </div>
@@ -7206,7 +7351,7 @@ export function ReaderView({
                 { keys: "L", desc: "开始 / 暂停连续听读" },
                 { keys: "F", desc: "开启 / 关闭专注逐段模式" },
                 { keys: "M", desc: "显示 / 隐藏生词与划线标注" },
-                { keys: "T", desc: "切换原文 / 双语精读讲解（保持阅读位置）" },
+                { keys: "T", desc: isPdf ? "打开或收起本段讲解" : "切换原文 / 双语精读讲解（保持阅读位置）" },
                 { keys: "N", desc: "讲解模式直跳下一高密难段" },
                 { keys: "H", desc: "讲解模式开启 / 关闭防剧透（悬停看中文）" },
                 { keys: "C", desc: "讲解模式开启 / 关闭文内挖空重读" },
