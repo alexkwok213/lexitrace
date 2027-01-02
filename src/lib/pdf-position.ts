@@ -1,6 +1,18 @@
 import { isNonTextParagraph } from "./media-blocks";
 import type { DocumentItem } from "./types";
 
+// Existing PDF imports are stored as books, even when their subject category is AI.
+export function isPdfPaper(doc: DocumentItem): boolean {
+  const front = doc.paragraphs.slice(0, 25).map(p => p.slice(0, 200).replace(/^#+\s*/, ""));
+  const abstract = front.some(p => /^(?:abstract\b|摘\s*要)/i.test(p));
+  const references = doc.paragraphs.slice(-100).some(p =>
+    /^(?:#+\s*)?(?:\d+\.?\s*)?(?:references\b|参考文献)/i.test(p)
+  );
+  const scholarly = /(?:\barxiv\b|\bdoi\b|学位论文|学术论文)/i.test([doc.title, ...front].join(" "));
+  const intro = front.some(p => /^(?:\d+\.?\s*)?(?:introduction\b|引言|关键词|key\s*words\b)/i.test(p));
+  return (abstract && (references || intro || scholarly)) || (scholarly && references);
+}
+
 export function sourcePage(doc: DocumentItem, index: number) {
   const exact = doc.meta?.pdfPages?.[index];
   if (exact) return exact;
@@ -107,8 +119,9 @@ function compact(text: string) {
   const offsets: number[] = [];
   let value = "";
   for (let i = 0; i < text.length; i++) {
-    if (/\s/.test(text[i])) continue;
-    const ch = text[i].normalize("NFKC");
+    if (/[\s\u00ad]/.test(text[i])) continue;
+    if (text[i] === "-" && /[a-z]/i.test(text[i - 1] || "")) continue;
+    const ch = text[i].normalize("NFKC").replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
     value += ch;
     for (let j = 0; j < ch.length; j++) offsets.push(i);
   }
@@ -124,7 +137,16 @@ export function mapPdfText(doc: DocumentItem, page: number, raw: string) {
   const chapters = doc.meta?.chapters?.filter(c => c.pageStart) ?? [];
   const first = chapters.filter(c => c.pageStart! <= page).at(-1)?.paragraphIndex ?? 0;
   const end = chapters.find(c => c.pageStart! > page)?.paragraphIndex ?? doc.paragraphs.length;
-  let cursor = 0;
+  // A repeated phrase in a footer or another column must not move the entire
+  // page cursor. Resolve longer runs first when two passages claim a glyph.
+  const lengths: number[] = [];
+  const anchors = new Map<string, number[]>();
+  for (let at = 0; at + 12 <= layer.value.length; at++) {
+    const key = layer.value.slice(at, at + 12);
+    const hits = anchors.get(key);
+    if (hits) hits.push(at);
+    else anchors.set(key, [at]);
+  }
   for (let index = Math.max(0, first - 1); index < end; index++) {
     const para = doc.paragraphs[index];
     if (pages && (pages[index] > page || (pages[index + 1] ?? Infinity) < page)) continue;
@@ -132,27 +154,29 @@ export function mapPdfText(doc: DocumentItem, page: number, raw: string) {
     const prefix = para.match(/^#{1,3} /)?.[0].length ?? 0;
     const text = compact(para.slice(prefix));
     if (!text.value) continue;
-    let from = 0;
-    let at = pages && pages[index] < page ? -1 : layer.value.indexOf(text.value, cursor);
-    if (at < 0) {
-      // A paragraph can start on the previous PDF page or continue onto the next.
-      const head = layer.value.slice(cursor, cursor + 16);
-      if (head.length >= 12 && text.value.indexOf(head) > 0) {
-        from = text.value.indexOf(head);
-        at = cursor;
-      } else if (text.value.length >= 16 && (!pages || pages[index] === page)) {
-        at = layer.value.indexOf(text.value.slice(0, 16), cursor);
+    const continued = pages && pages[index] < page;
+    if (continued && (text.value.length < 12 || layer.value.includes(text.value))) continue;
+    const size = Math.min(12, text.value.length);
+    for (let from = 0; from <= text.value.length - size;) {
+      const key = text.value.slice(from, from + size);
+      const starts = size < 12 ? [layer.value.indexOf(key)] : anchors.get(key);
+      let best = 0, match = -1;
+      for (const at of starts ?? []) {
+        if (at < 0) continue;
+        let n = size;
+        while (from + n < text.value.length && text.value[from + n] === layer.value[at + n]) n++;
+        if (n > best && !(lengths[at] >= n)) {
+          best = n;
+          match = at;
+        }
       }
+      for (let j = 0; j < best; j++) {
+        if (lengths[match + j] >= best) continue;
+        lengths[match + j] = best;
+        points[layer.offsets[match + j]] = { index, offset: prefix + text.offsets[from + j] };
+      }
+      from += best || 1;
     }
-    if (at < 0) continue;
-    let n = 0;
-    while (from + n < text.value.length && text.value[from + n] === layer.value[at + n]) n++;
-    if (n < Math.min(12, text.value.length)) continue;
-    for (let j = 0; j < n; j++) {
-      points[layer.offsets[at + j]] = { index, offset: prefix + text.offsets[from + j] };
-    }
-    cursor = at + n;
-    if (cursor >= layer.value.length) break;
   }
   return points;
 }

@@ -14,6 +14,7 @@ import type {
   ReadingProgress,
   VocabCard,
 } from "@/lib/types";
+import { removePdf } from "@/lib/pdf-cloud";
 import { deleteDocumentAssets } from "@/lib/asset-storage";
 import { sanitizeLocalStateForMigration } from "@/lib/local-data-summary";
 import { sanitizeDocumentMeta } from "@/lib/doc-meta";
@@ -497,13 +498,18 @@ async function deleteByIds(
   const chunkSize = 100;
   for (let i = 0; i < ids.length; i += chunkSize) {
     const chunk = ids.slice(i, i + chunkSize);
-    const { error } = await supabase
-      .from(table)
-      .delete()
-      .eq("user_id", userId)
-      .in(idColumn, chunk);
+    const deletion = supabase.from(table).delete().eq("user_id", userId).in(idColumn, chunk);
+    const { data, error } = await (table === "documents"
+      ? deletion.select("pdfHash:meta->>pdfHash,pdfSourceHash:meta->>pdfSourceHash")
+      : deletion);
     if (error) {
       throw new Error(`Supabase delete failed on ${table}: ${error.message}`);
+    }
+    if (table === "documents" && data) {
+      const hashes = new Set(data.map(row => row.pdfHash ?? row.pdfSourceHash).filter(Boolean));
+      for (const hash of hashes) {
+        await removePdf(supabase, userId, hash).catch(() => console.warn("原件清理未完成"));
+      }
     }
   }
 }

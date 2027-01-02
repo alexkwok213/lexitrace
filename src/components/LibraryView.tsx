@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { extractImageRefsFromMarkdown } from "@/lib/markdown";
 import { fileToCompressedDataUrl } from "@/lib/image-client";
+import { pdfFingerprint } from "@/lib/pdf-source";
 import { extractPdfInBrowser, type ExtractedPdfBook } from "@/lib/pdf-client";
 import { parsePageRanges, splitPdfPagesIntoChapters, type PdfSplitMode } from "@/lib/pdf-parser";
 import {
@@ -680,11 +681,6 @@ export function LibraryView({
     }
   };
 
-  const fingerprint = async (file: File) => {
-    const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
-    return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
-  };
-
   const handleSelectPdfManual = async (file: File) => {
     setImportError(null);
     setPdfBook(null);
@@ -757,7 +753,7 @@ export function LibraryView({
       });
 
       try {
-        const pdfHash = await fingerprint(file);
+        const pdfHash = await pdfFingerprint(await file.arrayBuffer());
         const previous = known.find(d => d.meta?.pdfHash === pdfHash);
         const legacy = known.find(d => !d.meta?.pdfHash && d.id.startsWith("doc-book-") && d.title === stem);
         const skipLegacyDuplicate =
@@ -770,6 +766,7 @@ export function LibraryView({
             destructive: false,
           }));
         if (previous || skipLegacyDuplicate) {
+          if (previous && !await onImportPdf([previous], file)) break;
           firstOpenedId ||= (previous || legacy)!.id;
           continue;
         }
@@ -834,7 +831,7 @@ export function LibraryView({
         }
 
         setPdfAutoBusy((prev) =>
-          prev ? { ...prev, percent: 94, stageLabel: "自动分类、打标签并保存…" } : prev
+          prev ? { ...prev, percent: 94, stageLabel: "保存正文和 PDF 原件…" } : prev
         );
         const bodySample = chapters
           .flatMap((ch) => ch.paragraphs)
@@ -928,9 +925,10 @@ export function LibraryView({
         nowIso: new Date(nowBase).toISOString(),
       });
       if (manualPdf.current && chosen.length === pdfChapters.length) {
-        const pdfHash = await fingerprint(manualPdf.current);
+        const pdfHash = await pdfFingerprint(await manualPdf.current.arrayBuffer());
         const previous = documents.find(d => d.meta?.pdfHash === pdfHash);
         if (previous) {
+          if (!await onImportPdf([previous], manualPdf.current)) return;
           setShowImport(false);
           setPdfBook(null);
           manualPdf.current = undefined;
@@ -1097,8 +1095,8 @@ export function LibraryView({
               className="apple-btn !text-[12.5px]"
               title={
                 pdfImportMode === "auto"
-                  ? "选好 PDF 后自动解析、合并成一本书、自动分类并直接打开（支持多选批量导入）"
-                  : "当前为手动确认模式：选好 PDF 后确认章节与标签"
+                  ? "支持多选和自动分章。登录后原 PDF 会同步到个人云端，访客仅存本机。"
+                  : "手动确认章节与标签。登录后原 PDF 会同步到个人云端，访客仅存本机。"
               }
             >
               {pdfParsing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileUp className="w-3.5 h-3.5" />}
@@ -1674,7 +1672,7 @@ export function LibraryView({
                             : "点击或拖入文件（PDF / Markdown / HTML）"}
                         </div>
                         <p className="text-[11.5px] text-[#86868b] text-center">
-                          自动按格式识别 · PDF 支持多选批量自动分章，纯本地解析
+                          PDF 在本机解析，支持多选和自动分章。登录后同步原件到个人云端，访客仅存本机。
                         </p>
                         <input
                           type="file"

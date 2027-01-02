@@ -49,6 +49,7 @@ import {
 interface AICompanionSidebarProps {
   activeDoc: DocumentItem;
   focusParagraphIndex?: number;
+  pdfPage?: { number: number; text: string };
   highlights?: HighlightItem[];
   chatMessages: ChatMessage[];
   settings: AISettings;
@@ -119,6 +120,7 @@ const STARTER_QUESTIONS = [
 export function AICompanionSidebar({
   activeDoc,
   focusParagraphIndex,
+  pdfPage,
   highlights,
   chatMessages,
   settings,
@@ -304,11 +306,13 @@ export function AICompanionSidebar({
         signal: controller.signal,
         body: JSON.stringify({
           docTitle: activeDoc.title,
-          docContent: buildViewportAwareDocContext({
+          docContent: (pdfPage
+            ? `【原版 PDF 第 ${pdfPage.number} 页文字层，公式和表格可能不完整】\n${pdfPage.text.slice(0, 4800)}\n\n`
+            : "") + buildViewportAwareDocContext({
             doc: activeDoc,
             focusParagraphIndex,
             highlights,
-            maxChars: 9500,
+            maxChars: pdfPage ? 4600 : 9500,
           }),
           messages: historyToSend,
           quote,

@@ -12,7 +12,9 @@
 ## 2. 两级书本正文缓存（速度与一致性）
 - `src/lib/book-body-cache.ts` 实现 L1 内存 + L2 IndexedDB 正文缓存，键为 `userId:bookId`，版本校验走 `bookBodyVersion(doc)`。
 - **收藏/改标签/阅读进度不得击穿正文缓存**；只有正文真实变更（段落数/修订时间戳/版本改变）才失效重拉。
-- 已彻底移除本地整本原 PDF 存储（不再缓存几十 MB PDF Blob）；启动时自动清理遗留 `lexitrace-pdf-sources` IndexedDB。
+- 自 v1.19.0 起，原 PDF 与正文缓存分开。浏览器按账号和文档在 `lexitrace-pdf-sources` 保存 Blob，访客只存本机。不要在启动时清除此库。原件不得放进目录、正文或增量 JSON。
+- 登录后先确认文档落库，再按 `用户 ID / SHA-256 / 分块序号-总块数` 上传到私有桶 `lexitrace-pdfs`。每块最多 4 MiB，客户端用当前会话访问。仅打开原版且缺本机文件时下载，校验摘要后再渲染。新环境需先执行 `supabase/migrations/202701020001_pdf_sources.sql`。
+- 整本书沿用 `meta.pdfHash`，旧记录和独立章节可用 `meta.pdfSourceHash` 关联原件。仅显式删除文档时尝试清理原件，存储策略保护仍有引用的分块。关联和切换视图均不得重建正文或迁移标注偏移。
 
 ## 3. 索引保序与版本化自动净化（`CONTENT_CLEANUP_VERSION`）
 - `src/lib/doc-cleanup.ts` 负责在应用启动加载后自动升级过往文档（网页尾部推荐裁切、图片 URL 图注清洗、发布日期补齐）。

@@ -193,6 +193,7 @@ export function sanitizeDocumentMeta(raw: unknown): DocumentMeta {
   const obj = raw as Record<string, unknown>;
   const meta: DocumentMeta = {};
   if (typeof obj.pdfHash === "string" && /^[a-f0-9]{64}$/.test(obj.pdfHash)) meta.pdfHash = obj.pdfHash;
+  if (typeof obj.pdfSourceHash === "string" && /^[a-f0-9]{64}$/.test(obj.pdfSourceHash)) meta.pdfSourceHash = obj.pdfSourceHash;
   for (const key of ["paragraphCount", "wordCount"] as const) {
     const n = obj[key];
     if (typeof n === "number" && Number.isSafeInteger(n) && n >= 0) meta[key] = n;

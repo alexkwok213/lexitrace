@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, Loader2, Menu, PanelLeftOpen, AlertCircle, RotateCw } from "lucide-react";
 import { Sidebar, type NavTab } from "@/components/Sidebar";
+import { pdfFingerprint, pdfSource, syncPdf } from "@/lib/pdf-source";
 import { reviseText } from "@/lib/reader-edits";
 import { HomeDashboardView } from "@/components/HomeDashboardView";
 import {
@@ -760,14 +761,6 @@ export default function HomePage() {
     pendingDocParamRef.current = docParam;
     void loadState().then(() => loadAIProfilesStore(stateRef.current.settings));
 
-    try {
-      if (typeof indexedDB !== "undefined") {
-        // Reclaim browser storage from legacy local original-PDF cache
-        indexedDB.deleteDatabase("lexitrace-pdf-sources");
-      }
-    } catch {
-      // ignore
-    }
     const seen = safeStorageGet("lexitrace.lastSeenVersion");
     if (seen === APP_VERSION) setHasUnreadChangelog(false);
     else if (seen) setHasUnreadChangelog(true);
@@ -1026,10 +1019,47 @@ export default function HomePage() {
     [commitState]
   );
 
+  const syncOriginal = useCallback(async (uid: string, docId: string, hash: string, file: Blob) => {
+    if (storageMetaRef.current.userId !== uid) throw new Error("账号已切换");
+    const doc = stateRef.current.documents.find(item => item.id === docId);
+    if (!doc) throw new Error("文档已删除");
+    const existing = doc.meta?.pdfHash ?? doc.meta?.pdfSourceHash;
+    if (existing && existing !== hash) throw new Error("原件不一致");
+    if (!existing) {
+      // Legacy imports: update only metadata, even if the catalog has deferred paragraphs.
+      commitState(curr => ({ ...curr, documents: curr.documents.map(d => d.id !== docId ? d : {
+        ...d, meta: { ...d.meta, pdfSourceHash: hash }, updatedAt: new Date().toISOString(),
+      }) }), { immediate: true });
+      await flushPersistNow();
+      if (storageMetaRef.current.userId !== uid || pendingSnapshotRef.current) throw new Error("关联未保存");
+    }
+    await syncPdf(uid, hash, file);
+  }, [commitState, flushPersistNow]);
+
   const handleImportPdf = useCallback(
-    async (docs: DocumentItem[], _file?: File) => {
-      void _file;
+    async (docs: DocumentItem[], file?: File) => {
+      const { userId: uid, storage } = storageMetaRef.current;
       const scope = getUnflushedScopeKey(storageMetaRef.current);
+      const hash = file && storage === "supabase" && uid
+        ? docs[0]?.meta?.pdfHash ?? await pdfFingerprint(await file.arrayBuffer()) : undefined;
+      if (hash && !docs[0]?.meta?.pdfHash) {
+        docs = docs.map(d => ({ ...d, meta: { ...d.meta, pdfSourceHash: hash } }));
+      }
+      const upload = async () => {
+        if (uid && file && hash) {
+          await syncOriginal(uid, docs[0].id, hash, file).catch(() => {
+            if (storageMetaRef.current.userId === uid) showToast("原件未同步，请在原版中重试");
+          });
+        }
+        return scope === getUnflushedScopeKey(storageMetaRef.current);
+      };
+      if (file) {
+        await pdfSource(docs.map(d => scope + ":" + d.id), file).catch(() =>
+          showToast(uid ? "本机未能缓存原件，将尝试云同步" : "浏览器未能保存原件，请在原版中重新关联 PDF"));
+        if (scope !== getUnflushedScopeKey(storageMetaRef.current)) return false;
+      }
+      // Re-importing the same file restores the source only, including for deferred books.
+      if (docs.every(d => stateRef.current.documents.some(item => item.id === d.id))) return upload();
       pendingPdfIds.current = [...pendingPdfIds.current, ...docs.map(d => d.id)];
       commitState(
         (curr) => {
@@ -1040,7 +1070,8 @@ export default function HomePage() {
         { immediate: true }
       );
       await flushPersistNow();
-      const uid = storageMetaRef.current.userId;
+      if (scope !== getUnflushedScopeKey(storageMetaRef.current) || pendingSnapshotRef.current ||
+          !docs.every(d => stateRef.current.documents.some(item => item.id === d.id))) return false;
       if (uid) {
         for (const d of docs) {
           if (d.id.startsWith("doc-book-") && d.paragraphs.length > 0) {
@@ -1048,10 +1079,9 @@ export default function HomePage() {
           }
         }
       }
-      return scope === getUnflushedScopeKey(storageMetaRef.current) &&
-        !pendingSnapshotRef.current && docs.every(d => stateRef.current.documents.some(item => item.id === d.id));
+      return upload();
     },
-    [commitState, flushPersistNow]
+    [commitState, flushPersistNow, showToast, syncOriginal]
   );
 
   const handleMergeImported = useCallback(
@@ -1103,6 +1133,7 @@ export default function HomePage() {
       const uid = storageMetaRef.current.userId;
       for (const id of removed) {
         if (/^doc-(book|pdf)-/.test(id)) {
+          void pdfSource(getUnflushedScopeKey(storageMetaRef.current) + ":" + id, null).catch(() => undefined);
           if (uid) void deleteCachedBookBody(uid, id);
         }
       }
@@ -2305,6 +2336,9 @@ export default function HomePage() {
           )}
           {activeTab === "read" && (!bookId || activeDoc) && (
             <ReaderView
+              pdfScope={getUnflushedScopeKey(storageMeta)}
+              pdfUserId={storageMeta.storage === "supabase" ? storageMeta.userId : undefined}
+              onSyncOriginal={syncOriginal}
               documents={state.documents}
               activeDoc={activeDoc}
               highlights={state.highlights}

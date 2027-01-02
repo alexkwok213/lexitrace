@@ -20,10 +20,26 @@ export interface ReleaseNote {
   sections: ReleaseSection[];
 }
 
-export const APP_VERSION = "1.18.2";
-export const APP_RELEASE_DATE = "2026-12-28";
+export const APP_VERSION = "1.19.0";
+export const APP_RELEASE_DATE = "2027-01-02";
 
 export const CHANGELOG: ReleaseNote[] = [
+  {
+    version: "1.19.0",
+    date: "2027-01-02",
+    dateLabel: "2027年1月2日",
+    summary: "论文默认按原页阅读，书籍默认精读。登录后，PDF 原件随文库跨设备同步。",
+    sections: [
+      {
+        category: "PDF 阅读",
+        items: [
+          { title: "在原版中保留公式、插图和表格。点词查释义，划选正文后可标注或引用给 AI 伴读。" },
+          { title: "原版和精读共享正文标注与阅读位置。旧文档缺少原件时，关联一次原 PDF 即可保留现有笔记。" },
+          { title: "登录后，导入或关联的 PDF 原件将同步到个人云端。访客原件只保存在当前浏览器。" },
+        ],
+      },
+    ],
+  },
   {
     version: "1.18.2",
     date: "2026-12-28",

@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { pageStarts, pageForParagraph } from "@/lib/reader-pages";
 import React, { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
@@ -84,6 +85,7 @@ import {
 } from "@/lib/dict-client-cache";
 import {
   getPdfTotalPages,
+  isPdfPaper,
   paragraphForPdfPage,
   searchDocumentParagraphs,
   sourcePage,
@@ -155,7 +157,13 @@ import type {
   VocabCard,
 } from "@/lib/types";
 
+const PdfOriginal = dynamic(() => import("./PdfOriginal").then(m => m.PdfOriginal), { ssr: false });
+type ReaderMode = "original" | "guide" | "pdf";
+
 interface ReaderViewProps {
+  pdfScope: string;
+  pdfUserId?: string | null;
+  onSyncOriginal: (userId: string, docId: string, hash: string, file: Blob) => Promise<void>;
   documents: DocumentItem[];
   activeDoc: DocumentItem | null;
   highlights: HighlightItem[];
@@ -370,6 +378,9 @@ function extractContextSentence(paragraph: string, start: number, end: number): 
 }
 
 export function ReaderView({
+  pdfScope,
+  pdfUserId,
+  onSyncOriginal,
   documents,
   activeDoc,
   highlights,
@@ -412,9 +423,12 @@ export function ReaderView({
   onOpenWordInVocab,
   onJumpToSource,
 }: ReaderViewProps) {
-  // 流利说双 Tab：原文 vs 讲解
-  const [readerMode, setReaderMode] = useState<"original" | "guide">("original");
   const isPdf = !!activeDoc && (/^doc-(book|pdf)-/.test(activeDoc.id) || !!activeDoc.meta?.pdfPages);
+  const defaultMode = useMemo(() => isPdf && activeDoc && isPdfPaper(activeDoc) ? "pdf" : "original", [isPdf, activeDoc]);
+  const [readerMode, setReaderMode] = useState<ReaderMode>(defaultMode);
+  const [pdfTarget, setPdfTarget] = useState<{ page: number; index: number }>();
+  const [pdfPage, setPdfPage] = useState<{ number: number; text: string }>();
+  const viewingPdf = isPdf && readerMode === "pdf";
   // 扇贝阅读外观配置：纸色 + 字号 + 标注开关 + 单击查词开关
   const [theme, setTheme] = useState<ReaderTheme>("white");
   const [fontSize, setFontSize] = useState<"sm" | "md" | "lg" | "xl">("md");
@@ -919,10 +933,21 @@ export function ReaderView({
     showToast(`已撤销「${key}」的已熟标记`);
   };
 
-  const switchReaderMode = (nextMode: "original" | "guide") => {
-    if (nextMode === readerMode) return;
+  const switchReaderMode = (nextMode: ReaderMode) => {
+    if (nextMode === readerMode || !activeDoc) return;
     const anchorIdx = scrollParaIdx;
+    if (viewingPdf || nextMode === "pdf") {
+      if (scrollThrottleRef.current) clearTimeout(scrollThrottleRef.current);
+      scrollThrottleRef.current = null;
+      clearPopup({ stopAudio: true });
+      stopAudio();
+    }
     setReaderMode(nextMode);
+    if (nextMode === "pdf") {
+      setPdfTarget({ page: sourcePage(activeDoc, anchorIdx), index: anchorIdx });
+      return;
+    }
+    revealPage(anchorIdx);
     if (anchorIdx > 0) {
       requestAnimationFrame(() => {
         const el = document.getElementById(`para-${anchorIdx}`);
@@ -1215,7 +1240,9 @@ export function ReaderView({
   }, [activeDoc?.id]);
 
   useLayoutEffect(() => {
-    if (status === "playing") revealPage(playingParaIdx);
+    if (status !== "playing") return;
+    revealPage(playingParaIdx);
+    if (viewingPdf && activeDoc) setPdfTarget({ page: sourcePage(activeDoc, playingParaIdx), index: playingParaIdx });
   }, [playingParaIdx, status]);
 
   useLayoutEffect(() => {
@@ -1245,7 +1272,10 @@ export function ReaderView({
   useEffect(() => {
     stopAudio();
     stopOxfordAudioRef.current();
-    setReaderMode("original");
+    setReaderMode(defaultMode);
+    setPdfTarget(undefined);
+    setPdfPage(undefined);
+    setChatQuote(null);
     setAction(null);
     setExpandedQuestionIdx({});
     setRevealedParaTrans({});
@@ -1469,7 +1499,7 @@ export function ReaderView({
 
       const key = e.key.toLowerCase();
       if (key === "[" || key === "]") {
-        if (!activeDoc || !paged) return;
+        if (!activeDoc || !paged || viewingPdf) return;
         const nextPage = key === "[" ? page - 1 : page + 1;
         if (nextPage < 0 || nextPage >= starts.length) return;
         e.preventDefault();
@@ -1567,6 +1597,10 @@ export function ReaderView({
         }
         if (nextIdx >= 0 && nextIdx < activeDoc.paragraphs.length) {
           e.preventDefault();
+          if (viewingPdf) {
+            setPdfTarget({ page: sourcePage(activeDoc, nextIdx), index: nextIdx });
+            return;
+          }
           revealPage(nextIdx);
           setScrollParaIdx(nextIdx);
           requestAnimationFrame(() => {
@@ -1643,6 +1677,7 @@ export function ReaderView({
     vocabDrawerOpen,
     deletedUndo,
     activeDoc,
+    readerMode,
     paged,
     page,
     starts,
@@ -3520,6 +3555,7 @@ export function ReaderView({
       settings={settings}
       customSkills={customSkills}
       focusParagraphIndex={scrollParaIdx}
+      pdfPage={viewingPdf ? pdfPage : undefined}
       highlights={docHighlights}
       chatQuote={chatQuote}
       onClearQuote={() => setChatQuote(null)}
@@ -3596,6 +3632,11 @@ export function ReaderView({
 
 
   const jumpToTocItem = (entry: TocItem) => {
+    if (viewingPdf) {
+      setPdfTarget({ page: entry.pageStart ?? sourcePage(activeDoc, entry.paragraphIndex), index: entry.paragraphIndex });
+      setMobileTocOpen(false);
+      return;
+    }
     revealPage(entry.paragraphIndex);
     setScrollParaIdx(entry.paragraphIndex);
     setFlashedPara(entry.paragraphIndex);
@@ -3955,10 +3996,7 @@ export function ReaderView({
       {mobileLeftTab === "marks" ? renderMarksSidebar(ts) : renderTocBody(ts)}
     </aside>
   );
-  const turnPage = (next: number) => {
-    if (next === page || starts[next] === undefined) return;
-    tocAnimCancelRef.current?.();
-    const index = starts[next];
+  const recordPosition = (index: number) => {
     lastReportedScrollRef.current = null;
     revealPage(index);
     setScrollParaIdx(index);
@@ -3967,6 +4005,11 @@ export function ReaderView({
     onUpdateReadingProgress(activeDoc.id, {
       paragraphIndex: index, scrollPercent: pct, totalParagraphs: activeDoc.paragraphs.length,
     });
+  };
+  const turnPage = (next: number) => {
+    if (next === page || starts[next] === undefined) return;
+    tocAnimCancelRef.current?.();
+    recordPosition(starts[next]);
   };
   const guide = activeDoc.studyGuide;
   const translations = guide?.paragraphTranslations || {};
@@ -4082,7 +4125,7 @@ export function ReaderView({
       <div className={`flex-1 min-w-0 flex flex-col h-full overflow-hidden ${ts.bg} relative`}>
         {/* Top Bar: Apple toolbar (aligned to 52px with sidebar brand & companion header) */}
         <header
-          className={`@container h-[52px] relative shrink-0 border-b ${ts.border} px-2 sm:px-4 flex items-center justify-between gap-2 ${ts.headerBg} ${
+          className={`@container ${isPdf ? "max-sm:h-[94px] max-sm:pb-[42px] sm:h-[52px]" : "h-[52px]"} relative shrink-0 border-b ${ts.border} px-2 sm:px-4 flex items-center justify-between gap-2 ${ts.headerBg} ${
             showReaderTools ? "z-40" : "z-20"
           }`}
         >
@@ -4375,12 +4418,16 @@ export function ReaderView({
           </div>
 
           {/* Center segmented switch */}
-          <div className="apple-segmented shrink-0 @max-[360px]:[&>button]:!px-2">
+          <div className={`apple-segmented shrink-0 @max-[360px]:[&>button]:!px-2 ${isPdf ? "max-sm:absolute max-sm:left-1/2 max-sm:-translate-x-1/2 max-sm:bottom-1" : ""}`}>
+            {isPdf && (
+              <button data-active={viewingPdf} title="按 PDF 原页阅读，可查词、划线和提问"
+                onClick={() => switchReaderMode("pdf")}>原版</button>
+            )}
             <button
               data-active={readerMode === "original"}
               onClick={() => switchReaderMode("original")}
             >
-              原文
+              {isPdf ? "精读" : "原文"}
             </button>
             <button
               data-active={readerMode === "guide"}
@@ -4746,7 +4793,7 @@ export function ReaderView({
           </div>
         )}
 
-        {(paged || pdfTotalPages > 0) && (
+        {!viewingPdf && (paged || pdfTotalPages > 0) && (
           <nav aria-label="阅读分页与原版页码" className={`flex flex-wrap shrink-0 items-center justify-center gap-x-4 gap-y-1 border-b py-1 px-3 text-xs tabular-nums ${ts.border} ${ts.body}`}>
             {paged && (
               <div className="flex items-center gap-2">
@@ -4915,7 +4962,30 @@ export function ReaderView({
           />
         </div>
 
-        {/* Scrollable Editorial Article Content */}
+        {viewingPdf ? (
+          <PdfOriginal
+            key={pdfScope + ":" + activeDoc.id}
+            sourceKey={pdfScope + ":" + activeDoc.id}
+            userId={pdfUserId}
+            onSync={onSyncOriginal}
+            doc={activeDoc}
+            startPage={sourcePage(activeDoc, resumeIndex)}
+            startIndex={resumeIndex}
+            target={pdfTarget}
+            highlights={showMarks ? docHighlights : []}
+            notice={showToast}
+            onPosition={(number, index, text) => {
+              setPdfPage({ number, text });
+              if (index !== undefined && index >= 0 && index !== scrollParaIdx) recordPosition(index);
+            }}
+            onSelect={(idx, start, end, rect, tap) => {
+              if (tap && !tapLookupEnabled) return;
+              if (idx !== scrollParaIdx) recordPosition(idx);
+              selectText(idx, activeDoc.paragraphs[idx], start, end, rect);
+            }}
+            onDismiss={() => clearPopup({ stopAudio: true })}
+          />
+        ) : (
         <div
           ref={scrollContainerRef}
           data-blur-chinese={readerMode === "guide" && blurChinese ? "true" : undefined}
@@ -6706,6 +6776,7 @@ export function ReaderView({
             )}
           </article>
         </div>
+        )}
 
         {/* Docked inline vocab drawer (flush above bottom toolbar, aligned to reading measure) */}
         {vocabDrawerOpen && (() => {

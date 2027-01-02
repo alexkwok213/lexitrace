@@ -56,6 +56,7 @@ export interface Revision {
 
 export interface DocumentMeta {
   pdfHash?: string;
+  pdfSourceHash?: string; // Linked originals on older imports and individual chapters.
   paragraphCount?: number;
   wordCount?: number;
   pdfPages?: number[];
